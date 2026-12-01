@@ -250,6 +250,11 @@ final class AppModel {
         guard let id = focusedAccountID else { return items }
         return items.filter { $0.accountId == id }
     }
+    /// The folders of the account in focus (every open account's when none is), for the sidebar's folder tree.
+    var visibleFolders: [Grouping] {
+        guard let id = focusedAccountID else { return folders }
+        return session(for: id)?.folders ?? []
+    }
     /// The organizations of the account in focus (all of them when none is).
     var visibleOrganizations: [Grouping] {
         guard let id = focusedAccountID else { return organizations }

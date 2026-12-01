@@ -407,6 +407,8 @@ struct VaultView: View {
         .sheet(isPresented: Binding(get: { model.renamingFolder != nil }, set: { if !$0 { model.renamingFolder = nil } })) {
             if let path = model.renamingFolder { RenameFolderSheet(path: path) }
         }
+        // Its own modifier: inline, this chain is past the compiler's type-check budget on CI (Xcode 26).
+        .modifier(FolderFocusReset(section: $section))
         // A renamed folder that's open in the sidebar stays open under its new name.
         .onChange(of: model.renamedFolder?.new) {
             guard let rename = model.renamedFolder, case .folder(let open) = section,
@@ -619,7 +621,7 @@ private struct Sidebar: View {
             }
         }
         list += [SidebarSelection.sends, .codes, .generator, .toolLaunches, .access, .watchtower].filter { model.showsNavigation($0) }.map { SidebarEntry(destination: $0) }
-        let folders = FolderNode.tree(model.folders)
+        let folders = FolderNode.tree(model.visibleFolders)
         list.append(SidebarEntry(destination: .folders, expanded: folders.isEmpty ? nil : $foldersExpanded))
         if !folders.isEmpty, foldersExpanded { own(folders, parent: .folders, into: &list) }
         list += [SidebarEntry(destination: .section(.archive)), SidebarEntry(destination: .section(.trash))]
@@ -685,7 +687,7 @@ private struct Sidebar: View {
     // MARK: Rows
 
     var body: some View {
-        let folders = FolderNode.tree(model.folders)
+        let folders = FolderNode.tree(model.visibleFolders)
         // The vault shown, worked out once for every row's count (with a vault filter on, it's a filtered copy).
         let items = model.vaultItems
         let count = { (selection: SidebarSelection) in Self.count(selection, in: items) }
@@ -4033,7 +4035,7 @@ struct RenameFolderSheet: View {
 
     private var current: String { path.split(separator: "/").last.map(String.init) ?? path }
     private var trimmed: String { name.trimmingCharacters(in: .whitespaces) }
-    private var hasSubfolders: Bool { model.folders.contains { $0.name.hasPrefix(path + "/") } }
+    private var hasSubfolders: Bool { model.visibleFolders.contains { $0.name.hasPrefix(path + "/") } }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -4838,3 +4840,16 @@ private struct APIKeyNavigation: ViewModifier {
     }
 }
 
+/// Another account in focus: an open folder it doesn't have isn't in the sidebar any more, so go back to All Items.
+private struct FolderFocusReset: ViewModifier {
+    @Environment(AppModel.self) private var model
+    @Binding var section: SidebarSelection
+
+    func body(content: Content) -> some View {
+        content.onChange(of: model.focusedAccountID) {
+            guard case .folder(let open) = section,
+                  !model.visibleFolders.contains(where: { $0.name == open || $0.name.hasPrefix(open + "/") }) else { return }
+            section = .section(.all)
+        }
+    }
+}
