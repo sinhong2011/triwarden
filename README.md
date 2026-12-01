@@ -18,6 +18,8 @@
   <a href="README.ko.md">한국어</a> ·
   <a href="README.fr.md">Français</a> ·
   <a href="README.es.md">Español</a> ·
+  <a href="README.de.md">Deutsch</a> ·
+  <a href="README.tr.md">Türkçe</a>
   <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a>
 </p>
 
