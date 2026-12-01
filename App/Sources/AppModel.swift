@@ -1738,6 +1738,13 @@ final class AppModel {
     /// When the door started opening. Shared, so every copy of the door (the gate's two halves) runs the same moment.
     var unlockOpenedAt: Date?
 
+    /// The letters and tint of an account's avatar (Settings › Accounts); nil or empty goes back to automatic.
+    func setBadge(label: String?, color: String?, for accountId: String) {
+        let trimmed = label.map { String($0.trimmingCharacters(in: .whitespacesAndNewlines).prefix(AccountIdentity.maxLabelLength)) }
+        AccountStore.setBadge(label: trimmed?.isEmpty == false ? trimmed : nil, color: color, accountId)
+        refreshAccounts()
+    }
+
     func setTouchID(_ enabled: Bool, for accountId: String) {
         guard let session = session(for: accountId) else { return }
         do { try session.setTouchID(enabled) } catch { flash(String(localized: "Couldn't turn on Touch ID")) }

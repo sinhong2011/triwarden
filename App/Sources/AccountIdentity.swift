@@ -7,11 +7,33 @@ enum AccountIdentity {
     /// Soft hues for the tints (fills only; letters stay neutral).
     static let palette: [Color] = [.indigo, .orange, .green, .pink, .teal, .purple, .brown, .mint, .red, .yellow]
 
+    /// The tints a person can pick for an account (Settings › Accounts), by the key saved in `badgeColor`.
+    static let colors: [(key: String, name: LocalizedStringResource, color: Color)] = [
+        ("indigo", "Indigo", .indigo), ("blue", "Blue", .blue), ("teal", "Teal", .teal), ("mint", "Mint", .mint),
+        ("green", "Green", .green), ("yellow", "Yellow", .yellow), ("orange", "Orange", .orange), ("red", "Red", .red),
+        ("pink", "Pink", .pink), ("purple", "Purple", .purple), ("brown", "Brown", .brown), ("gray", "Gray", .gray),
+    ]
+
+    /// Longest label the avatar holds.
+    static let maxLabelLength = 3
+
     static func tint(_ account: SavedAccount, among accounts: [SavedAccount]) -> Color {
+        if let key = account.badgeColor, let chosen = colors.first(where: { $0.key == key }) { return chosen.color }
+        return automaticTint(account, among: accounts)
+    }
+
+    static func automaticTint(_ account: SavedAccount, among accounts: [SavedAccount]) -> Color {
         palette[(accounts.firstIndex { $0.id == account.id } ?? 0) % palette.count]
     }
 
+    /// The letters chosen for the account, else the automatic ones.
     static func initials(_ account: SavedAccount, among accounts: [SavedAccount]) -> String {
+        if let label = account.badgeLabel?.trimmingCharacters(in: .whitespacesAndNewlines), !label.isEmpty { return label }
+        return automaticInitials(account, among: accounts)
+    }
+
+    /// One or two letters, unique among the accounts on this Mac (ignoring any chosen labels).
+    static func automaticInitials(_ account: SavedAccount, among accounts: [SavedAccount]) -> String {
         let others = accounts.filter { $0.id != account.id }
         let one = first(account)
         guard others.contains(where: { first($0) == one }) else { return one }
@@ -66,10 +88,13 @@ struct AccountAvatar: View {
     var showsLock = false
 
     var body: some View {
+        // The stored account, so a label or colour chosen in Settings shows everywhere at once.
+        let account = model.accounts.first { $0.id == self.account.id } ?? self.account
         let tint = AccountIdentity.tint(account, among: model.accounts)
         let letters = AccountIdentity.initials(account, among: model.accounts)
         Text(verbatim: letters)
-            .font(.system(size: size * (letters.count > 1 ? 0.36 : 0.44), weight: .semibold, design: .rounded))
+            .font(.system(size: size * (letters.count > 2 ? 0.3 : letters.count > 1 ? 0.36 : 0.44), weight: .semibold, design: .rounded))
+            .lineLimit(1).minimumScaleFactor(0.6)
             .foregroundStyle(Color.primary.opacity(0.85))
             .frame(width: size, height: size)
             .background(Circle().fill(tint.opacity(scheme == .dark ? 0.36 : 0.24)))

@@ -18,6 +18,10 @@ struct SavedAccount: Codable, Equatable, Identifiable {
     var addedAt = Date()
     /// Self-hosted "Custom environment" overrides; nil when every service derives from `serverURL`.
     var customURLs: CustomURLs?
+    /// The letters in the account's avatar (1–3 characters), chosen in Settings › Accounts; nil = automatic.
+    var badgeLabel: String?
+    /// The avatar's tint, a key of `AccountIdentity.colors`; nil = automatic.
+    var badgeColor: String?
 
     static func makeID(serverKind: String, serverURL: String, email: String, customURLs: CustomURLs? = nil) -> String {
         let anchor = customURLs.flatMap { ($0.base ?? $0.webVault ?? $0.api)?.absoluteString } ?? serverURL
@@ -93,7 +97,24 @@ enum AccountStore {
 
     static func save(_ account: SavedAccount) {
         var account = account
-        if let existing = load(account.id) { account.addedAt = existing.addedAt } // keep its place in the list
+        if let existing = load(account.id) {
+            account.addedAt = existing.addedAt // keep its place in the list
+            // Signing in again or changing the password rewrites the account: keep how it looks.
+            account.badgeLabel = existing.badgeLabel
+            account.badgeColor = existing.badgeColor
+        }
+        write(account)
+    }
+
+    /// Sets (or, with nil, resets to automatic) the letters and tint of the account's avatar.
+    static func setBadge(label: String?, color: String?, _ id: String) {
+        guard var account = load(id) else { return }
+        account.badgeLabel = label
+        account.badgeColor = color
+        write(account)
+    }
+
+    private static func write(_ account: SavedAccount) {
         try? JSONEncoder().encode(account).write(to: dir(account.id).appending(path: "account.json"), options: writeOptions)
     }
 
