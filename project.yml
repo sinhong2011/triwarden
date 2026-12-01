@@ -74,6 +74,18 @@ targets:
         com.apple.security.application-groups: [FX3VR69P5K.io.github.sinhong2011.triwarden]
         keychain-access-groups: [$(AppIdentifierPrefix)io.github.sinhong2011.triwarden.shared]
         com.apple.developer.authentication-services.autofill-credential-provider: true
+        # cli, agent, run and autotype sockets are in /tmp/tw-<uid>-<token>/. That path
+        # is shorter than the 104-byte macOS sun_path limit. The file exception lets the
+        # app make the directory. Bind and connect on a Unix socket are network operations,
+        # so the file exception is not sufficient. The Seatbelt exception permits bind
+        # and outbound only on those socket files under /private/tmp/tw-*. Seatbelt regex
+        # does not accept {n} quantifiers, so the token is [0-9a-f]+.
+        com.apple.security.temporary-exception.files.absolute-path.read-write:
+          - /private/tmp/
+          - /tmp/
+        com.apple.security.temporary-exception.sbpl:
+          - '(allow network-bind (regex "^/private/tmp/tw-[0-9]+-[0-9a-f]+/(cli|agent|run|autotype)[.]sock$"))'
+          - '(allow network-outbound (regex "^/private/tmp/tw-[0-9]+-[0-9a-f]+/(cli|agent|run|autotype)[.]sock$"))'
         # Sparkle's installer runs as an XPC service outside the sandbox; the app may talk to it.
         com.apple.security.temporary-exception.mach-lookup.global-name:
           - $(PRODUCT_BUNDLE_IDENTIFIER)-spks
@@ -197,6 +209,13 @@ targets:
       properties:
         com.apple.security.app-sandbox: true
         com.apple.security.application-groups: [FX3VR69P5K.io.github.sinhong2011.triwarden]
+        # The Safari extension connects to cli.sock in the same /tmp directory.
+        # Unlink of a stale socket also needs write access to that directory.
+        com.apple.security.temporary-exception.files.absolute-path.read-write:
+          - /private/tmp/
+          - /tmp/
+        com.apple.security.temporary-exception.sbpl:
+          - '(allow network-outbound (regex "^/private/tmp/tw-[0-9]+-[0-9a-f]+/cli[.]sock$"))'
     info:
       path: BrowserExtension/Safari/Info.plist
       properties:
