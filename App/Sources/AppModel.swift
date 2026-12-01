@@ -1706,6 +1706,13 @@ final class AppModel {
             Bench.endAfterCommit(["unlock-password-open", "unlock-touchid-open"])
             return
         }
+        if LockScreenStyle.current == .transparent {
+            // The Transparent lock screen goes at once: no plates, no door.
+            if fromAccountDoor { accountDoor = nil } else { phase = .vault }
+            updateAccountDoor()
+            Bench.endAfterCommit(["unlock-password-open", "unlock-touchid-open"])
+            return
+        }
         withAnimation(.easeOut(duration: Self.gateFade)) { unlockOpening = true }
         Task {
             // The plates carry the door but not the hub's controls: those leave first, so nothing pops off.
@@ -2595,6 +2602,7 @@ final class AppModel {
         addingAccount = false
         let tooling = CommandLine.arguments.contains { $0.hasPrefix("--selftest") || $0 == "--snapshot" }
         let closing = animated && phase.id == Phase.vault.id && !accounts.isEmpty && !tooling && Self.gateAnimates
+            && LockScreenStyle.current == .classic // Transparent: the lock screen comes at once
         guard closing else {
             phase = accounts.isEmpty ? .login : .locked
             clearVaultContents()
@@ -2632,7 +2640,9 @@ final class AppModel {
 
     /// The vault door's open/close sequences before and after the gate: opt-in, Settings › Security › Full vault-door
     /// animation (and never with Reduce Motion).
-    static var doorAnimates: Bool { gateAnimates && UserDefaults.standard.bool(forKey: Pref.fullDoorAnimation) }
+    static var doorAnimates: Bool {
+        gateAnimates && LockScreenStyle.showsDoor && UserDefaults.standard.bool(forKey: Pref.fullDoorAnimation)
+    }
 
     /// True while the lock layer closes over the vault (an animated lock).
     var lockClosing = false

@@ -7,10 +7,12 @@ enum Pref {
     static let appearance = "appearance"           // "system" | "light" | "dark"
     static let autoLockMinutes = "autoLockMinutes" // 0 = never
     static let lockOnSleep = "lockOnSleep"
-    /// Opt-in: the vault door drifts on the lock screen and plays its open/close sequences (by default only the gate's
+    /// Opt-in, Classic lock screen only: the vault door drifts on the lock screen and plays its open/close sequences (by default only the gate's
     /// plates slide). A new key, so everyone starts with it off, including people who had the old default
     /// `lockAnimations` (retired: it was on by default, so its stored value says nothing about what anyone chose).
     static let fullDoorAnimation = "fullDoorAnimation"
+    /// LockScreenStyle: "classic" (default: the original frosted lock screen with the door and gate) | "transparent".
+    static let lockScreen = "lockScreen"
     static let clipboardSeconds = "clipboardSeconds" // 0 = never clear
     static let showIcons = "showIcons"
     static let sshAgent = "sshAgent"                 // serve SSH key items over the agent socket
@@ -46,13 +48,16 @@ enum Pref {
 
     static func register() {
         UserDefaults.standard.register(defaults: [
-            appearance: "system", autoLockMinutes: 15, lockOnSleep: true, fullDoorAnimation: false, clipboardSeconds: 30,
+            appearance: "system", autoLockMinutes: 15, lockOnSleep: true, fullDoorAnimation: false,
+            lockScreen: "classic", clipboardSeconds: 30,
             hideFromCapture: false, timeoutAction: "lock", // opt-in: some screen tools and recordings need the window
             showMenuBar: true, closeToMenuBar: false, matchFrontTab: false, matchFrontTabDismissed: false,
             rememberPalettePosition: false, newItemSiteOnly: false, browserAutoShow: true, browserApprovalSeconds: 600,
             browserUnlock: "window",
         ])
         UserDefaults.standard.removeObject(forKey: "lockAnimations") // retired (see fullDoorAnimation)
+        UserDefaults.standard.removeObject(forKey: "lockDoor") // retired: the Transparent lock screen has no door
+        UserDefaults.standard.removeObject(forKey: "lockTransition") // retired: the Transparent lock screen doesn't animate
     }
 
     static var colorScheme: ColorScheme? {

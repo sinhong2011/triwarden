@@ -8,6 +8,8 @@ struct GatePlates: View {
     @Environment(AppModel.self) private var model
     /// Snapshots: how far apart, 0…1 (the app animates model.gateApart instead).
     var progress: CGFloat?
+    @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.classic.rawValue
+    private var showDoor: Bool { LockScreenStyle.showsDoor(style: lockScreen) }
 
     var body: some View {
         GeometryReader { geo in
@@ -26,15 +28,17 @@ struct GatePlates: View {
     private func face(size: CGSize) -> some View {
         let (radius, center) = UnlockView.doorLayout(size)
         return ZStack {
-            Rectangle().fill(.ultraThinMaterial)
+            LockBackdrop()
             // Closing: the door is still apart (its assembly starts when the plates have met).
             // Opening: the door as it was the moment it unlatched.
             // Calm (no door sequence): the door exactly as typed, so nothing on it moves when the plates take over.
             let dial = model.gate == .opening && model.unlockOpenedAt == nil ? model.doorDial : (typed: 0, turns: 0)
+            if showDoor {
             VaultDoorStage(radius: radius, center: center, typed: dial.typed, turns: dial.turns, busy: false, errorAt: nil,
                            openedAt: model.gate == .opening ? model.unlockOpenedAt : nil,
                            closedAt: model.gate == .closing ? model.lockClosedAt : nil)
                 .environment(\.gatePassing, true)
+            }
         }
     }
 

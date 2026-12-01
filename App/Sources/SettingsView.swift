@@ -270,6 +270,7 @@ private struct GeneralSettings: View {
     @AppStorage(Pref.appearance) private var appearance = AppearanceSetting.system
     @State private var selectedAppearance = AppearanceSetting.current
     @AppStorage(Pref.fullDoorAnimation) private var fullDoorAnimation = false
+    @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.classic.rawValue
     @State private var autoFillOn: Bool?
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
@@ -308,10 +309,22 @@ private struct GeneralSettings: View {
                         if selectedAppearance != value { selectedAppearance = value }
                     }
                 }
-                Toggle(isOn: $fullDoorAnimation) {
-                    Text("Full vault-door animation")
-                    Text("The door drifts while it waits, turns its rings into line and comes apart before the gate opens, and builds itself again when you lock. Enabling this increases CPU usage and power consumption.")
+                LabeledContent {
+                    AppSegmented(options: LockScreenStyle.allCases.map { ($0.rawValue, $0.title) },
+                                 selection: $lockScreen, compact: true)
+                        .accessibilityLabel(Text("Lock screen"))
+                        .frame(width: 210)
+                } label: {
+                    Text("Lock screen")
+                    Text("Classic: a frosted layer with the vault door, opening like a gate. Transparent: the desktop shows through, blurred.")
                         .font(.caption).foregroundStyle(.secondary)
+                }
+                if lockScreen == LockScreenStyle.classic.rawValue {
+                    Toggle(isOn: $fullDoorAnimation) {
+                        Text("Full vault-door animation")
+                        Text("The door drifts while it waits, turns its rings into line and comes apart before the gate opens, and builds itself again when you lock. Enabling this increases CPU usage and power consumption.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
 
                 Toggle("Open at login", isOn: $launchAtLogin)
