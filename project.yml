@@ -94,6 +94,7 @@ targets:
           - com.vivaldi.Vivaldi
           - org.chromium.Chromium
           - com.operasoftware.Opera
+          - net.imput.helium
     info:
       path: App/Info.plist
       properties:

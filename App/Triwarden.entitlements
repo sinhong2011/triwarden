@@ -30,6 +30,7 @@
 		<string>com.vivaldi.Vivaldi</string>
 		<string>org.chromium.Chromium</string>
 		<string>com.operasoftware.Opera</string>
+		<string>net.imput.helium</string>
 	</array>
 	<key>com.apple.security.temporary-exception.mach-lookup.global-name</key>
 	<array>
