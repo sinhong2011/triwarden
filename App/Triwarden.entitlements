@@ -23,6 +23,7 @@
 		<string>com.google.Chrome</string>
 		<string>com.google.Chrome.beta</string>
 		<string>com.google.Chrome.canary</string>
+		<string>com.google.chrome.for.testing</string>
 		<string>com.brave.Browser</string>
 		<string>com.microsoft.edgemac</string>
 		<string>company.thebrowser.Browser</string>

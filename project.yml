@@ -87,6 +87,7 @@ targets:
           - com.google.Chrome
           - com.google.Chrome.beta
           - com.google.Chrome.canary
+          - com.google.chrome.for.testing
           - com.brave.Browser
           - com.microsoft.edgemac
           - company.thebrowser.Browser

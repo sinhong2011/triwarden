@@ -231,4 +231,51 @@ struct NativeHostTests {
         try makeFolder("Mozilla/NativeMessagingHosts", in: support)
         #expect(NativeHost.unlistedFirefoxDataFolders(support: support) == ["LibreWolf", "Waterfox"])
     }
+
+    @Test func frontTabBrowserListsStayInSyncWithEntitlementsAndKnownChromiumBrowsers() throws {
+        // Repo root: Packages/VaultCore/Tests/SSHAgentTests/NativeHostTests.swift -> 5 levels up.
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+            .deletingLastPathComponent()
+
+        // 1. Parse bundle IDs from ForegroundContext.browsers.
+        let foregroundSource = try String(contentsOf: root.appending(path: "App/Sources/ForegroundContext.swift"), encoding: .utf8)
+        let blockPattern = try Regex(#"static let browsers:\s*\[String:\s*Kind\]\s*=\s*\[([\s\S]*?)\]"#)
+        let browsersBlock = try #require(foregroundSource.firstMatch(of: blockPattern)?.output[1].substring)
+        let entryPattern = try Regex(#""([^"]+)"\s*:\s*\.(safari|chromium)"#)
+        let foregroundBrowsers = Set(browsersBlock.matches(of: entryPattern).compactMap { $0.output[1].substring.map(String.init) })
+        #expect(!foregroundBrowsers.isEmpty)
+
+        // 2. Parse bundle IDs from App/Triwarden.entitlements.
+        let entitlementsData = try Data(contentsOf: root.appending(path: "App/Triwarden.entitlements"))
+        let plist = try #require(PropertyListSerialization.propertyList(from: entitlementsData, format: nil) as? [String: Any])
+        let entitlementBrowsers = Set(try #require(plist["com.apple.security.temporary-exception.apple-events"] as? [String]))
+
+        // 3. Parse bundle IDs from project.yml.
+        let projectYML = try String(contentsOf: root.appending(path: "project.yml"), encoding: .utf8)
+        let ymlLines = projectYML.components(separatedBy: .newlines)
+        let startIndex = try #require(ymlLines.firstIndex { $0.contains("com.apple.security.temporary-exception.apple-events:") })
+        var ymlBrowsers = Set<String>()
+        for line in ymlLines[(startIndex + 1)...] {
+            let trimmed = line.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("- ") {
+                ymlBrowsers.insert(String(trimmed.dropFirst(2)).trimmingCharacters(in: .whitespaces))
+            } else if !trimmed.isEmpty && !trimmed.hasPrefix("#") {
+                break
+            }
+        }
+
+        // All three lists must match so no browser is silently dropped by the sandbox or skipped by ForegroundContext.
+        #expect(foregroundBrowsers == entitlementBrowsers)
+        #expect(foregroundBrowsers == ymlBrowsers)
+
+        // Every Chromium browser known to NativeHost must also be supported for front-tab matching.
+        let knownChromium = Set(NativeHost.browsers.filter { $0.family == .chromium }.map(\.bundleID))
+            .union(NativeHost.likelyChromiumDataFolders.keys)
+        let missing = knownChromium.subtracting(foregroundBrowsers)
+        #expect(missing.isEmpty, "Known Chromium browsers missing from ForegroundContext/entitlements: \(missing.sorted())")
+    }
 }

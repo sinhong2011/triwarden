@@ -19,6 +19,7 @@ struct ForegroundContext: Equatable {
     static let browsers: [String: Kind] = [
         "com.apple.Safari": .safari, "com.apple.SafariTechnologyPreview": .safari,
         "com.google.Chrome": .chromium, "com.google.Chrome.beta": .chromium, "com.google.Chrome.canary": .chromium,
+        "com.google.chrome.for.testing": .chromium,
         "com.brave.Browser": .chromium, "com.microsoft.edgemac": .chromium, "company.thebrowser.Browser": .chromium,
         "company.thebrowser.dia": .chromium, "com.vivaldi.Vivaldi": .chromium, "org.chromium.Chromium": .chromium,
         "com.operasoftware.Opera": .chromium, "net.imput.helium": .chromium,
