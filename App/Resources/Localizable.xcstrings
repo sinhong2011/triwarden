@@ -129048,6 +129048,76 @@
           }
         }
       }
+    },
+    "Works with Safari and supported Chromium browsers (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium, and Chromium). Firefox and Zen cannot share their front tab address with other apps, so use the browser extension there.": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Works with Safari and supported Chromium browsers (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium, and Chromium). Firefox and Zen cannot share their front tab address with other apps, so use the browser extension there."
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援 Safari 同受支援嘅 Chromium 瀏覽器（Chrome、Brave、Edge、Arc、Dia、Vivaldi、Opera、Helium 同 Chromium）。Firefox 同 Zen 無法向其他 App 分享最前面分頁嘅網址，請喺嗰度改用瀏覽器擴充功能。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援 Safari 與受支援的 Chromium 瀏覽器（Chrome、Brave、Edge、Arc、Dia、Vivaldi、Opera、Helium 與 Chromium）。Firefox 與 Zen 無法向其他 App 分享最前面分頁的網址，請在該處改用瀏覽器擴充功能。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Safari 及受支持的 Chromium 浏览器（Chrome、Brave、Edge、Arc、Dia、Vivaldi、Opera、Helium 和 Chromium）。Firefox 和 Zen 无法向其他应用共享最前面标签页的网址，请在其中改用浏览器扩展。"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari および対応する Chromium ブラウザ（Chrome、Brave、Edge、Arc、Dia、Vivaldi、Opera、Helium、Chromium）で利用できます。Firefox と Zen は前面タブのアドレスを他のアプリと共有できないため、ブラウザ拡張機能をご利用ください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Safari 및 지원되는 Chromium 브라우저(Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium, Chromium)에서 작동합니다. Firefox와 Zen은 맨 앞 탭 주소를 다른 앱과 공유할 수 없으므로 브라우저 확장 프로그램을 사용하세요."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funktioniert mit Safari und unterstützten Chromium-Browsern (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium und Chromium). Firefox und Zen können die Adresse des aktiven Tabs nicht an andere Apps weitergeben; nutze dort die Browsererweiterung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fonctionne avec Safari et les navigateurs Chromium pris en charge (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium et Chromium). Firefox et Zen ne peuvent pas partager l’adresse de leur onglet actif avec d’autres apps ; utilisez l’extension de navigateur."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Funciona con Safari y los navegadores Chromium compatibles (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium y Chromium). Firefox y Zen no pueden compartir la dirección de la pestaña activa con otras apps; usa la extensión del navegador en ellos."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Działa z Safari i obsługiwanymi przeglądarkami Chromium (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium i Chromium). Firefox i Zen nie mogą udostępniać adresu aktywnej karty innym aplikacjom, więc użyj tam rozszerzenia przeglądarki."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ใช้งานได้กับ Safari และเบราว์เซอร์ Chromium ที่รองรับ (Chrome, Brave, Edge, Arc, Dia, Vivaldi, Opera, Helium และ Chromium) ส่วน Firefox และ Zen ไม่สามารถแชร์ที่อยู่แท็บด้านหน้ากับแอปอื่นได้ โปรดใช้ส่วนขยายเบราว์เซอร์แทน"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

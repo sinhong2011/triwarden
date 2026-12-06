@@ -87,6 +87,7 @@ targets:
           - com.google.Chrome
           - com.google.Chrome.beta
           - com.google.Chrome.canary
+          - com.google.chrome.for.testing
           - com.brave.Browser
           - com.microsoft.edgemac
           - company.thebrowser.Browser
@@ -94,6 +95,7 @@ targets:
           - com.vivaldi.Vivaldi
           - org.chromium.Chromium
           - com.operasoftware.Opera
+          - net.imput.helium
     info:
       path: App/Info.plist
       properties:
