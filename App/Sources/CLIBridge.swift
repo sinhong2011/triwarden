@@ -474,8 +474,11 @@ final class CLIBridge {
             guard model.isUnlocked else { return .failure(Self.locked) }
             guard await approve(String(localized: "list your vault items"), peer: peer) else { return .failure(Self.denied) }
             let q = request.query ?? ""
-            let rows = model.items.filter { !$0.isDeleted && !$0.isArchived && (q.isEmpty || Self.matches($0, q)) }.map {
-                CLIResponse.Row(id: $0.id, name: $0.name, detail: $0.username ?? $0.host ?? "")
+            // With more than one unlocked account, each row names its own, as the Save prompt does.
+            let accounts = model.sessions.count > 1 ? model.sessions : []
+            let rows = model.items.filter { !$0.isDeleted && !$0.isArchived && (q.isEmpty || Self.matches($0, q)) }.map { item in
+                CLIResponse.Row(id: item.id, name: item.name, detail: item.username ?? item.host ?? "",
+                                account: accounts.first { $0.id == item.accountId }?.account.email)
             }
             return .list(rows)
         case .get, .code:

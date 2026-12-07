@@ -301,10 +301,7 @@ if [.get, .code].contains(command), request.query == nil { fail("\(command.rawVa
 let response = BridgeClient.send(request, socket: resolvedSocketPath())
 guard response.ok else { fail(response.error ?? "failed") }
 if let rows = response.rows {
-    let width = min(rows.map(\.name.count).max() ?? 0, 40)
-    for row in rows {
-        print(row.name.padding(toLength: width, withPad: " ", startingAt: 0) + "  " + row.detail + "  " + row.id)
-    }
+    CLIResponse.listLines(rows).forEach { print($0) }
 } else if let value = response.value {
     // No trailing newline when piped, so `tw get x | pbcopy` copies exactly the secret.
     if isatty(STDOUT_FILENO) != 0 { print(value) } else { FileHandle.standardOutput.write(Data(value.utf8)) }

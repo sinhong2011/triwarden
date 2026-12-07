@@ -172,6 +172,16 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         CLIResponse(ok: true, username: username, password: password, totp: totp,
                     totpRemaining: totpRemaining, totpPeriod: totpPeriod, totpCopied: totpCopied)
     }
+
+    /// `tw list`, one line per item: name, username or site, the account when the rows name one (more than one
+    /// account unlocked, so two items can share a name), and the id `tw get` takes.
+    public static func listLines(_ rows: [Row]) -> [String] {
+        let width = min(rows.map(\.name.count).max() ?? 0, 40)
+        return rows.map { row in
+            row.name.padding(toLength: width, withPad: " ", startingAt: 0) + "  " + row.detail
+                + (row.account.map { "  " + $0 } ?? "") + "  " + row.id
+        }
+    }
 }
 
 public enum CLISocket {
