@@ -43,6 +43,10 @@ with `completeUntilFirstUserAuthentication` file protection, and both the app an
 - **AutoFill** never fills without you there. Every request requires Touch ID or the master password inside
   the extension, and `provideCredentialWithoutUserInteraction` always refuses. Only domains, usernames and
   passkey ids are shared with the system's QuickType list, never passwords.
+- **Local sockets** live in a `0700` directory under `/tmp` whose name is listable by other users. Clients use a
+  socket only when that directory and the socket are owned by the current user, and check the server's uid with
+  `getpeereid` before sending anything. The app never trusts a directory someone else created under that name: it
+  switches to a new random name instead, and it keeps its own directory after quitting so the name can't be taken.
 - **SSH agent** (off by default) listens on a `0600` socket in a private `/tmp` directory (the path is recorded in the App Group, because a socket path must fit in 104 bytes). It only lists and
   signs; it never adds, removes or exports keys. A signature request names the app that owns the connecting
   process (bundle id and Team ID when the signature is readable, otherwise the executable path). The person

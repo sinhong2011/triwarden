@@ -88,13 +88,25 @@ public enum UnixSocketLocation: Sendable {
     }
 
     /// Creates the private `/tmp` directory if needed and returns the short socket path to bind.
+    ///
+    /// The directory name is visible to anyone who lists `/tmp`, so another local user may have
+    /// created it first (for example after a reboot cleared `/tmp`). That directory is never
+    /// trusted: the token is replaced with a fresh one and a new private directory is made, so
+    /// a squatter can neither intercept the socket nor stop the app from starting it.
     public static func prepareBindPath(kind: Kind, roots: Roots = defaultRoots()) throws -> String {
-        let token = try token(in: roots.container, uid: roots.uid)
-        let directory = directoryURL(roots: roots, token: token)
-        let path = directory.appending(path: kind.rawValue).path
-        guard fits(path) else { throw Failure.pathTooLong }
-        try ensurePrivateDirectory(directory, uid: roots.uid)
-        return path
+        var token = try token(in: roots.container, uid: roots.uid)
+        for attempt in 0..<3 {
+            let directory = directoryURL(roots: roots, token: token)
+            let path = directory.appending(path: kind.rawValue).path
+            guard fits(path) else { throw Failure.pathTooLong }
+            do {
+                try ensurePrivateDirectory(directory, uid: roots.uid)
+                return path
+            } catch Failure.unsafeDirectory where attempt < 2 {
+                token = try rotateToken(in: roots.container, uid: roots.uid)
+            }
+        }
+        throw Failure.unsafeDirectory
     }
 
     /// Path a client should connect to: the pointer file if it looks safe, otherwise the planned
@@ -127,15 +139,16 @@ public enum UnixSocketLocation: Sendable {
     }
 
     /// Drop the pointer and compatibility symlink. The server is expected to have unlinked the socket itself.
+    ///
+    /// The private `/tmp` directory is deliberately kept: removing it would free its (listable)
+    /// name for another local user to recreate and listen in. It is empty, `0700` and owned by
+    /// this user, and `/tmp` is cleared at reboot anyway.
     public static func unpublish(kind: Kind, roots: Roots = defaultRoots()) {
         unlink(roots.container.appending(path: kind.pointerName).path)
         let classic = classicPath(kind: kind, container: roots.container)
         var info = stat()
         if lstat(classic, &info) == 0, (info.st_mode & S_IFMT) == S_IFLNK {
             unlink(classic)
-        }
-        if let token = try? readToken(in: roots.container, uid: roots.uid) {
-            rmdir(directoryURL(roots: roots, token: token).path)
         }
     }
 
@@ -199,6 +212,11 @@ public enum UnixSocketLocation: Sendable {
 
     private static func token(in container: URL, uid: uid_t) throws -> String {
         if let existing = try? readToken(in: container, uid: uid) { return existing }
+        return try rotateToken(in: container, uid: uid)
+    }
+
+    /// Writes a fresh random token, replacing any existing one.
+    private static func rotateToken(in container: URL, uid: uid_t) throws -> String {
         try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
         var bytes = [UInt8](repeating: 0, count: 16)
         arc4random_buf(&bytes, bytes.count)

@@ -237,6 +237,47 @@ struct UnixSocketLocationTests {
         }
     }
 
+    @Test func prepareBindPathMovesAwayFromASquattedDirectory() throws {
+        try withIsolatedRoots { roots in
+            let planned = try UnixSocketLocation.plannedPath(kind: .cli, roots: roots)
+            let squatted = URL(fileURLWithPath: planned).deletingLastPathComponent().path
+            // Someone else got the listable name first (a symlink stands in for another user's directory).
+            let elsewhere = roots.temporary.appending(path: "elsewhere").path
+            #expect(mkdir(elsewhere, 0o777) == 0)
+            #expect(symlink(elsewhere, squatted) == 0)
+
+            let path = try UnixSocketLocation.prepareBindPath(kind: .cli, roots: roots)
+            #expect(path != planned)
+            #expect(UnixSocketLocation.isAcceptable(path, kind: .cli, roots: roots))
+            #expect(try UnixSocketLocation.plannedPath(kind: .cli, roots: roots) == path)
+            var info = stat()
+            #expect(lstat(URL(fileURLWithPath: path).deletingLastPathComponent().path, &info) == 0)
+            #expect((info.st_mode & S_IFMT) == S_IFDIR)
+            #expect((info.st_mode & 0o777) == 0o700)
+
+            // Clients never fall back to the squatted directory.
+            #expect(UnixSocketLocation.connectPath(kind: .cli, roots: roots) != planned)
+        }
+    }
+
+    @Test func unpublishKeepsThePrivateDirectorySoItsNameCannotBeTaken() throws {
+        try withIsolatedRoots { roots in
+            let path = try UnixSocketLocation.prepareBindPath(kind: .autotype, roots: roots)
+            let server = FramedSocketServer(socketURL: URL(fileURLWithPath: path)) { data, _ in data }
+            try server.start()
+            try UnixSocketLocation.publish(kind: .autotype, socketPath: path, roots: roots)
+            server.stop()
+            UnixSocketLocation.unpublish(kind: .autotype, roots: roots)
+
+            var info = stat()
+            let dir = URL(fileURLWithPath: path).deletingLastPathComponent().path
+            #expect(lstat(dir, &info) == 0)
+            #expect((info.st_mode & S_IFMT) == S_IFDIR)
+            #expect(info.st_uid == roots.uid)
+            #expect((info.st_mode & 0o777) == 0o700)
+        }
+    }
+
     private func withIsolatedRoots(_ body: (UnixSocketLocation.Roots) throws -> Void) throws {
         let fm = FileManager.default
         // Keep this path short: a UUID under /tmp already blows the 104-byte budget once
