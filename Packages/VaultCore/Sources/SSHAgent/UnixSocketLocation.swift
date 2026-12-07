@@ -102,12 +102,14 @@ public enum UnixSocketLocation: Sendable {
     /// rather than `ENAMETOOLONG` on long usernames), falling back to the classic App Group path
     /// so an older app that still binds there keeps working.
     public static func connectPath(kind: Kind, roots: Roots = defaultRoots()) -> String {
-        if let published = readPointer(kind: kind, roots: roots), isAcceptable(published, kind: kind, roots: roots) {
+        if let published = readPointer(kind: kind, roots: roots),
+           isAcceptable(published, kind: kind, roots: roots),
+           isTrustedExistingSocket(published, uid: roots.uid) {
             return published
         }
         if let token = try? readToken(in: roots.container, uid: roots.uid) {
             let short = shortPath(kind: kind, roots: roots, token: token)
-            if fits(short) { return short }
+            if fits(short), isTrustedOrAbsentSocket(short, uid: roots.uid) { return short }
         }
         return classicPath(kind: kind, container: roots.container)
     }
@@ -229,6 +231,40 @@ public enum UnixSocketLocation: Sendable {
         guard lstat(path, &info) == 0 else { throw Failure.io(errno) }
         guard (info.st_mode & S_IFMT) == S_IFDIR, info.st_uid == uid else { throw Failure.unsafeDirectory }
         if (info.st_mode & 0o777) != 0o700, chmod(path, 0o700) != 0 { throw Failure.io(errno) }
+    }
+
+    private static func isTrustedDirectory(_ dirPath: String, uid: uid_t) -> Bool {
+        var info = stat()
+        guard lstat(dirPath, &info) == 0 else { return false }
+        return (info.st_mode & S_IFMT) == S_IFDIR
+            && info.st_uid == uid
+            && (info.st_mode & 0o777) == 0o700
+    }
+
+    private static func isTrustedExistingSocket(_ path: String, uid: uid_t) -> Bool {
+        let dirPath = URL(fileURLWithPath: path).deletingLastPathComponent().path
+        guard isTrustedDirectory(dirPath, uid: uid) else { return false }
+        var sockInfo = stat()
+        guard lstat(path, &sockInfo) == 0 else { return false }
+        return (sockInfo.st_mode & S_IFMT) == S_IFSOCK && sockInfo.st_uid == uid
+    }
+
+    private static func isTrustedOrAbsentSocket(_ path: String, uid: uid_t) -> Bool {
+        let dirPath = URL(fileURLWithPath: path).deletingLastPathComponent().path
+        var dirInfo = stat()
+        if lstat(dirPath, &dirInfo) != 0 {
+            return errno == ENOENT
+        }
+        guard (dirInfo.st_mode & S_IFMT) == S_IFDIR,
+              dirInfo.st_uid == uid,
+              (dirInfo.st_mode & 0o777) == 0o700 else {
+            return false
+        }
+        var sockInfo = stat()
+        if lstat(path, &sockInfo) != 0 {
+            return errno == ENOENT
+        }
+        return (sockInfo.st_mode & S_IFMT) == S_IFSOCK && sockInfo.st_uid == uid
     }
 
     private static func writeAtomically(_ data: Data, to url: URL) throws {

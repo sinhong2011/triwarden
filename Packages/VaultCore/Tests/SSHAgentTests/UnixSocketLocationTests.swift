@@ -210,6 +210,33 @@ struct UnixSocketLocationTests {
         }
     }
 
+    @Test func connectPathRejectsWorldAccessibleDirectoryOrNonSocketFile() throws {
+        try withIsolatedRoots { roots in
+            let path = try UnixSocketLocation.prepareBindPath(kind: .cli, roots: roots)
+            let server = FramedSocketServer(socketURL: URL(fileURLWithPath: path)) { data, _ in data }
+            try server.start()
+            defer { server.stop() }
+            try UnixSocketLocation.publish(kind: .cli, socketPath: path, roots: roots)
+            #expect(UnixSocketLocation.connectPath(kind: .cli, roots: roots) == path)
+
+            let dir = URL(fileURLWithPath: path).deletingLastPathComponent().path
+            let classic = UnixSocketLocation.classicPath(kind: .cli, container: roots.container)
+
+            // Broad permissions (0755) on the socket directory must be rejected.
+            #expect(chmod(dir, 0o755) == 0)
+            #expect(UnixSocketLocation.connectPath(kind: .cli, roots: roots) == classic)
+
+            // Restoring 0700 makes the live socket trusted again.
+            #expect(chmod(dir, 0o700) == 0)
+            #expect(UnixSocketLocation.connectPath(kind: .cli, roots: roots) == path)
+
+            // Replacing the socket with a regular file must be rejected.
+            server.stop()
+            try Data("not a socket".utf8).write(to: URL(fileURLWithPath: path))
+            #expect(UnixSocketLocation.connectPath(kind: .cli, roots: roots) == classic)
+        }
+    }
+
     private func withIsolatedRoots(_ body: (UnixSocketLocation.Roots) throws -> Void) throws {
         let fm = FileManager.default
         // Keep this path short: a UUID under /tmp already blows the 104-byte budget once

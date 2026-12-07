@@ -165,6 +165,12 @@ public final class FramedSocketServer: @unchecked Sendable {
             close(fd)
             return .failed(errno: err)
         }
+        var peerUID: uid_t = 0
+        var peerGID: gid_t = 0
+        guard getpeereid(fd, &peerUID, &peerGID) == 0, peerUID == getuid() else {
+            close(fd)
+            return .failed(errno: EACCES)
+        }
         return .connected(fd)
     }
 
