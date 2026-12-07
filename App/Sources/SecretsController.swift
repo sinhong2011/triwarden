@@ -115,8 +115,8 @@ final class SecretsController: NSObject, NSWindowDelegate {
                 await self.handle(request, peer: peer)
             }
             try server.start()
-            try store.publishSocket(socket.path)
             self.server = server
+            try store.publishSocket(socket.path)
         } catch {
             // Missing settings are normal on first run; other failures appear in Secrets.
             if FileManager.default.fileExists(atPath: store.fileURL.path) { lastError = error.localizedDescription }

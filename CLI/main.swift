@@ -34,7 +34,9 @@ func fail(_ message: String, code: Int32 = 1) -> Never {
     exit(code)
 }
 
-let socket = ProcessInfo.processInfo.environment["TW_SOCKET"] ?? BridgeClient.defaultSocketPath
+func resolvedSocketPath() -> String {
+    ProcessInfo.processInfo.environment["TW_SOCKET"] ?? BridgeClient.defaultSocketPath
+}
 let chromeHost = NativeHost.name
 
 /// Chrome starts the host with the extension's origin; Firefox with the host manifest's path, then the add-on id.
@@ -67,7 +69,7 @@ func nativeMessagingLoop(launchedWith arguments: [String]) -> Never {
            [.match, .fill, .save, .copy, .generate, .pending].contains(request.command) {
             request.origin = origin // from how the browser started us, whatever the message said
             request.browser = browser
-            response = BridgeClient.send(request, socket: socket)
+            response = BridgeClient.send(request, socket: resolvedSocketPath())
         } else {
             response = .failure("Unsupported request.")
         }
@@ -296,7 +298,7 @@ request.length = option("--length").flatMap(Int.init)
 request.query = args.isEmpty ? nil : args.joined(separator: " ")
 if [.get, .code].contains(command), request.query == nil { fail("\(command.rawValue) needs an item", code: 64) }
 
-let response = BridgeClient.send(request, socket: socket)
+let response = BridgeClient.send(request, socket: resolvedSocketPath())
 guard response.ok else { fail(response.error ?? "failed") }
 if let rows = response.rows {
     let width = min(rows.map(\.name.count).max() ?? 0, 40)

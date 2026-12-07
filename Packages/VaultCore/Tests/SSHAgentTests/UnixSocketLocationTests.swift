@@ -144,6 +144,72 @@ struct UnixSocketLocationTests {
         }
     }
 
+    @Test func connectPathUsesShortPathAfterUnpublishOnLongContainer() throws {
+        try withIsolatedRoots { roots in
+            let longContainer = roots.container.appending(path: "user-" + String(repeating: "x", count: 80))
+            let longRoots = UnixSocketLocation.Roots(container: longContainer, temporary: roots.temporary, uid: roots.uid)
+            #expect(!UnixSocketLocation.fits(UnixSocketLocation.classicPath(kind: .cli, container: longContainer)))
+
+            let path = try UnixSocketLocation.prepareBindPath(kind: .cli, roots: longRoots)
+            let server = FramedSocketServer(socketURL: URL(fileURLWithPath: path)) { data, _ in data }
+            try server.start()
+            try UnixSocketLocation.publish(kind: .cli, socketPath: path, roots: longRoots)
+
+            // Normal quit: server stops and unpublishes the pointer, while socket-dir.id remains.
+            server.stop()
+            UnixSocketLocation.unpublish(kind: .cli, roots: longRoots)
+            #expect(UnixSocketLocation.readPointer(kind: .cli, roots: longRoots) == nil)
+
+            let nextPath = UnixSocketLocation.connectPath(kind: .cli, roots: longRoots)
+            #expect(nextPath == path)
+            if case .failed(let err) = FramedSocketServer.attemptConnect(to: nextPath) {
+                #expect(err == ENOENT)
+                let reply = BridgeClient.unavailableResponse(errno: err, socket: nextPath, bridgeWanted: true)
+                #expect(reply.code == "app_not_running")
+            } else {
+                Issue.record("connect after stop should fail with ENOENT")
+            }
+        }
+    }
+
+    @Test func isAcceptableRejectsMismatchedKindNestedDirectoriesAndTraversal() throws {
+        try withIsolatedRoots { roots in
+            let tok = "0123456789abcdef0123456789abcdef"
+            let valid = "/tmp/tw-\(roots.uid)-\(tok)/cli.sock"
+            #expect(UnixSocketLocation.isAcceptable(valid, kind: .cli, roots: roots))
+            #expect(UnixSocketLocation.isAcceptable(valid, kind: nil, roots: roots))
+            // Wrong kind must be rejected when a specific kind is requested.
+            #expect(!UnixSocketLocation.isAcceptable(valid, kind: .agent, roots: roots))
+            // Nested directory under /tmp must be rejected.
+            #expect(!UnixSocketLocation.isAcceptable("/tmp/sub/tw-\(roots.uid)-\(tok)/cli.sock", kind: .cli, roots: roots))
+            // Path traversal must be rejected.
+            #expect(!UnixSocketLocation.isAcceptable("/tmp/sub/../tw-\(roots.uid)-\(tok)/cli.sock", kind: .cli, roots: roots))
+            // Wrong uid, short token, and non-hex characters must be rejected.
+            #expect(!UnixSocketLocation.isAcceptable("/tmp/tw-\(roots.uid + 1)-\(tok)/cli.sock", kind: .cli, roots: roots))
+            #expect(!UnixSocketLocation.isAcceptable("/tmp/tw-\(roots.uid)-0123456789abcdef/cli.sock", kind: .cli, roots: roots))
+            #expect(!UnixSocketLocation.isAcceptable("/tmp/tw-\(roots.uid)-\(tok.uppercased())/cli.sock", kind: .cli, roots: roots))
+        }
+    }
+
+    @Test func unpublishRemovesPointerAndSymlinkWithoutTouchingRealClassicFile() throws {
+        try withIsolatedRoots { roots in
+            let path = try UnixSocketLocation.prepareBindPath(kind: .cli, roots: roots)
+            try UnixSocketLocation.publish(kind: .cli, socketPath: path, roots: roots)
+            let classic = UnixSocketLocation.classicPath(kind: .cli, container: roots.container)
+            #expect(UnixSocketLocation.readPointer(kind: .cli, roots: roots) == path)
+
+            UnixSocketLocation.unpublish(kind: .cli, roots: roots)
+            #expect(UnixSocketLocation.readPointer(kind: .cli, roots: roots) == nil)
+            var info = stat()
+            #expect(lstat(classic, &info) != 0)
+
+            // If a real file/socket exists at the classic path (e.g. an older build), unpublish leaves it alone.
+            try Data("keep".utf8).write(to: URL(fileURLWithPath: classic))
+            UnixSocketLocation.unpublish(kind: .cli, roots: roots)
+            #expect(FileManager.default.fileExists(atPath: classic))
+        }
+    }
+
     private func withIsolatedRoots(_ body: (UnixSocketLocation.Roots) throws -> Void) throws {
         let fm = FileManager.default
         // Keep this path short: a UUID under /tmp already blows the 104-byte budget once

@@ -40,12 +40,11 @@ enum AutoType {
 
     private static func send(_ request: AutoTypeProtocol.Request) async -> AutoTypeProtocol.Response? {
         guard let body = try? JSONEncoder().encode(request) else { return nil }
-        let path = socketPath
-        if let reply = await exchange(path, body) { return reply }
+        if let reply = await exchange(socketPath, body) { return reply }
         guard await launchHelper() else { return nil }
         for _ in 0..<40 {
             try? await Task.sleep(for: .milliseconds(50))
-            if let reply = await exchange(path, body) { return reply }
+            if let reply = await exchange(socketPath, body) { return reply }
         }
         return nil
     }

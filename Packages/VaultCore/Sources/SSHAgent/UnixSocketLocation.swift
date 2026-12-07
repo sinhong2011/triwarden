@@ -82,14 +82,14 @@ public enum UnixSocketLocation: Sendable {
 
     /// The short path this user should bind, without creating the `/tmp` directory yet.
     public static func plannedPath(kind: Kind, roots: Roots = defaultRoots()) throws -> String {
-        let path = shortPath(kind: kind, roots: roots, token: try token(in: roots.container))
+        let path = shortPath(kind: kind, roots: roots, token: try token(in: roots.container, uid: roots.uid))
         guard fits(path) else { throw Failure.pathTooLong }
         return path
     }
 
     /// Creates the private `/tmp` directory if needed and returns the short socket path to bind.
     public static func prepareBindPath(kind: Kind, roots: Roots = defaultRoots()) throws -> String {
-        let token = try token(in: roots.container)
+        let token = try token(in: roots.container, uid: roots.uid)
         let directory = directoryURL(roots: roots, token: token)
         let path = directory.appending(path: kind.rawValue).path
         guard fits(path) else { throw Failure.pathTooLong }
@@ -97,11 +97,17 @@ public enum UnixSocketLocation: Sendable {
         return path
     }
 
-    /// Path a client should connect to: the pointer file if it looks safe, otherwise the classic
-    /// App Group path so an older app that still binds there keeps working.
+    /// Path a client should connect to: the pointer file if it looks safe, otherwise the planned
+    /// short path when this Mac already has a socket token (so a stopped app reports `ENOENT`
+    /// rather than `ENAMETOOLONG` on long usernames), falling back to the classic App Group path
+    /// so an older app that still binds there keeps working.
     public static func connectPath(kind: Kind, roots: Roots = defaultRoots()) -> String {
-        if let published = readPointer(kind: kind, roots: roots), isAcceptable(published, roots: roots) {
+        if let published = readPointer(kind: kind, roots: roots), isAcceptable(published, kind: kind, roots: roots) {
             return published
+        }
+        if let token = try? readToken(in: roots.container, uid: roots.uid) {
+            let short = shortPath(kind: kind, roots: roots, token: token)
+            if fits(short) { return short }
         }
         return classicPath(kind: kind, container: roots.container)
     }
@@ -109,7 +115,7 @@ public enum UnixSocketLocation: Sendable {
     /// After a successful bind, record the path in the App Group and, when the classic path
     /// still fits in `sun_path`, leave a symlink so existing `SSH_AUTH_SOCK` values keep working.
     public static func publish(kind: Kind, socketPath: String, roots: Roots = defaultRoots()) throws {
-        guard isAcceptable(socketPath, roots: roots) else { throw Failure.unsafeDirectory }
+        guard isAcceptable(socketPath, kind: kind, roots: roots) else { throw Failure.unsafeDirectory }
         try FileManager.default.createDirectory(at: roots.container, withIntermediateDirectories: true)
         try writeAtomically(Data(socketPath.utf8), to: roots.container.appending(path: kind.pointerName))
         let classic = classicPath(kind: kind, container: roots.container)
@@ -126,7 +132,7 @@ public enum UnixSocketLocation: Sendable {
         if lstat(classic, &info) == 0, (info.st_mode & S_IFMT) == S_IFLNK {
             unlink(classic)
         }
-        if let token = try? readToken(in: roots.container) {
+        if let token = try? readToken(in: roots.container, uid: roots.uid) {
             rmdir(directoryURL(roots: roots, token: token).path)
         }
     }
@@ -147,7 +153,7 @@ public enum UnixSocketLocation: Sendable {
 
     /// Whether this URL is one of the managed short sockets (so logs and key caches stay in the App Group).
     public static func isManaged(_ url: URL, roots: Roots = defaultRoots()) -> Bool {
-        isAcceptable(url.path, roots: roots)
+        isAcceptable(url.path, kind: nil, roots: roots)
     }
 
     // MARK: - Internals
@@ -160,27 +166,28 @@ public enum UnixSocketLocation: Sendable {
         roots.temporary.appending(path: "tw-\(roots.uid)-\(token)", directoryHint: .isDirectory)
     }
 
-    private static func isAcceptable(_ path: String, roots: Roots) -> Bool {
+    static func isAcceptable(_ path: String, kind: Kind? = nil, roots: Roots) -> Bool {
         guard fits(path), path.hasPrefix("/"), !path.contains("\0") else { return false }
         let url = URL(fileURLWithPath: path)
-        guard Kind(rawValue: url.lastPathComponent) != nil else { return false }
-        let folder = url.deletingLastPathComponent().lastPathComponent
+        guard url.standardizedFileURL.path == path else { return false }
+        if let kind {
+            guard url.lastPathComponent == kind.rawValue else { return false }
+        } else {
+            guard Kind(rawValue: url.lastPathComponent) != nil else { return false }
+        }
+        let directory = url.deletingLastPathComponent()
+        let folder = directory.lastPathComponent
         let expected = "tw-\(roots.uid)-"
         guard folder.hasPrefix(expected), folder.count == expected.count + 32,
               folder.dropFirst(expected.count).unicodeScalars.allSatisfy({
                   CharacterSet(charactersIn: "0123456789abcdef").contains($0)
               }) else { return false }
-        let directory = url.deletingLastPathComponent().path
-        return prefixes(for: roots).contains { base in
-            let prefix = base.hasSuffix("/") ? String(base.dropLast()) : base
-            return directory == prefix || directory.hasPrefix(prefix + "/")
-        }
+        let parent = normalized(directory.deletingLastPathComponent().path)
+        return prefixes(for: roots).contains(parent)
     }
 
     private static func prefixes(for roots: Roots) -> [String] {
-        var list = [normalized(roots.temporary.path), "/tmp", "/private/tmp"]
-        if list[0] == "/tmp" { list.append("/private/tmp") }
-        return Array(Set(list))
+        Array(Set([normalized(roots.temporary.path), "/tmp", "/private/tmp"]))
     }
 
     private static func normalized(_ path: String) -> String {
@@ -188,23 +195,23 @@ public enum UnixSocketLocation: Sendable {
         return path
     }
 
-    private static func token(in container: URL) throws -> String {
-        if let existing = try? readToken(in: container) { return existing }
+    private static func token(in container: URL, uid: uid_t) throws -> String {
+        if let existing = try? readToken(in: container, uid: uid) { return existing }
         try FileManager.default.createDirectory(at: container, withIntermediateDirectories: true)
         var bytes = [UInt8](repeating: 0, count: 16)
         arc4random_buf(&bytes, bytes.count)
         let token = bytes.map { String(format: "%02x", $0) }.joined()
         try writeAtomically(Data(token.utf8), to: container.appending(path: tokenFileName))
-        return try readToken(in: container) ?? token
+        return try readToken(in: container, uid: uid) ?? token
     }
 
-    private static func readToken(in container: URL) throws -> String? {
+    private static func readToken(in container: URL, uid: uid_t) throws -> String? {
         let url = container.appending(path: tokenFileName)
         let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
         guard fd >= 0 else { return nil }
         defer { close(fd) }
         var info = stat()
-        guard fstat(fd, &info) == 0, (info.st_mode & S_IFMT) == S_IFREG, info.st_size == 32 else {
+        guard fstat(fd, &info) == 0, info.st_uid == uid, (info.st_mode & S_IFMT) == S_IFREG, info.st_size == 32 else {
             throw Failure.unsafeDirectory
         }
         let text = String(data: readAll(fd, limit: 32), encoding: .utf8)?

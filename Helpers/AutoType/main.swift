@@ -195,6 +195,7 @@ do {
     try server.start()
     try UnixSocketLocation.publish(kind: .autotype, socketPath: socketPath)
 } catch {
+    server.stop()
     fail("couldn't listen: \(error.localizedDescription)")
 }
 
