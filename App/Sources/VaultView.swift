@@ -392,8 +392,11 @@ struct VaultView: View {
             switch transfer {
             case .export(let accountId): ExportSheet(initialAccount: accountId)
             case .importFile(let url): ImportSheet(initialFile: url)
+            case .importPreview(_, let sourceName, let preview): ImportSheet(initialPreview: preview, sourceName: sourceName)
             }
         }
+        .onAppear { model.presentPendingCredentialExchangeIfReady() }
+        .onChange(of: model.sessions.count) { _, _ in model.presentPendingCredentialExchangeIfReady() }
         // Drop an export file (from any supported app) on the window to import it.
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, ["csv", "json", "xml", "1pux"].contains(url.pathExtension.lowercased()), !model.sessions.isEmpty else { return false }

@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 import QuartzCore
 import TipKit
@@ -33,6 +34,7 @@ struct TriwardenApp: App {
         Snapshot.runSecretsIfRequested()
         Bench.runUnlockIfRequested()
         CompatibilitySelfTest.runIfRequested()
+        CredentialExchangeSelfTest.runIfRequested()
         SecretsSelfTest.runIfRequested()
         SecretsOnlineSelfTest.runIfRequested()
         Snapshot.runIfRequested()
@@ -81,7 +83,23 @@ struct TriwardenApp: App {
                 .modifier(ReducedMotionPolicy())
                 .modifier(LiveAppearance())
                 .tracksWindowVisibility()
-                .onAppear { appDelegate.model = model; Bench.markAfterCommit("first-frame") }
+                .onAppear {
+                    appDelegate.model = model
+                    appDelegate.deliverPendingCredentialExchange()
+                    Bench.markAfterCommit("first-frame")
+                }
+                .onContinueUserActivity(ASCredentialExchangeActivity) { activity in
+                    guard let token = activity.userInfo?[ASCredentialImportToken] as? UUID else { return }
+                    model.handleCredentialExchange(token: token)
+                }
+                .alert("Credential Exchange", isPresented: Binding(
+                    get: { model.credentialExchangeError != nil },
+                    set: { if !$0 { model.credentialExchangeError = nil } }
+                )) {
+                    Button("OK", role: .cancel) { model.credentialExchangeError = nil }
+                } message: {
+                    Text(model.credentialExchangeError ?? "")
+                }
                 .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
                     model.appDidBecomeActive()
                 }
@@ -525,7 +543,26 @@ enum DemoLaunch {
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     var model: AppModel?
+    private var pendingCredentialExchangeToken: UUID?
     private let sshNotifications = SSHNotificationBridge()
+
+    func deliverPendingCredentialExchange() {
+        guard let token = pendingCredentialExchangeToken, let model else { return }
+        pendingCredentialExchangeToken = nil
+        model.handleCredentialExchange(token: token)
+    }
+
+    func application(_ application: NSApplication, continue userActivity: NSUserActivity,
+                     restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+        guard userActivity.activityType == ASCredentialExchangeActivity,
+              let token = userActivity.userInfo?[ASCredentialImportToken] as? UUID else { return false }
+        if let model {
+            model.handleCredentialExchange(token: token)
+        } else {
+            pendingCredentialExchangeToken = token
+        }
+        return true
+    }
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
         guard !hasVisibleWindows, let model else { return true }

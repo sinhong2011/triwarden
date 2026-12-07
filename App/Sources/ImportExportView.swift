@@ -219,6 +219,8 @@ struct ExportSheet: View {
 
 struct ImportSheet: View {
     var initialFile: URL?
+    var initialPreview: ImportPreview? = nil
+    var sourceName: String? = nil
     @Environment(AppModel.self) private var model
     @State private var vaultId: String?
     @Environment(\.dismiss) private var dismiss
@@ -279,7 +281,12 @@ struct ImportSheet: View {
                 let ids = model.importAccountIDs ?? [model.defaultAccountId].compactMap { $0 }
                 accountId = ids.count == 1 ? ids[0] : ""
             }
-            if let initialFile { load(initialFile) }
+            if let initialPreview {
+                preview = initialPreview
+                phase = .preview
+            } else if let initialFile {
+                load(initialFile)
+            }
         }
     }
 
@@ -312,6 +319,17 @@ struct ImportSheet: View {
                     load(url)
                     return true
                 } isTargeted: { dropTargeted = $0 }
+
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "person.badge.key")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .padding(.top, 1)
+                    Text("To import passkeys from Apple Passwords, choose Export in Passwords and select Triwarden.")
+                        .font(.system(size: 11))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -326,7 +344,16 @@ struct ImportSheet: View {
     private var duplicateCount: Int { preview?.items.filter(isDuplicate).count ?? 0 }
 
     /// Same name, username and site as an item already in the target account.
+    /// Passkey items are only duplicates when an existing item already holds the same passkey credential id.
     private func isDuplicate(_ item: ImportedItem) -> Bool {
+        let passkeyIDs = item.passkeyCredentialIDs
+        if !passkeyIDs.isEmpty {
+            return model.items.contains { existing in
+                guard existing.accountId == accountId && existing.organizationId == vaultId && !existing.isDeleted else { return false }
+                let existingIDs = Set(existing.passkeys.map(\.credentialId))
+                return passkeyIDs.allSatisfy { existingIDs.contains($0) }
+            }
+        }
         let name = item.name.lowercased()
         return model.items.contains { existing in
             existing.accountId == accountId && existing.organizationId == vaultId && !existing.isDeleted && existing.name.lowercased() == name
@@ -338,8 +365,8 @@ struct ImportSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             if let preview {
                 HStack(spacing: 6) {
-                    Image(systemName: "doc.text").foregroundStyle(.secondary)
-                    Text(verbatim: file?.lastPathComponent ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
+                    Image(systemName: sourceName != nil ? "arrow.left.arrow.right" : "doc.text").foregroundStyle(.secondary)
+                    Text(verbatim: sourceName ?? file?.lastPathComponent ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
                     Text(verbatim: "·").foregroundStyle(.tertiary)
                     Text(formatName(preview.format)).font(.system(size: 13)).foregroundStyle(.secondary)
                 }
@@ -347,9 +374,14 @@ struct ImportSheet: View {
                 VaultPicker(vaults: session?.transferVaults() ?? [], selection: $vaultId, label: "Import into")
 
                 let counts = Dictionary(grouping: included, by: \.type).mapValues(\.count)
-                HStack(spacing: 8) {
+                let passkeyTotal = included.reduce(0) { $0 + $1.passkeyCount }
+                FlowLayout(spacing: 8) {
                     ForEach([1, 2, 3, 4, 5], id: \.self) { type in
                         if let n = counts[type] { countChip(n, type) }
+                    }
+                    if passkeyTotal > 0 {
+                        Label("\(passkeyTotal) passkeys", systemImage: "person.badge.key").font(.system(size: 12, weight: .medium))
+                            .padding(.horizontal, 10).frame(height: 26).background(Color.primary.opacity(0.06), in: .capsule)
                     }
                     if !preview.folders.isEmpty {
                         let used = Set(included.compactMap(\.folder)).count
@@ -374,7 +406,10 @@ struct ImportSheet: View {
                         Label("\(preview.problems.count) entries can't be imported", systemImage: "exclamationmark.triangle.fill")
                             .font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
                         ForEach(Array(preview.problems.prefix(5).enumerated()), id: \.offset) { _, problem in
-                            Text(describe(problem)).font(.system(size: 11)).foregroundStyle(.secondary)
+                            Text(describe(problem))
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                 }
@@ -410,6 +445,7 @@ struct ImportSheet: View {
         case .keePassXML: "KeePass 2 XML"
         case .protonPassCSV: "Proton Pass CSV"
         case .dashlaneCSV: "Dashlane CSV"
+        case .credentialExchange: "Credential Exchange"
         }
     }
 
@@ -417,6 +453,8 @@ struct ImportSheet: View {
         switch problem {
         case .unknownType(let item): String(localized: "Item \(item): unknown item type")
         case .unsupportedRow(let row, let type): String(localized: "Row \(row): “\(type)” items can't be imported from CSV")
+        case .unsupportedPasskeyAlgorithm(let item): String(localized: "“\(item)”: passkey uses an unsupported algorithm (only ES256 / P-256 is supported)")
+        case .unsupportedCredential(let item, let kind): String(localized: "“\(item)”: \(kind) items can't be imported")
         }
     }
 
@@ -433,7 +471,11 @@ struct ImportSheet: View {
                     Button("Continue", action: read).buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(filePassword.isEmpty)
                 }
             case .preview:
-                Button("Back") { reset() }.buttonStyle(.appSecondary)
+                if initialPreview != nil {
+                    Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
+                } else {
+                    Button("Back") { reset() }.buttonStyle(.appSecondary)
+                }
                 Button("Import \(included.count) Items", action: runImport)
                     .buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(included.isEmpty || session == nil)
             case .importing:

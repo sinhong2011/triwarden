@@ -142,6 +142,8 @@ targets:
             NSMessage: generatePassword
             NSPortName: Triwarden
             NSReturnTypes: [public.utf8-plain-text, NSStringPboardType]
+        NSUserActivityTypes:
+          - ASCredentialExchangeActivity
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:
@@ -324,6 +326,8 @@ targets:
               ProvidesPasswords: true
               ProvidesOneTimeCodes: true
               ProvidesPasskeys: true
+              SupportsCredentialExchange: true
+              SupportedCredentialExchangeVersions: ["1.0"]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
     settings:

@@ -89,6 +89,32 @@ struct UnlockView: View {
                         .padding(.top, 44)
                         .opacity(opening ? 0 : 1)
                         .transition(.opacity)
+                } else if let pending = model.pendingCredentialExchange {
+                    HStack(spacing: 12) {
+                        Image(systemName: "square.and.arrow.down.fill")
+                            .font(.system(size: 16))
+                            .foregroundStyle(.tint)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Ready to import from \(pending.sourceName)")
+                                .font(.system(size: 13, weight: .semibold))
+                            Text("Unlock your vault to review \(pending.preview.items.count) items.")
+                                .font(.system(size: 12))
+                                .foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        Button("Cancel") { model.cancelPendingCredentialExchange() }
+                            .buttonStyle(.appSecondary)
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 10)
+                    .background(.regularMaterial, in: .rect(cornerRadius: 12, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+                    .frame(maxWidth: 460)
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 44)
+                    .opacity(opening ? 0 : 1)
+                    .transition(.opacity)
                 }
 
                 if showDoor {
