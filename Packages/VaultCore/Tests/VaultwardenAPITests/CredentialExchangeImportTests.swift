@@ -185,7 +185,7 @@ import TriCrypto
         ])
     }
 
-    @Test func mapsNestedCollectionsCardsNotesAndUnsupportedWifi() throws {
+    @Test func mapsNestedCollectionsCardsNotesAndWifi() throws {
         let itemID = Data([10])
         let subID = Data([11])
         let noteItem = makeItem(
@@ -230,7 +230,7 @@ import TriCrypto
 
         let preview = try VaultImport.credentialExchange(wrap([noteItem, cardItem, wifiItem], collections: [root]))
         #expect(preview.folders == ["Work", "Work/Finance"])
-        #expect(preview.items.count == 2)
+        #expect(preview.items.count == 3)
         #expect(preview.items[0].type == 2 && preview.items[0].folder == 0)
         #expect(preview.items[1].type == 3 && preview.items[1].folder == 1)
 
@@ -238,7 +238,11 @@ import TriCrypto
         #expect(card["cardholderName"] as? String == "Alice Smith")
         #expect(card["expMonth"] as? String == "9")
         #expect(card["expYear"] as? String == "2028")
-        #expect(preview.problems == [.unsupportedCredential(item: "Office Wi-Fi", kind: "Wi-Fi")])
+        // Wi-Fi has no Bitwarden type: it arrives as a secure note holding the network and its password.
+        #expect(preview.problems.isEmpty)
+        #expect(preview.items[2].type == 2 && preview.items[2].name == "Office Wi-Fi")
+        let wifiFields = preview.items[2].json["fields"] as? [[String: Any]] ?? []
+        #expect(wifiFields.contains { $0["name"] as? String == "Password" && $0["value"] as? String == "pw" && $0["type"] as? Int == 1 })
     }
 
     @Test func fido2CredentialsEncryptAndDecryptCleanly() throws {

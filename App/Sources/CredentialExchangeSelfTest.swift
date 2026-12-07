@@ -150,8 +150,8 @@ enum CredentialExchangeSelfTest {
                 let exported = syntheticExport()
                 let preview = try VaultImport.credentialExchange(exported)
                 check(preview.format == .credentialExchange, "preview format is .credentialExchange")
-                check(preview.items.count == 3, "3 importable items (GitHub, Passkey Demo, Recovery Codes); got \(preview.items.count)")
-                check(preview.problems.count == 2, "2 skipped-item problems (P-384 passkey + Wi-Fi); got \(preview.problems.count)")
+                check(preview.items.count == 4, "4 importable items (GitHub, Passkey Demo, Wi-Fi note, Recovery Codes); got \(preview.items.count)")
+                check(preview.problems.count == 1, "1 skipped-item problem (P-384 passkey); got \(preview.problems.count)")
                 check(preview.folders == ["Work"], "Work folder preserved")
 
                 let key = try SymmetricKeyPair(combined: Data((0..<64).map(UInt8.init)))
@@ -180,7 +180,7 @@ enum CredentialExchangeSelfTest {
                     "ciphers": syncCiphers
                 ])
                 let decoded = try VaultDecoder.decode(syncJSON, userKey: key, accountId: "cxf-test")
-                check(decoded.items.count == 3, "VaultDecoder decoded all 3 encrypted CXF ciphers")
+                check(decoded.items.count == 4, "VaultDecoder decoded all 4 encrypted CXF ciphers")
                 let gh = decoded.items.first { $0.name == "GitHub" }
                 check(gh?.username == "octocat" && gh?.password == "s3cr3t-pass", "GitHub login username/password survived encryption")
                 check(gh?.passkeys.count == 1 && gh?.passkeys.first?.rpId == "github.com", "GitHub ES256 passkey survived encryption")
@@ -192,6 +192,29 @@ enum CredentialExchangeSelfTest {
                 check(pkOnly?.uris.first == "https://passkeys.io" && pkOnly?.passkeys.count == 1, "Standalone passkey auto-filled https://<rpId>")
             } catch {
                 check(false, "CXF round-trip threw error: \(error)")
+            }
+
+            // 4. Export: vault items -> CXF (encoded as the system passes it) -> import again.
+            do {
+                let preview = try VaultImport.credentialExchange(syntheticExport())
+                let items = preview.items.map { item -> [String: Any] in
+                    var json = item.json
+                    json["id"] = UUID().uuidString
+                    if let folder = item.folder { json["folderId"] = "folder-\(folder)" }
+                    return json
+                }
+                let groups = preview.folders.enumerated().map { ["id": "folder-\($0.offset)", "name": $0.element] }
+                let result = CredentialExchangeExport.data(groups: groups, items: items, accountId: "cxf-test",
+                                                           email: "alice@example.com")
+                check(result.itemCount == 4 && result.skipped.isEmpty, "export converted all 4 items; got \(result.itemCount)")
+                let wire = try JSONEncoder().encode(result.data)
+                let back = try VaultImport.credentialExchange(try JSONDecoder().decode(ASExportedCredentialData.self, from: wire))
+                check(back.items.count == 4 && back.problems.isEmpty, "exported payload imports back as 4 items")
+                check(back.folders == ["Work"], "exported folder comes back")
+                let gh = back.items.first { $0.name == "GitHub" }
+                check(gh?.passkeyCount == 1 && gh?.username == "octocat", "exported GitHub login keeps its passkey")
+            } catch {
+                check(false, "CXF export round-trip threw error: \(error)")
             }
 
             print(failures == 0 ? "ALL PASS" : "FAILED: \(failures)")

@@ -97,7 +97,9 @@ struct UnlockView: View {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Ready to import from \(pending.sourceName)")
                                 .font(.system(size: 13, weight: .semibold))
-                            Text("Unlock your vault to review \(pending.preview.items.count) items.")
+                            Text(pending.preview.items.isEmpty
+                                 ? "Unlock your vault to see why these items can't be imported."
+                                 : "Unlock your vault to review \(pending.preview.items.count) items.")
                                 .font(.system(size: 12))
                                 .foregroundStyle(.secondary)
                         }

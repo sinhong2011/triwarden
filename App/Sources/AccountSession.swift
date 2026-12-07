@@ -336,6 +336,18 @@ final class AccountSession {
         }
     }
 
+    /// The vault (or one organization's) as a Credential Exchange payload, to hand to another password manager.
+    func credentialExchangeExport(organizationId: String? = nil) throws -> CredentialExchangeExport.Result {
+        guard !payload.isEmpty else { throw WriteError.offline }
+        if let organizationId {
+            let vault = try VaultExport.organizationVault(syncData: payload, userKey: userKey, organizationId: organizationId)
+            return CredentialExchangeExport.data(groups: vault.collections, items: vault.items,
+                                                 accountId: organizationId, email: account.email)
+        }
+        let vault = try VaultExport.plainVault(syncData: payload, userKey: userKey)
+        return CredentialExchangeExport.data(groups: vault.folders, items: vault.items, accountId: id, email: account.email)
+    }
+
     /// Reads an import file; account-encrypted Bitwarden exports from this account decrypt with its key.
     func previewImport(_ data: Data, password: String?) throws(ImportError) -> ImportPreview {
         try VaultImport.preview(data, password: password, accountKey: userKey)

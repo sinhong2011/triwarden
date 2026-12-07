@@ -1,5 +1,7 @@
 import AppKit
+import AuthenticationServices
 import SwiftUI
+import TriCrypto
 import UniformTypeIdentifiers
 import VaultwardenAPI
 
@@ -63,6 +65,7 @@ struct ExportSheet: View {
     @State private var vaultId: String?
     @Environment(\.dismiss) private var dismiss
     @AppStorage("exportFormat") private var formatRaw = VaultExport.Format.encryptedJSON.rawValue
+    @AppStorage("exportDestination") private var destinationRaw = Destination.file.rawValue
     @State private var accountId = ""
     @State private var filePassword = ""
     @State private var confirmPassword = ""
@@ -70,11 +73,15 @@ struct ExportSheet: View {
     @State private var error: String?
     @State private var working = false
 
+    /// A file to keep, or straight into another password manager on this Mac (Credential Exchange).
+    enum Destination: String { case file, app }
+
     private var format: VaultExport.Format { VaultExport.Format(rawValue: formatRaw) ?? .encryptedJSON }
+    private var destination: Destination { Destination(rawValue: destinationRaw) ?? .file }
     private var session: AccountSession? { model.session(for: accountId) ?? model.sessions.first }
 
     /// Password-protected JSON and KeePass files are encrypted with a file password; JSON and CSV aren't.
-    private var encrypted: Bool { format == .encryptedJSON || format == .kdbx }
+    private var encrypted: Bool { destination == .file && (format == .encryptedJSON || format == .kdbx) }
 
     private var ready: Bool {
         guard !masterPassword.isEmpty, session != nil, !working else { return false }
@@ -89,6 +96,16 @@ struct ExportSheet: View {
             AccountPicker(accountId: $accountId)
             VaultPicker(vaults: session?.transferVaults() ?? [], selection: $vaultId, label: "Vault")
 
+            VStack(alignment: .leading, spacing: 8) {
+                SheetLabel("Export to")
+                AppSegmented(options: [(Destination.file, LocalizedStringKey("A File")), (.app, LocalizedStringKey("Another App"))],
+                             selection: Binding(get: { destination }, set: { destinationRaw = $0.rawValue; error = nil }))
+                    .accessibilityLabel(Text("Export to"))
+            }
+
+            // Both destinations share one space, so switching never changes the sheet's height.
+            ZStack(alignment: .topLeading) {
+            VStack(alignment: .leading, spacing: 18) {
             VStack(alignment: .leading, spacing: 8) {
                 SheetLabel("Format")
                 AppSegmented(options: [(VaultExport.Format.encryptedJSON, LocalizedStringKey("Bitwarden")),
@@ -139,10 +156,35 @@ struct ExportSheet: View {
                 }
             }
             .animation(.easeInOut(duration: 0.2), value: format)
+            }
+            .opacity(destination == .file ? 1 : 0)
+            .disabled(destination != .file)
+            .accessibilityHidden(destination != .file)
+
+            if destination == .app {
+                VStack(alignment: .leading, spacing: 12) {
+                    Label("Move items to another app", systemImage: "arrow.left.arrow.right")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text("Sends your items straight into another password manager on this Mac, such as Apple Passwords, without creating a file. Passkeys, one-time codes, cards, identities and SSH keys come along.")
+                        .font(.system(size: 12)).foregroundStyle(.primary.opacity(0.85))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("After you confirm your master password, macOS asks which app should receive them. Your items stay in Triwarden too.")
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+                .padding(14)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(Color.primary.opacity(0.04), in: .rect(cornerRadius: 12, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.08)))
+                .transition(.opacity)
+            }
+            }
+            .animation(.easeInOut(duration: 0.2), value: destination)
 
             VStack(alignment: .leading, spacing: 8) {
                 SheetLabel("Master password")
-                PasswordField(title: "Master password", text: $masterPassword, prompt: "Confirm it's you", onSubmit: export)
+                PasswordField(title: "Master password", text: $masterPassword, prompt: "Confirm it's you", onSubmit: start)
             }
 
             if let error {
@@ -150,10 +192,13 @@ struct ExportSheet: View {
             }
 
             HStack {
-                Text("Attachments and items in Trash are not exported.").font(.system(size: 11)).foregroundStyle(.tertiary)
+                Text(destination == .app ? "Attachments, password history and items in Trash are not sent."
+                                         : "Attachments and items in Trash are not exported.")
+                    .font(.system(size: 11)).foregroundStyle(.tertiary)
                 Spacer()
                 Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
-                Button("Export…", action: export).buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(!ready)
+                Button(destination == .app ? "Choose App…" : "Export…", action: start)
+                    .buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(!ready)
             }
         }
         .padding(24)
@@ -168,6 +213,60 @@ struct ExportSheet: View {
         case .kdbx: "A KeePass database, encrypted with a password you choose. Opens directly in KeePassXC, KeePassium and Strongbox, with folders, one-time codes and passkeys."
         case .json: "Everything, readable by any app: logins, notes, cards, identities, SSH keys, passkeys and folders."
         case .csv: "Logins and secure notes only, for spreadsheets and other password managers."
+        }
+    }
+
+    private func start() {
+        switch destination {
+        case .file: export()
+        case .app: sendToApp()
+        }
+    }
+
+    /// Credential Exchange: macOS shows the apps that can receive items, then hands them the payload directly.
+    private func sendToApp() {
+        guard ready, let session else { return }
+        guard model.verifyMasterPassword(masterPassword, accountId: session.id) else {
+            error = String(localized: "That master password isn't right.")
+            return
+        }
+        let result: CredentialExchangeExport.Result
+        do {
+            result = try session.credentialExchangeExport(organizationId: vaultId)
+        } catch is CipherEditor.CompatibilityError {
+            self.error = String(localized: "This vault contains an unsupported item type. Export it with an updated Bitwarden client to preserve all data.")
+            return
+        } catch {
+            self.error = String(localized: "Couldn't read the vault. Sync, then try again.")
+            return
+        }
+        guard result.itemCount > 0 else {
+            error = String(localized: "There are no items to send in this vault.")
+            return
+        }
+        guard let anchor = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        error = nil
+        working = true
+        Task { @MainActor in
+            defer { working = false }
+            do {
+                let manager = ASCredentialExportManager(presentationAnchor: anchor)
+                _ = try await manager.requestExport()
+                try await manager.exportCredentials(result.data)
+            } catch {
+                let ns = error as NSError
+                // Closing the app picker is a choice, not a failure.
+                if error is CancellationError || (ns.domain == ASAuthorizationError.errorDomain && ns.code == ASAuthorizationError.canceled.rawValue) {
+                    return
+                }
+                self.error = String(localized: "Couldn't send the items: \(error.localizedDescription)")
+                return
+            }
+            let count = result.itemCount, skipped = result.skipped.count
+            model.flash(skipped > 0
+                        ? String(localized: "Sent \(count) items · \(skipped) couldn't be converted")
+                        : String(localized: "Sent \(count) items"))
+            dismiss()
         }
     }
 
@@ -346,11 +445,12 @@ struct ImportSheet: View {
     /// Same name, username and site as an item already in the target account.
     /// Passkey items are only duplicates when an existing item already holds the same passkey credential id.
     private func isDuplicate(_ item: ImportedItem) -> Bool {
-        let passkeyIDs = item.passkeyCredentialIDs
+        // Compared as raw bytes: the same passkey may be stored as a GUID or as `b64.` text.
+        let passkeyIDs = item.passkeyCredentialIDs.map { Passkey.rawCredentialID($0) ?? Data($0.utf8) }
         if !passkeyIDs.isEmpty {
             return model.items.contains { existing in
                 guard existing.accountId == accountId && existing.organizationId == vaultId && !existing.isDeleted else { return false }
-                let existingIDs = Set(existing.passkeys.map(\.credentialId))
+                let existingIDs = Set(existing.passkeys.map { $0.rawId ?? Data($0.credentialId.utf8) })
                 return passkeyIDs.allSatisfy { existingIDs.contains($0) }
             }
         }

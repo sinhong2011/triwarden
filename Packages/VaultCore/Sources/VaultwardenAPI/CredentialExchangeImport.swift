@@ -2,6 +2,7 @@
 import AuthenticationServices
 import CryptoKit
 import Foundation
+import SSHAgent
 import TriCrypto
 
 extension VaultImport {
@@ -42,10 +43,14 @@ extension VaultImport {
             }
         }
 
-        guard !items.isEmpty else { throw problems.isEmpty ? .empty : .unsupported }
+        // With nothing importable but problems to show, the preview still opens so the reasons are visible.
+        guard !items.isEmpty || !problems.isEmpty else { throw .empty }
         return ImportPreview(format: .credentialExchange, folders: folders, items: items, problems: problems)
     }
 
+    /// One exchange item becomes one vault item per kind of thing it holds: a login (password, passkeys, one-time
+    /// codes), then any cards, SSH keys, identity documents, API keys and Wi-Fi networks beside it. Notes and custom
+    /// fields go on the first of them. Nothing in the item is dropped without a line in `problems`.
     @available(macOS 26.0, *)
     private static func convertExchangeItem(
         _ item: ASImportableItem,
@@ -61,14 +66,15 @@ extension VaultImport {
         var totps: [ASImportableCredential.TOTP] = []
         var notes: [String] = []
         var customFields: [(String, String, Bool)] = []
-        var creditCard: ASImportableCredential.CreditCard?
-        var sshKey: ASImportableCredential.SSHKey?
-        var apiKey: ASImportableCredential.APIKey?
+        var creditCards: [ASImportableCredential.CreditCard] = []
+        var sshKeys: [ASImportableCredential.SSHKey] = []
+        var apiKeys: [ASImportableCredential.APIKey] = []
+        var wifis: [ASImportableCredential.WiFi] = []
         var personName: ASImportableCredential.PersonName?
-        var address: ASImportableCredential.Address?
-        var passport: ASImportableCredential.Passport?
-        var driversLicense: ASImportableCredential.DriversLicense?
-        var identityDoc: ASImportableCredential.IdentityDocument?
+        var addresses: [ASImportableCredential.Address] = []
+        var passports: [ASImportableCredential.Passport] = []
+        var driversLicenses: [ASImportableCredential.DriversLicense] = []
+        var identityDocs: [ASImportableCredential.IdentityDocument] = []
 
         for credential in item.credentials {
             switch credential {
@@ -92,25 +98,30 @@ extension VaultImport {
                     customFields.append((name, field.value, field.fieldType == .concealedString))
                 }
             case .creditCard(let card):
-                creditCard = card
+                creditCards.append(card)
             case .sshKey(let key):
-                sshKey = key
+                sshKeys.append(key)
             case .apiKey(let key):
-                apiKey = key
+                apiKeys.append(key)
             case .personName(let name):
-                personName = name
+                if personName == nil {
+                    personName = name
+                } else {
+                    let full = [name.title, name.given, name.given2, name.surname].compactMap { $0?.value }.filter { !$0.isEmpty }
+                    if !full.isEmpty { customFields.append(("Name", full.joined(separator: " "), false)) }
+                }
             case .address(let addr):
-                address = addr
+                addresses.append(addr)
             case .passport(let doc):
-                passport = doc
+                passports.append(doc)
             case .driversLicense(let doc):
-                driversLicense = doc
+                driversLicenses.append(doc)
             case .identityDocument(let doc):
-                identityDoc = doc
-            case .wifi:
-                problems.append(.unsupportedCredential(item: fallbackName, kind: "Wi-Fi"))
-            case .generatedPassword:
-                problems.append(.unsupportedCredential(item: fallbackName, kind: "Generated Password"))
+                identityDocs.append(doc)
+            case .wifi(let wifi):
+                wifis.append(wifi)
+            case .generatedPassword(let generated):
+                if !generated.password.isEmpty { customFields.append(("Generated Password", generated.password, true)) }
             case .itemReference:
                 break
             @unknown default:
@@ -153,11 +164,17 @@ extension VaultImport {
                 }
             }
         }
+        if let first = totps.first, totpURI.isEmpty, !first.secret.isEmpty {
+            problems.append(.unsupportedCredential(item: fallbackName, kind: "One-time code"))
+        }
 
-        let joinedNotes = notes.joined(separator: "\n\n")
-        let hasLoginContent = basicAuth != nil || !validPasskeys.isEmpty || !totpURI.isEmpty
+        var out: [[String: Any]] = []
+        func base(type: Int, name: String) -> [String: Any] {
+            ["type": type, "name": name, "favorite": item.favorite, "reprompt": 0]
+        }
 
-        if hasLoginContent {
+        // Login: password, passkeys and one-time codes.
+        if basicAuth != nil || !validPasskeys.isEmpty || !totpURI.isEmpty {
             let username = basicAuth?.userName?.value
                 ?? passkeys.first?.userName
                 ?? totps.first?.userName
@@ -175,22 +192,13 @@ extension VaultImport {
             if !totpURI.isEmpty { login["totp"] = totpURI }
             if !loginURLs.isEmpty { login["uris"] = loginURLs.map { ["uri": $0, "match": NSNull()] } }
             if !validPasskeys.isEmpty { login["fido2Credentials"] = validPasskeys }
-
-            var out: [String: Any] = [
-                "type": 1,
-                "name": title,
-                "login": login,
-                "favorite": item.favorite,
-                "reprompt": 0,
-            ]
-            if !joinedNotes.isEmpty { out["notes"] = joinedNotes }
-            if !customFields.isEmpty {
-                out["fields"] = customFields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
-            }
-            return [out]
+            var login1 = base(type: 1, name: title)
+            login1["login"] = login
+            out.append(login1)
         }
 
-        if let card = creditCard {
+        // Cards.
+        for card in creditCards {
             var cardDict: [String: Any] = [:]
             if let v = card.fullName?.value, !v.isEmpty { cardDict["cardholderName"] = v }
             if let v = card.number?.value, !v.isEmpty { cardDict["number"] = v }
@@ -201,111 +209,132 @@ extension VaultImport {
                 if let month { cardDict["expMonth"] = month }
                 if let year { cardDict["expYear"] = year }
             }
-            var cardFields = customFields
-            if let pin = card.pin?.value, !pin.isEmpty { cardFields.append(("PIN", pin, true)) }
-            if let validFrom = card.validFrom?.value, !validFrom.isEmpty { cardFields.append(("Valid From", validFrom, false)) }
-
-            var out: [String: Any] = [
-                "type": 3,
-                "name": fallbackName,
-                "card": cardDict,
-                "favorite": item.favorite,
-                "reprompt": 0,
-            ]
-            if !joinedNotes.isEmpty { out["notes"] = joinedNotes }
-            if !cardFields.isEmpty {
-                out["fields"] = cardFields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
-            }
-            return [out]
+            var fields: [(String, String, Bool)] = []
+            if let pin = card.pin?.value, !pin.isEmpty { fields.append(("PIN", pin, true)) }
+            if let validFrom = card.validFrom?.value, !validFrom.isEmpty { fields.append(("Valid From", validFrom, false)) }
+            var entry = base(type: 3, name: fallbackName)
+            entry["card"] = cardDict
+            if !fields.isEmpty { entry["fields"] = encodeFields(fields) }
+            out.append(entry)
         }
 
-        if let key = sshKey {
-            let pem = String(decoding: key.privateKey, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
-            guard pem.hasPrefix("-----BEGIN") else {
-                problems.append(.unsupportedCredential(item: fallbackName, kind: "SSH Key"))
-                return []
+        // SSH keys: Credential Exchange carries PKCS#8 DER; Bitwarden stores OpenSSH text.
+        for key in sshKeys {
+            let comment = key.keyComment ?? ""
+            let text = String(decoding: key.privateKey, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            var sshDict: [String: Any]
+            if let converted = SSHKeyPKCS8.openSSH(fromPKCS8: key.privateKey, comment: comment) {
+                sshDict = ["privateKey": converted.privateKey, "publicKey": converted.publicKey,
+                           "keyFingerprint": converted.fingerprint]
+            } else if text.hasPrefix("-----BEGIN") {
+                sshDict = ["privateKey": text]
+                if let pkcs8 = try? SSHKeyPKCS8.pkcs8(fromOpenSSH: text),
+                   let converted = SSHKeyPKCS8.openSSH(fromPKCS8: pkcs8.der, comment: pkcs8.comment) {
+                    sshDict["publicKey"] = converted.publicKey
+                    sshDict["keyFingerprint"] = converted.fingerprint
+                }
+            } else {
+                problems.append(.unsupportedCredential(item: fallbackName, kind: "SSH Key (\(key.keyType))"))
+                continue
             }
-            var out: [String: Any] = [
-                "type": 5,
-                "name": fallbackName,
-                "sshKey": ["privateKey": pem],
-                "favorite": item.favorite,
-                "reprompt": 0,
-            ]
-            if !joinedNotes.isEmpty { out["notes"] = joinedNotes }
-            if !customFields.isEmpty {
-                out["fields"] = customFields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
-            }
-            return [out]
+            var entry = base(type: 5, name: fallbackName)
+            entry["sshKey"] = sshDict
+            out.append(entry)
         }
 
-        if personName != nil || address != nil || passport != nil || driversLicense != nil || identityDoc != nil {
-            var idDict: [String: Any] = [:]
-            if let n = personName {
-                if let v = n.title?.value, !v.isEmpty { idDict["title"] = v }
-                if let v = n.given?.value, !v.isEmpty { idDict["firstName"] = v }
-                if let v = n.given2?.value, !v.isEmpty { idDict["middleName"] = v }
-                if let v = n.surname?.value, !v.isEmpty { idDict["lastName"] = v }
+        // Identity: a name, address and documents share one identity; extra documents get their own.
+        let documentCount = max(passports.count, driversLicenses.count, identityDocs.count, 1)
+        if personName != nil || !addresses.isEmpty || !passports.isEmpty || !driversLicenses.isEmpty || !identityDocs.isEmpty {
+            for index in 0..<documentCount {
+                var idDict: [String: Any] = [:]
+                var fields: [(String, String, Bool)] = []
+                if index == 0, let n = personName {
+                    if let v = n.title?.value, !v.isEmpty { idDict["title"] = v }
+                    if let v = n.given?.value, !v.isEmpty { idDict["firstName"] = v }
+                    if let v = n.given2?.value, !v.isEmpty { idDict["middleName"] = v }
+                    if let v = n.surname?.value, !v.isEmpty { idDict["lastName"] = v }
+                }
+                if index == 0, let a = addresses.first {
+                    if let v = a.streetAddress?.value, !v.isEmpty { idDict["address1"] = v }
+                    if let v = a.city?.value, !v.isEmpty { idDict["city"] = v }
+                    if let v = a.territory?.value, !v.isEmpty { idDict["state"] = v }
+                    if let v = a.postalCode?.value, !v.isEmpty { idDict["postalCode"] = v }
+                    if let v = a.country?.value, !v.isEmpty { idDict["country"] = v }
+                    if let v = a.telephone?.value, !v.isEmpty { idDict["phone"] = v }
+                    for extra in addresses.dropFirst() {
+                        let line = [extra.streetAddress, extra.city, extra.territory, extra.postalCode, extra.country]
+                            .compactMap { $0?.value }.filter { !$0.isEmpty }.joined(separator: ", ")
+                        if !line.isEmpty { fields.append(("Address", line, false)) }
+                    }
+                }
+                if index < passports.count {
+                    let p = passports[index]
+                    if let v = p.passportNumber?.value, !v.isEmpty { idDict["passportNumber"] = v }
+                    if idDict["firstName"] == nil, let v = p.fullName?.value, !v.isEmpty { idDict["firstName"] = v }
+                    if idDict["country"] == nil, let v = p.issuingCountry?.value, !v.isEmpty { idDict["country"] = v }
+                    if let v = p.expiryDate?.value, !v.isEmpty { fields.append(("Passport Expiry", v, false)) }
+                }
+                if index < driversLicenses.count {
+                    let dl = driversLicenses[index]
+                    if let v = dl.licenseNumber?.value, !v.isEmpty { idDict["licenseNumber"] = v }
+                    if idDict["firstName"] == nil, let v = dl.fullName?.value, !v.isEmpty { idDict["firstName"] = v }
+                    if idDict["country"] == nil, let v = dl.country?.value, !v.isEmpty { idDict["country"] = v }
+                    if let v = dl.expiryDate?.value, !v.isEmpty { fields.append(("License Expiry", v, false)) }
+                }
+                if index < identityDocs.count {
+                    let doc = identityDocs[index]
+                    if let v = doc.identificationNumber?.value ?? doc.documentNumber?.value, !v.isEmpty { idDict["ssn"] = v }
+                    if let v = doc.documentNumber?.value, !v.isEmpty, v != idDict["ssn"] as? String {
+                        fields.append(("Document Number", v, true))
+                    }
+                    if idDict["firstName"] == nil, let v = doc.fullName?.value, !v.isEmpty { idDict["firstName"] = v }
+                    if idDict["country"] == nil, let v = doc.issuingCountry?.value, !v.isEmpty { idDict["country"] = v }
+                }
+                var entry = base(type: 4, name: fallbackName)
+                entry["identity"] = idDict
+                if !fields.isEmpty { entry["fields"] = encodeFields(fields) }
+                out.append(entry)
             }
-            if let a = address {
-                if let v = a.streetAddress?.value, !v.isEmpty { idDict["address1"] = v }
-                if let v = a.city?.value, !v.isEmpty { idDict["city"] = v }
-                if let v = a.territory?.value, !v.isEmpty { idDict["state"] = v }
-                if let v = a.postalCode?.value, !v.isEmpty { idDict["postalCode"] = v }
-                if let v = a.country?.value, !v.isEmpty { idDict["country"] = v }
-                if let v = a.telephone?.value, !v.isEmpty { idDict["phone"] = v }
-            }
-            if let p = passport {
-                if let v = p.passportNumber?.value, !v.isEmpty { idDict["passportNumber"] = v }
-                if idDict["firstName"] == nil, let v = p.fullName?.value, !v.isEmpty { idDict["firstName"] = v }
-                if idDict["country"] == nil, let v = p.issuingCountry?.value, !v.isEmpty { idDict["country"] = v }
-            }
-            if let dl = driversLicense {
-                if let v = dl.licenseNumber?.value, !v.isEmpty { idDict["licenseNumber"] = v }
-                if idDict["firstName"] == nil, let v = dl.fullName?.value, !v.isEmpty { idDict["firstName"] = v }
-                if idDict["country"] == nil, let v = dl.country?.value, !v.isEmpty { idDict["country"] = v }
-            }
-            if let doc = identityDoc {
-                if let v = doc.identificationNumber?.value ?? doc.documentNumber?.value, !v.isEmpty { idDict["ssn"] = v }
-                if idDict["firstName"] == nil, let v = doc.fullName?.value, !v.isEmpty { idDict["firstName"] = v }
-                if idDict["country"] == nil, let v = doc.issuingCountry?.value, !v.isEmpty { idDict["country"] = v }
-            }
-            var out: [String: Any] = [
-                "type": 4,
-                "name": fallbackName,
-                "identity": idDict,
-                "favorite": item.favorite,
-                "reprompt": 0,
-            ]
-            if !joinedNotes.isEmpty { out["notes"] = joinedNotes }
-            if !customFields.isEmpty {
-                out["fields"] = customFields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
-            }
-            return [out]
         }
 
-        if let key = apiKey {
-            var keyFields = customFields
-            if let v = key.key?.value, !v.isEmpty { keyFields.append(("API Key", v, true)) }
-            if let v = key.userName?.value, !v.isEmpty { keyFields.append(("Username", v, false)) }
-            if let v = key.url?.value, !v.isEmpty { keyFields.append(("URL", v, false)) }
-            if let v = key.keyType?.value, !v.isEmpty { keyFields.append(("Key Type", v, false)) }
-            var out = noteItem(name: fallbackName, notes: joinedNotes, favorite: item.favorite)
-            if !keyFields.isEmpty {
-                out["fields"] = keyFields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
-            }
-            return [out]
+        // API keys and Wi-Fi networks have no Bitwarden type: secure notes with their values as fields.
+        for key in apiKeys {
+            var fields: [(String, String, Bool)] = []
+            if let v = key.key?.value, !v.isEmpty { fields.append(("API Key", v, true)) }
+            if let v = key.userName?.value, !v.isEmpty { fields.append(("Username", v, false)) }
+            if let v = key.url?.value, !v.isEmpty { fields.append(("URL", v, false)) }
+            if let v = key.keyType?.value, !v.isEmpty { fields.append(("Key Type", v, false)) }
+            var entry = noteItem(name: fallbackName, notes: "", favorite: item.favorite)
+            if !fields.isEmpty { entry["fields"] = encodeFields(fields) }
+            out.append(entry)
+        }
+        for wifi in wifis {
+            var fields: [(String, String, Bool)] = []
+            if let v = wifi.ssid?.value, !v.isEmpty { fields.append(("Network Name", v, false)) }
+            if let v = wifi.passphrase?.value, !v.isEmpty { fields.append(("Password", v, true)) }
+            if let v = wifi.networkSecurityType?.value, !v.isEmpty { fields.append(("Security", v, false)) }
+            if let v = wifi.hidden?.value, !v.isEmpty { fields.append(("Hidden", v, false)) }
+            var entry = noteItem(name: fallbackName, notes: "", favorite: item.favorite)
+            if !fields.isEmpty { entry["fields"] = encodeFields(fields) }
+            out.append(entry)
         }
 
-        if !joinedNotes.isEmpty || !customFields.isEmpty {
-            var out = noteItem(name: fallbackName, notes: joinedNotes, favorite: item.favorite)
-            if !customFields.isEmpty {
-                out["fields"] = customFields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
-            }
-            return [out]
+        // Notes and loose fields stay with the first item, or become a note of their own.
+        let joinedNotes = notes.joined(separator: "\n\n")
+        if out.isEmpty {
+            guard !joinedNotes.isEmpty || !customFields.isEmpty else { return [] }
+            out.append(noteItem(name: fallbackName, notes: "", favorite: item.favorite))
         }
+        if !joinedNotes.isEmpty { out[0]["notes"] = joinedNotes }
+        if !customFields.isEmpty {
+            let existing = out[0]["fields"] as? [[String: Any]] ?? []
+            out[0]["fields"] = encodeFields(customFields) + existing
+        }
+        return out
+    }
 
-        return []
+    private static func encodeFields(_ fields: [(String, String, Bool)]) -> [[String: Any]] {
+        fields.map { ["name": $0.0, "value": $0.1, "type": $0.2 ? 1 : 0, "linkedId": NSNull()] }
     }
 
     // MARK: - Helpers
