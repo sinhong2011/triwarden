@@ -1,5 +1,6 @@
 import AppKit
 import AuthenticationServices
+import OSLog
 import SwiftUI
 import TriCrypto
 import UniformTypeIdentifiers
@@ -244,29 +245,39 @@ struct ExportSheet: View {
             error = String(localized: "There are no items to send in this vault.")
             return
         }
-        guard let anchor = NSApp.keyWindow ?? NSApp.mainWindow else { return }
+        // Show the picker on the vault window itself. Hosted on this sheet, macOS tears the picker down when the
+        // sheet closes and never opens the receiving app, leaving the items unclaimed.
+        guard let anchor = NSApp.keyWindow?.sheetParent ?? NSApp.mainWindow ?? NSApp.keyWindow else {
+            error = String(localized: "Couldn't show the list of apps. Try again.")
+            return
+        }
         error = nil
-        working = true
+        let model = model
+        dismiss()
         Task { @MainActor in
-            defer { working = false }
+            // Let the sheet finish closing so the picker attaches to the window that stays open.
+            try? await Task.sleep(for: .milliseconds(400))
+            let manager = ASCredentialExportManager(presentationAnchor: anchor)
             do {
-                let manager = ASCredentialExportManager(presentationAnchor: anchor)
-                _ = try await manager.requestExport()
+                let options = try await manager.requestExport()
+                exportLog.info("Credential Exchange: destination chosen, format \(String(describing: options.formatVersion), privacy: .public)")
                 try await manager.exportCredentials(result.data)
+                exportLog.info("Credential Exchange: handed \(result.itemCount, privacy: .public) items to the system")
             } catch {
                 let ns = error as NSError
+                exportLog.error("Credential Exchange export ended: \(ns.domain, privacy: .public) \(ns.code, privacy: .public)")
                 // Closing the app picker is a choice, not a failure.
                 if error is CancellationError || (ns.domain == ASAuthorizationError.errorDomain && ns.code == ASAuthorizationError.canceled.rawValue) {
                     return
                 }
-                self.error = String(localized: "Couldn't send the items: \(error.localizedDescription)")
+                model.flash(String(localized: "Couldn't send the items: \(error.localizedDescription)"))
                 return
             }
             let count = result.itemCount, skipped = result.skipped.count
+            // macOS gives no receipt from the receiving app, so say what we know: the items were handed over.
             model.flash(skipped > 0
-                        ? String(localized: "Sent \(count) items · \(skipped) couldn't be converted")
-                        : String(localized: "Sent \(count) items"))
-            dismiss()
+                        ? String(localized: "Handed \(count) items to the other app — finish the import there · \(skipped) couldn't be converted")
+                        : String(localized: "Handed \(count) items to the other app — finish the import there"))
         }
     }
 
@@ -667,3 +678,5 @@ struct ImportSheet: View {
         }
     }
 }
+
+private let exportLog = Logger(subsystem: "io.github.sinhong2011.triwarden", category: "CredentialExchange")
