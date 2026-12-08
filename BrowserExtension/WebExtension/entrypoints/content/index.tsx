@@ -2,7 +2,7 @@
 // Every browser: generate on sign-up / change-password fields + save.
 // Safari adds a bridge-down toast (system AutoFill owns vault pick/fill); Chrome / Firefox / Edge add the vault fill overlay.
 import { render } from 'solid-js/web';
-import { pinOverlayHost, pinToTopLayer } from '../../lib/overlay-layout';
+import { adoptShadowStyles, pinOverlayHost, pinToTopLayer } from '../../lib/overlay-layout';
 import { vaultFillInOverlay } from '../../lib/runtime';
 import { watchForSubmits } from '../../lib/save';
 import { watchSignInWith } from '../../lib/sign-in-with';
@@ -54,6 +54,9 @@ export default defineContentScript({
       },
       onRemove: (dispose) => dispose?.(),
     });
+    // Adopt WXT's shadow styles via CSSOM before mounting so Safari's strict style-src CSP
+    // doesn't block them or log a violation (#285).
+    adoptShadowStyles(ui.shadow);
     // One-shot mount() throws when body is missing at idle, and never remounts after SPA body swaps
     // (#182). autoMount waits for the anchor and remounts when it is removed/re-added.
     ui.autoMount();

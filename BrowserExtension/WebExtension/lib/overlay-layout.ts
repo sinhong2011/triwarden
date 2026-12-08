@@ -191,6 +191,10 @@ export function pinOverlayHost(host: HTMLElement, container?: HTMLElement | null
     margin: '0',
     padding: '0',
     border: 'none',
+    outline: 'none',
+    background: 'transparent',
+    'box-shadow': 'none',
+    color: 'inherit',
     overflow: 'visible',
     display: 'block',
     transform: 'none',
@@ -263,4 +267,29 @@ export function pinToTopLayer(host: HTMLElement): () => void {
     document.removeEventListener('fullscreenchange', queue);
     dialogs.disconnect();
   };
+}
+
+/**
+ * Move WXT's injected `<style>` element(s) inside the shadow root into a constructable stylesheet
+ * (`adoptedStyleSheets`) before the host is attached to the document.
+ *
+ * Safari enforces the page's `style-src` CSP on `<style>` elements inserted by content scripts into
+ * shadow roots, blocking both the `:host` reset and all overlay styles on strict-CSP sites (#285).
+ * Constructable stylesheets are CSSOM and bypass `style-src`, and removing `<style>` before mount
+ * avoids CSP violation reports. Falls back to keeping `<style>` when `adoptedStyleSheets` is
+ * unavailable or throws (e.g. Firefox content-script Xray wrappers).
+ */
+export function adoptShadowStyles(shadow: ShadowRoot): boolean {
+  const styles = Array.from(shadow.querySelectorAll('style'));
+  if (styles.length === 0) return false;
+  if (typeof CSSStyleSheet !== 'function' || !('adoptedStyleSheets' in shadow)) return false;
+  try {
+    const sheet = new CSSStyleSheet();
+    sheet.replaceSync(styles.map((s) => s.textContent ?? '').join('\n'));
+    shadow.adoptedStyleSheets = [...shadow.adoptedStyleSheets, sheet];
+    for (const s of styles) s.remove();
+    return true;
+  } catch {
+    return false;
+  }
 }
