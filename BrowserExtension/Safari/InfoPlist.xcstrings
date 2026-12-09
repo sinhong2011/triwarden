@@ -1,0 +1,104 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "comment": "Bundle display name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Triwarden"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "CFBundleName": {
+      "comment": "Bundle name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "TriwardenSafari"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "NSHumanReadableDescription": {
+      "comment": "Human readable description",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Fill and save logins from your Triwarden vault."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Logins aus deinem Triwarden-Tresor ausfüllen und speichern."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rellena y guarda inicios de sesión de tu caja fuerte de Triwarden."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplissez et enregistrez les identifiants de votre coffre Triwarden."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden の保管庫からログインを入力・保存します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden 보관함의 로그인을 채우고 저장합니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wypełniaj i zapisuj loginy z sejfu Triwarden."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรอกและบันทึกข้อมูลเข้าสู่ระบบจากห้องนิรภัย Triwarden ของคุณ"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "由你嘅 Triwarden 保險庫填入同儲存登入資料。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "从你的 Triwarden 保险库填充和保存登录信息。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "從你的 Triwarden 保險庫填入及儲存登入資料。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

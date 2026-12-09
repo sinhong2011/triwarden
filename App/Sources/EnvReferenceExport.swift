@@ -89,7 +89,7 @@ struct EnvReferenceExport: View {
         error = nil
         do {
             guard model.secrets.profiles.first(where: { $0.name == profile.name }) == profile else {
-                throw SecretsFailure("The tool settings changed. Close this window and open it again from Secrets.")
+                throw SecretsFailure(String(localized: "The tool settings changed. Close this window and open it again from Secrets."))
             }
             let references = try EnvReferenceFile(profile: profile)
             let panel = NSSavePanel()
@@ -100,7 +100,7 @@ struct EnvReferenceExport: View {
             panel.canCreateDirectories = true; panel.showsHiddenFiles = true
             guard panel.runModal() == .OK, let url = panel.url else { return }
             guard url.lastPathComponent.hasSuffix(EnvReferenceFile.defaultName) else {
-                throw SecretsFailure("Use a file name that ends with .env.triwarden.")
+                throw SecretsFailure(String(localized: "Use a file name that ends with .env.triwarden."))
             }
             #if DEBUG
             if let testDestinationURL, url.standardizedFileURL != testDestinationURL.standardizedFileURL {

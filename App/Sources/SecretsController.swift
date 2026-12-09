@@ -148,14 +148,14 @@ final class SecretsController: NSObject, NSWindowDelegate {
 
     private func item(for binding: SecretsBinding) throws -> VaultItem {
         guard let model, let session = model.session(for: binding.accountID) else {
-            throw SecretsFailure("Unlock the selected key's account in Triwarden, then try again.")
+            throw SecretsFailure(String(localized: "Unlock the selected key's account in Triwarden, then try again."))
         }
         let matches = session.items.filter { $0.id == binding.itemID && !$0.isDeleted && !$0.isArchived && $0.isSupported }
         guard matches.count == 1 else {
-            throw SecretsFailure("A selected key is missing or unavailable. Edit this tool in Secrets and select the key again.")
+            throw SecretsFailure(String(localized: "A selected key is missing or unavailable. Edit this tool in Secrets and select the key again."))
         }
         guard !matches[0].reprompt else {
-            throw SecretsFailure("This item requires an additional master-password prompt, which tw run does not yet support. Use a dedicated API credential item with an appropriate policy.")
+            throw SecretsFailure(String(localized: "This item requires an additional master-password prompt, which tw run does not yet support. Use a dedicated API credential item with an appropriate policy."))
         }
         return matches[0]
     }
@@ -189,7 +189,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
         do {
             let sessions = try Set(request.profile.bindings.map(\.accountID)).sorted().map { accountID in
                 guard let session = model?.session(for: accountID) else {
-                    throw SecretsFailure("Unlock every selected key's account in Triwarden, then try again.")
+                    throw SecretsFailure(String(localized: "Unlock every selected key's account in Triwarden, then try again."))
                 }
                 return session
             }
@@ -200,9 +200,9 @@ final class SecretsController: NSObject, NSWindowDelegate {
             refreshWork = refresh
             defer { refreshWork = nil }
             do { try await refresh.value }
-            catch { throw SecretsFailure("Couldn't refresh the vault online. No credential was supplied; check the account connection and try again.") }
+            catch { throw SecretsFailure(String(localized: "Couldn't refresh the vault online. No credential was supplied; check the account connection and try again.")) }
             guard current(request, peer: peer), sessions.allSatisfy({ model?.session(for: $0.id) === $0 }) else {
-                throw SecretsFailure("The request was cancelled, the account locked, or the profile changed.")
+                throw SecretsFailure(String(localized: "The request was cancelled, the account locked, or the profile changed."))
             }
             let selected = try request.profile.bindings.map { try item(for: $0) }
             try request.launch.verify(request.profile)
@@ -230,23 +230,23 @@ final class SecretsController: NSObject, NSWindowDelegate {
                 }
             }
             guard let choice, ContinuousClock.now < deadline, current(request, peer: peer) else {
-                throw SecretsFailure("The launch was denied, cancelled, or expired. No command was started.")
+                throw SecretsFailure(String(localized: "The launch was denied, cancelled, or expired. No command was started."))
             }
             try peer.validate()
             let latest = try request.profile.bindings.map { try item(for: $0) }
             guard try credentialFingerprint(latest, profile: request.profile) == fingerprint else {
-                throw SecretsFailure("The credential changed during approval. Run again to review the current item.")
+                throw SecretsFailure(String(localized: "The credential changed during approval. Run again to review the current item."))
             }
             let values = try resolvedValues(latest, profile: request.profile)
             try request.launch.verify(request.profile)
-            guard try peer.caller() == caller else { throw SecretsFailure("The calling process changed during approval. Run the command again.") }
+            guard try peer.caller() == caller else { throw SecretsFailure(String(localized: "The calling process changed during approval. Run the command again.")) }
             // Cached authorization must still be live at delivery, even if refresh/checks crossed its deadline.
             if let cached, let binding, grants.allowed(binding) != cached {
-                throw SecretsFailure("Temporary access expired. Run the command again to approve it.")
+                throw SecretsFailure(String(localized: "Temporary access expired. Run the command again to approve it."))
             }
             guard current(request, peer: peer), ContinuousClock.now < deadline,
                   cached == nil || binding.map({ grants.allowed($0) == cached }) == true else {
-                throw SecretsFailure("The launch was cancelled or temporary access expired before delivery.")
+                throw SecretsFailure(String(localized: "The launch was cancelled or temporary access expired before delivery."))
             }
             // Background restarts must not keep an idle vault unlocked indefinitely.
             if cached == nil { model?.noteActivity() }
@@ -300,7 +300,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
     }
 
     private func resolvedValues(_ items: [VaultItem], profile: SecretsProfile) throws -> [String: String] {
-        guard items.count == profile.bindings.count else { throw SecretsFailure("A selected credential is unavailable.") }
+        guard items.count == profile.bindings.count else { throw SecretsFailure(String(localized: "A selected credential is unavailable.")) }
         var values: [String: String] = [:]
         for (binding, item) in zip(profile.bindings, items) {
             values[binding.variable] = try binding.field.resolve(password: item.password,

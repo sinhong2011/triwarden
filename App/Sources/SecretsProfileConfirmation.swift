@@ -50,13 +50,13 @@ struct SecretsProfileConfirmation {
             print("DIAGNOSTIC Keychain write status \(status)")
         }
         #endif
-        return SecretsFailure("Couldn't confirm the profile in Keychain. No launch was enabled.")
+        return SecretsFailure(String(localized: "Couldn't confirm the profile in Keychain. No launch was enabled."))
     }
 
     func delete() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else {
-            throw SecretsFailure("Couldn't remove the profile confirmation from Keychain.")
+            throw SecretsFailure(String(localized: "Couldn't remove the profile confirmation from Keychain."))
         }
     }
 }

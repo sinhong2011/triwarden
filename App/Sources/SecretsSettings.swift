@@ -192,13 +192,13 @@ private struct AdvancedSecretsSettings: View {
         let selector: SecretSelector = field.hasPrefix("hidden:") ? .hidden(String(field.dropFirst(7))) : .password
         do {
             if enabled {
-                guard let item = selectedItem, !item.reprompt else { throw SecretsFailure("Select an available item without an additional master-password prompt.") }
+                guard let item = selectedItem, !item.reprompt else { throw SecretsFailure(String(localized: "Select an available item without an additional master-password prompt.")) }
                 // Check shape and existence without resolving the value into this editor.
                 switch selector {
                 case .password:
-                    guard item.password?.isEmpty == false else { throw SecretsFailure("This item has no password. Choose a hidden field instead.") }
+                    guard item.password?.isEmpty == false else { throw SecretsFailure(String(localized: "This item has no password. Choose a hidden field instead.")) }
                 case .hidden(let name):
-                    guard hiddenNames.contains(name) else { throw SecretsFailure("Select the hidden field again; its saved name is missing or duplicated.") }
+                    guard hiddenNames.contains(name) else { throw SecretsFailure(String(localized: "Select the hidden field again; its saved name is missing or duplicated.")) }
                 }
             }
             try model.secrets.save(draft)

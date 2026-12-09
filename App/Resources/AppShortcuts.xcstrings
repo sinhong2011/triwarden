@@ -1,0 +1,400 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "Copy a password with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "new",
+            "values": [
+              "Copy a password with ${applicationName}",
+              "Copy ${item} password with ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Passwort mit ${applicationName} kopieren",
+              "Passwort für ${item} mit ${applicationName} kopieren"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Copiar una contraseña con ${applicationName}",
+              "Copiar la contraseña de ${item} con ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Copier un mot de passe avec ${applicationName}",
+              "Copier le mot de passe ${item} avec ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} でパスワードをコピー",
+              "${applicationName} で ${item} のパスワードをコピー"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}(으)로 비밀번호 복사",
+              "${applicationName}(으)로 ${item} 비밀번호 복사"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Skopiuj hasło w ${applicationName}",
+              "Skopiuj hasło ${item} w ${applicationName}"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "คัดลอกรหัสผ่านด้วย ${applicationName}",
+              "คัดลอกรหัสผ่าน ${item} ด้วย ${applicationName}"
+            ]
+          }
+        },
+        "zh-HK": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 複製密碼",
+              "用 ${applicationName} 複製 ${item} 嘅密碼"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "使用 ${applicationName} 拷贝密码",
+              "使用 ${applicationName} 拷贝 ${item} 的密码"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "使用 ${applicationName} 拷貝密碼",
+              "使用 ${applicationName} 拷貝 ${item} 的密碼"
+            ]
+          }
+        }
+      }
+    },
+    "Generate a password with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "new",
+            "values": [
+              "Generate a password with ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Passwort mit ${applicationName} generieren"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Generar una contraseña con ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Générer un mot de passe avec ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} でパスワードを生成"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}(으)로 비밀번호 생성"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Wygeneruj hasło w ${applicationName}"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "สร้างรหัสผ่านด้วย ${applicationName}"
+            ]
+          }
+        },
+        "zh-HK": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 產生密碼"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "使用 ${applicationName} 生成密码"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "使用 ${applicationName} 產生密碼"
+            ]
+          }
+        }
+      }
+    },
+    "Get a code with ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "new",
+            "values": [
+              "Get a code with ${applicationName}",
+              "Get ${item} code with ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Code mit ${applicationName} abrufen",
+              "Code für ${item} mit ${applicationName} abrufen"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Obtener un código con ${applicationName}",
+              "Obtener el código de ${item} con ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Obtenir un code avec ${applicationName}",
+              "Obtenir le code ${item} avec ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} でコードを取得",
+              "${applicationName} で ${item} のコードを取得"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName}(으)로 코드 가져오기",
+              "${applicationName}(으)로 ${item} 코드 가져오기"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Pobierz kod w ${applicationName}",
+              "Pobierz kod ${item} w ${applicationName}"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "รับรหัสด้วย ${applicationName}",
+              "รับรหัส ${item} ด้วย ${applicationName}"
+            ]
+          }
+        },
+        "zh-HK": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "用 ${applicationName} 攞驗證碼",
+              "用 ${applicationName} 攞 ${item} 嘅驗證碼"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "使用 ${applicationName} 获取验证码",
+              "使用 ${applicationName} 获取 ${item} 的验证码"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "使用 ${applicationName} 取得驗證碼",
+              "使用 ${applicationName} 取得 ${item} 的驗證碼"
+            ]
+          }
+        }
+      }
+    },
+    "Lock ${applicationName}": {
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringSet": {
+            "state": "new",
+            "values": [
+              "Lock ${applicationName}"
+            ]
+          }
+        },
+        "de": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} sperren"
+            ]
+          }
+        },
+        "es": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Bloquear ${applicationName}"
+            ]
+          }
+        },
+        "fr": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Verrouiller ${applicationName}"
+            ]
+          }
+        },
+        "ja": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} をロック"
+            ]
+          }
+        },
+        "ko": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "${applicationName} 잠그기"
+            ]
+          }
+        },
+        "pl": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "Zablokuj ${applicationName}"
+            ]
+          }
+        },
+        "th": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "ล็อก ${applicationName}"
+            ]
+          }
+        },
+        "zh-HK": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "鎖定 ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hans": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "锁定 ${applicationName}"
+            ]
+          }
+        },
+        "zh-Hant": {
+          "stringSet": {
+            "state": "translated",
+            "values": [
+              "鎖定 ${applicationName}"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}

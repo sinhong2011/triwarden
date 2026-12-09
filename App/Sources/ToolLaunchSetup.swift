@@ -311,28 +311,28 @@ struct ToolLaunchSetup: View {
     }
 
     private func validate() throws {
-        guard recipe != nil else { throw SecretsFailure("Choose the tool you want to run.") }
-        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SecretsFailure("Enter a name for this tool.") }
-        guard executable.hasPrefix("/") else { throw SecretsFailure("Use Choose… to select the installed program.") }
-        guard directory.hasPrefix("/") else { throw SecretsFailure("Use Choose… to select the project folder.") }
+        guard recipe != nil else { throw SecretsFailure(String(localized: "Choose the tool you want to run.")) }
+        guard !title.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { throw SecretsFailure(String(localized: "Enter a name for this tool.")) }
+        guard executable.hasPrefix("/") else { throw SecretsFailure(String(localized: "Use Choose… to select the installed program.")) }
+        guard directory.hasPrefix("/") else { throw SecretsFailure(String(localized: "Use Choose… to select the project folder.")) }
         if let problem = APIKeyTemplate.variableProblem(variable) { throw SecretsFailure(problem) }
         guard let item, item.isAPIKey, !item.reprompt, model.session(for: reference.accountID) != nil else {
-            throw SecretsFailure("Unlock the key's account and select an available API key without an additional master-password prompt.")
+            throw SecretsFailure(String(localized: "Unlock the key's account and select an available API key without an additional master-password prompt."))
         }
         guard let field = item.customFields.first(where: { $0.name == APIKeyTemplate.keyField }),
               !field.value.isEmpty, !field.value.utf8.contains(0), field.value.utf8.count <= 32_768 else {
-            throw SecretsFailure("This API key is empty or invalid. Update it in your vault before configuring a tool.")
+            throw SecretsFailure(String(localized: "This API key is empty or invalid. Update it in your vault before configuring a tool."))
         }
         for binding in additionalBindings {
             guard let selected = model.items.first(where: { $0.accountId == binding.accountID && $0.id == binding.itemID && !$0.isDeleted && !$0.isArchived }),
                   selected.isAPIKey, !selected.reprompt, model.session(for: binding.accountID) != nil,
                   let field = selected.customFields.first(where: { $0.name == APIKeyTemplate.keyField && $0.kind == .hidden }),
                   !field.value.isEmpty, !field.value.utf8.contains(0), field.value.utf8.count <= 32_768 else {
-                throw SecretsFailure("An additional key is unavailable or its account is locked. Unlock the account, or remove and select that key again.")
+                throw SecretsFailure(String(localized: "An additional key is unavailable or its account is locked. Unlock the account, or remove and select that key again."))
             }
         }
         if recipe?.needsScript == true && script.isEmpty {
-            throw SecretsFailure("Choose the script you want this tool to run.")
+            throw SecretsFailure(String(localized: "Choose the script you want this tool to run."))
         }
         try draft.validate()
         _ = try LaunchIdentity.capture(draft)
@@ -347,7 +347,7 @@ struct ToolLaunchSetup: View {
         do {
             try validate()
             guard model.secrets.profiles.first(where: { $0.name == shortcut }).flatMap({ try? $0.revision() }) == originalRevision else {
-                throw SecretsFailure("Tool settings changed while this setup was open. Close it and start again to review the current setting.")
+                throw SecretsFailure(String(localized: "Tool settings changed while this setup was open. Close it and start again to review the current setting."))
             }
             try model.secrets.save(draft)
             if let error = model.secrets.lastError { throw SecretsFailure(error) }

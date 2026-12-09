@@ -66,10 +66,14 @@ public struct APIKeyImport: Sendable, CustomStringConvertible, CustomDebugString
 
     private enum Failure: Error, LocalizedError {
         case invalidSelection, incompleteReceipt
+        // Looked up in the app's string catalog (Bundle.main), where these keys are added by hand because
+        // Xcode only extracts strings from the app's own sources. Outside the app they stay in English.
         var errorDescription: String? {
             switch self {
-            case .invalidSelection: "Select 1 to 16 keys and enter a project name. Use at most 32 KiB of key values."
-            case .incompleteReceipt: "Cannot confirm all imported keys. Sync the destination account and check the saved items before you import again."
+            case .invalidSelection:
+                String(localized: "Select 1 to 16 keys and enter a project name. Use at most 32 KiB of key values.", bundle: .main)
+            case .incompleteReceipt:
+                String(localized: "Cannot confirm all imported keys. Sync the destination account and check the saved items before you import again.", bundle: .main)
             }
         }
     }

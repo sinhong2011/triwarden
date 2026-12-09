@@ -1,0 +1,104 @@
+{
+  "sourceLanguage": "en",
+  "strings": {
+    "CFBundleDisplayName": {
+      "comment": "Bundle display name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Triwarden"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "CFBundleName": {
+      "comment": "Bundle name",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Triwarden"
+          }
+        }
+      },
+      "shouldTranslate": false
+    },
+    "NSAppleEventsUsageDescription": {
+      "comment": "Privacy - AppleEvents Sending Usage Description",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "new",
+            "value": "Triwarden reads the address of your browser's front tab, so the logins for that site come first. It never changes anything in the browser."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden liest die Adresse des vorderen Tabs deines Browsers, damit die Logins für diese Website zuerst erscheinen. Im Browser wird nie etwas verändert."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden lee la dirección de la pestaña activa de tu navegador para mostrar primero los inicios de sesión de ese sitio. Nunca cambia nada en el navegador."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden lit l’adresse de l’onglet au premier plan de votre navigateur pour afficher d’abord les identifiants de ce site. Il ne modifie jamais rien dans le navigateur."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden はブラウザの最前面のタブのアドレスを読み取り、そのサイトのログインを先頭に表示します。ブラウザ内のものを変更することはありません。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden은 브라우저 맨 앞 탭의 주소를 읽어 해당 사이트의 로그인을 먼저 보여 줍니다. 브라우저의 내용은 절대 변경하지 않습니다."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden odczytuje adres aktywnej karty przeglądarki, aby najpierw pokazać loginy dla tej witryny. Nigdy niczego w przeglądarce nie zmienia."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden อ่านที่อยู่ของแท็บด้านหน้าในเบราว์เซอร์ เพื่อให้ข้อมูลเข้าสู่ระบบของไซต์นั้นแสดงก่อน และจะไม่เปลี่ยนแปลงสิ่งใดในเบราว์เซอร์"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden 會讀取你瀏覽器最前面分頁嘅網址，等嗰個網站嘅登入資料排先。佢永遠唔會改瀏覽器入面任何嘢。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden 会读取浏览器最前面标签页的地址，以便优先显示该网站的登录信息。它绝不会更改浏览器中的任何内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden 會讀取瀏覽器最前方分頁的網址，讓該網站的登入資料優先顯示。它絕不會更改瀏覽器中的任何內容。"
+          }
+        }
+      }
+    }
+  },
+  "version": "1.0"
+}
