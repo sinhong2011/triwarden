@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { describe, expect, it, vi } from 'vitest';
 import {
+  adoptShadowStyles,
   applyMenuDrag,
   generateMenuPlace,
   ICON_OUTSIDE_GAP,
@@ -138,6 +139,14 @@ describe('pinOverlayHost', () => {
     expect(host.style.getPropertyPriority('position')).toBe('important');
     expect(host.style.getPropertyValue('pointer-events')).toBe('none');
     expect(host.style.getPropertyValue('top')).toBe('0px');
+    expect(host.style.getPropertyValue('background')).toBe('transparent');
+    expect(host.style.getPropertyPriority('background')).toBe('important');
+    expect(host.style.getPropertyValue('color')).toBe('inherit');
+    expect(host.style.getPropertyPriority('color')).toBe('important');
+    expect(host.style.getPropertyValue('outline')).toBe('none');
+    expect(host.style.getPropertyPriority('outline')).toBe('important');
+    expect(host.style.getPropertyValue('box-shadow')).toBe('none');
+    expect(host.style.getPropertyPriority('box-shadow')).toBe('important');
     expect(box.style.getPropertyValue('position')).toBe('absolute');
     expect(box.style.getPropertyValue('pointer-events')).toBe('none');
     expect(box.style.getPropertyPriority('top')).toBe('important');
@@ -213,5 +222,76 @@ describe('pinToTopLayer', () => {
     await frame();
     expect(host.showPopover).toHaveBeenCalledTimes(1);
     unpin();
+  });
+});
+
+describe('adoptShadowStyles', () => {
+  function makeShadow(cssBlocks: string[]) {
+    const host = document.createElement('div');
+    const shadow = host.attachShadow({ mode: 'open' });
+    for (const css of cssBlocks) {
+      const style = document.createElement('style');
+      style.textContent = css;
+      shadow.appendChild(style);
+    }
+    return shadow;
+  }
+
+  it('moves <style> rules into adoptedStyleSheets and removes <style>', () => {
+    const shadow = makeShadow([':host { all: initial !important; }', '.menu { color: red; }']);
+    const existing = { css: 'existing' } as unknown as CSSStyleSheet;
+    let adopted: CSSStyleSheet[] = [existing];
+    Object.defineProperty(shadow, 'adoptedStyleSheets', {
+      configurable: true,
+      get: () => adopted,
+      set: (v: CSSStyleSheet[]) => {
+        adopted = v;
+      },
+    });
+    const replaced: string[] = [];
+    class FakeSheet {
+      replaceSync(text: string) {
+        replaced.push(text);
+      }
+    }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    try {
+      expect(adoptShadowStyles(shadow)).toBe(true);
+      expect(shadow.querySelectorAll('style')).toHaveLength(0);
+      expect(adopted).toHaveLength(2);
+      expect(adopted[0]).toBe(existing);
+      expect(adopted[1]).toBeInstanceOf(FakeSheet);
+      expect(replaced).toEqual([':host { all: initial !important; }\n.menu { color: red; }']);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('keeps <style> intact when adoptedStyleSheets throws (e.g. Firefox Xray wrapper)', () => {
+    const shadow = makeShadow([':host { background: transparent; }']);
+    Object.defineProperty(shadow, 'adoptedStyleSheets', {
+      configurable: true,
+      get: () => {
+        throw new Error('Accessing from Xray wrapper is not supported.');
+      },
+      set: () => {
+        throw new Error('Accessing from Xray wrapper is not supported.');
+      },
+    });
+    class FakeSheet {
+      replaceSync() {}
+    }
+    vi.stubGlobal('CSSStyleSheet', FakeSheet);
+    try {
+      expect(adoptShadowStyles(shadow)).toBe(false);
+      expect(shadow.querySelectorAll('style')).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it('returns false when there are no <style> elements', () => {
+    const shadow = makeShadow([]);
+    expect(adoptShadowStyles(shadow)).toBe(false);
   });
 });

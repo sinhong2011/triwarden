@@ -222,6 +222,11 @@ public struct ImportedItem: @unchecked Sendable {
         ((json["login"] as? [String: Any])?["uris"] as? [[String: Any]])?.first.flatMap { $0["uri"] as? String }
             .flatMap(VaultImport.host)
     }
+    public var passkeyCredentialIDs: [String] {
+        ((json["login"] as? [String: Any])?["fido2Credentials"] as? [[String: Any]] ?? [])
+            .compactMap { $0["credentialId"] as? String }
+    }
+    public var passkeyCount: Int { passkeyCredentialIDs.count }
 }
 
 public struct ImportPreview: Sendable {
@@ -229,6 +234,7 @@ public struct ImportPreview: Sendable {
         case bitwardenJSON, bitwardenPasswordProtected, bitwardenAccountEncrypted, bitwardenCSV
         case chromeCSV, safariCSV, firefoxCSV
         case onePassword1pux, onePasswordCSV, lastPassCSV, keePassXCCSV, keePassXML, protonPassCSV, dashlaneCSV
+        case credentialExchange
     }
     public var format: Format
     public var folders: [String]
@@ -242,6 +248,10 @@ public enum ImportProblem: Sendable, Equatable {
     case unknownType(item: Int)
     /// A CSV row (1-based, header is row 1) whose type CSV can't carry.
     case unsupportedRow(row: Int, type: String)
+    /// A passkey using an algorithm other than ES256 (P-256), or with an unreadable key.
+    case unsupportedPasskeyAlgorithm(item: String)
+    /// A Credential Exchange item or credential kind with no supported vault equivalent.
+    case unsupportedCredential(item: String, kind: String)
 }
 
 public enum ImportError: Error, Equatable, Sendable {

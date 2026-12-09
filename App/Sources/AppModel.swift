@@ -1,4 +1,5 @@
 import AppKit
+import AuthenticationServices
 import TriCrypto
 import LocalAuthentication
 import Foundation
@@ -392,23 +393,76 @@ final class AppModel {
         if restore, selectedID == nil { selectedID = selectionBeforeForm }
         selectionBeforeForm = nil
     }
-    /// The import or export sheet; an import may start with a file (dropped on the window).
+    /// The import or export sheet; an import may start with a file (dropped on the window) or Credential Exchange.
     var transfer: Transfer?
     var importAccountIDs: [String]? = nil
+
+    /// A Credential Exchange import waiting for the user to unlock (or sign in).
+    struct CredentialExchangePayload: Sendable {
+        let id = UUID()
+        let sourceName: String
+        let preview: ImportPreview
+    }
+    var pendingCredentialExchange: CredentialExchangePayload?
+    var credentialExchangeError: String?
+    private var handledCredentialExchangeTokens: Set<UUID> = []
 
     enum Transfer: Identifiable {
         case export(accountId: String?)
         case importFile(URL?)
+        case importPreview(id: UUID, sourceName: String, preview: ImportPreview)
         var id: String {
             switch self {
             case .export(let account): "export-" + (account ?? "")
             case .importFile(let url): "import-" + (url?.path ?? "")
+            case .importPreview(let id, _, _): "import-cx-" + id.uuidString
             }
         }
     }
 
     func beginExport(accountId: String? = nil) { bringToFront(); transfer = .export(accountId: accountId) }
     func beginImport(_ url: URL? = nil, accountIDs: [String]? = nil) { importAccountIDs = accountIDs; bringToFront(); transfer = .importFile(url) }
+
+    /// Receives a macOS Credential Exchange (CXP/CXF) import token from another password manager (e.g. Apple Passwords).
+    func handleCredentialExchange(token: UUID) {
+        guard handledCredentialExchangeTokens.insert(token).inserted else { return }
+        bringToFront()
+        credentialExchangeError = nil
+        Task {
+            do {
+                let manager = ASCredentialImportManager()
+                let exported = try await manager.importCredentials(token: token)
+                let preview = try VaultImport.credentialExchange(exported)
+                let source = exported.exporterDisplayName.trimmingCharacters(in: .whitespacesAndNewlines)
+                let sourceName = source.isEmpty ? String(localized: "Another Password Manager") : source
+                let payload = CredentialExchangePayload(sourceName: sourceName, preview: preview)
+                if phase.id == Phase.vault.id, !sessions.isEmpty {
+                    importAccountIDs = nil
+                    transfer = .importPreview(id: payload.id, sourceName: payload.sourceName, preview: payload.preview)
+                } else {
+                    pendingCredentialExchange = payload
+                }
+            } catch ImportError.empty {
+                credentialExchangeError = String(localized: "There were no credentials to import.")
+            } catch ImportError.unsupported {
+                credentialExchangeError = String(localized: "None of the shared credentials could be imported into Triwarden.")
+            } catch {
+                credentialExchangeError = String(localized: "Couldn't read the shared credentials: \(error.localizedDescription)")
+            }
+        }
+    }
+
+    func presentPendingCredentialExchangeIfReady() {
+        guard phase.id == Phase.vault.id, !sessions.isEmpty, let payload = pendingCredentialExchange else { return }
+        pendingCredentialExchange = nil
+        importAccountIDs = nil
+        transfer = .importPreview(id: payload.id, sourceName: payload.sourceName, preview: payload.preview)
+    }
+
+    func cancelPendingCredentialExchange() {
+        pendingCredentialExchange = nil
+        credentialExchangeError = nil
+    }
 
     /// Checks a master password offline (re-entry before an export).
     /// An item that asks for the master password, waiting for it before `action` runs.

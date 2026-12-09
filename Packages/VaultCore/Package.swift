@@ -18,13 +18,13 @@ let package = Package(
         .target(name: "TriCrypto", dependencies: [.product(name: "argon2", package: "phc-winner-argon2")],
                 // EFF Large Wordlist (CC BY 3.0, https://www.eff.org/dice) for passphrases and usernames.
                 resources: [.copy("Resources/eff_large_wordlist.txt")]),
-        .target(name: "VaultwardenAPI", dependencies: ["TriCrypto"]),
+        .target(name: "VaultwardenAPI", dependencies: ["TriCrypto", "SSHAgent"]),
         .target(name: "SSHAgent"),
         .target(name: "SecretsAgent", dependencies: ["SSHAgent"]),
         .executableTarget(name: "SecretsAgentFixture", dependencies: ["SecretsAgent"], path: "Tests/Fixtures/SecretsAgentFixture"),
         .testTarget(name: "SecretsAgentTests", dependencies: ["SecretsAgent", "SecretsAgentFixture"]),
         .testTarget(name: "SSHAgentTests", dependencies: ["SSHAgent"]),
         .testTarget(name: "TriCryptoTests", dependencies: ["TriCrypto"]),
-        .testTarget(name: "VaultwardenAPITests", dependencies: ["VaultwardenAPI"]),
+        .testTarget(name: "VaultwardenAPITests", dependencies: ["VaultwardenAPI", "SSHAgent"]),
     ]
 )

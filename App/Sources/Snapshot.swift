@@ -760,6 +760,11 @@ enum Snapshot {
                        size: CGSize(width: 500, height: 600), appearance: appearance, to: dir.appending(path: "export-\(format)-\(name).png"))
             }
             UserDefaults.standard.set(savedFormat, forKey: "exportFormat")
+            let savedDestination = UserDefaults.standard.string(forKey: "exportDestination")
+            UserDefaults.standard.set("app", forKey: "exportDestination")
+            render(ExportSheet().environment(vault).tint(.brand).background(Color(nsColor: .windowBackgroundColor)),
+                   size: CGSize(width: 500, height: 600), appearance: appearance, to: dir.appending(path: "export-app-\(name).png"))
+            UserDefaults.standard.set(savedDestination, forKey: "exportDestination")
             render(desktop(ImportSheet().environment(vault).tint(.brand), dark: name == "dark"),
                    size: CGSize(width: 520, height: 420), appearance: appearance, to: dir.appending(path: "import-\(name).png"))
             for (label, size) in [("", CGSize(width: 1120, height: 760)), ("-narrow", CGSize(width: 680, height: 900))] {
