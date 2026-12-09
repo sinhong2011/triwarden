@@ -388,15 +388,8 @@ struct VaultView: View {
             case .collections(let id): CollectionsSheet(itemID: id)
             }
         }
-        .sheet(item: $model.transfer) { transfer in
-            switch transfer {
-            case .export(let accountId): ExportSheet(initialAccount: accountId)
-            case .importFile(let url): ImportSheet(initialFile: url)
-            case .importPreview(_, let sourceName, let preview): ImportSheet(initialPreview: preview, sourceName: sourceName)
-            }
-        }
-        .onAppear { model.presentPendingCredentialExchangeIfReady() }
-        .onChange(of: model.sessions.count) { _, _ in model.presentPendingCredentialExchangeIfReady() }
+        // Its own modifier: inline, this chain is past the compiler's type-check budget on CI (Xcode 26).
+        .modifier(TransferSheets())
         // Drop an export file (from any supported app) on the window to import it.
         .dropDestination(for: URL.self) { urls, _ in
             guard let url = urls.first, ["csv", "json", "xml", "1pux"].contains(url.pathExtension.lowercased()), !model.sessions.isEmpty else { return false }
@@ -4810,6 +4803,25 @@ private struct APIKeyNavigation: ViewModifier {
 }
 
 /// Another account in focus: an open folder it doesn't have isn't in the sidebar any more, so go back to All Items.
+/// Import and export sheets, and the import another app sent while the vault was locked.
+private struct TransferSheets: ViewModifier {
+    @Environment(AppModel.self) private var model
+
+    func body(content: Content) -> some View {
+        @Bindable var model = model
+        content
+            .sheet(item: $model.transfer) { transfer in
+                switch transfer {
+                case .export(let accountId): ExportSheet(initialAccount: accountId)
+                case .importFile(let url): ImportSheet(initialFile: url)
+                case .importPreview(_, let sourceName, let preview): ImportSheet(initialPreview: preview, sourceName: sourceName)
+                }
+            }
+            .onAppear { model.presentPendingCredentialExchangeIfReady() }
+            .onChange(of: model.sessions.count) { _, _ in model.presentPendingCredentialExchangeIfReady() }
+    }
+}
+
 private struct FolderFocusReset: ViewModifier {
     @Environment(AppModel.self) private var model
     @Binding var section: SidebarSelection
