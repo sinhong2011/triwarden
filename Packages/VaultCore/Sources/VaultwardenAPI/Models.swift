@@ -348,6 +348,35 @@ public enum APIError: Error, Sendable, Equatable {
     case crypto(CryptoError)
 }
 
+extension APIError: LocalizedError {
+    /// Readable text for `localizedDescription`. Without it, Foundation only shows
+    /// "The operation couldn't be completed. (VaultwardenAPI.APIError error 0.)".
+    /// Each message names the case; HTTP failures also carry the status and the server's message.
+    public var errorDescription: String? {
+        switch self {
+        case .invalidServerURL:
+            return "invalidServerURL: the server URL isn't valid."
+        case .http(let status, let message):
+            let serverMessage = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return serverMessage.isEmpty ? "http \(status)" : "http \(status): \(serverMessage)"
+        case .twoFactorRequired(let providers):
+            return providers.isEmpty
+                ? "twoFactorRequired: the server asks for two-step login."
+                : "twoFactorRequired: the server asks for two-step login (providers: \(providers.joined(separator: ", ")))."
+        case .newDeviceVerificationRequired:
+            return "newDeviceVerificationRequired: the server sent a code to verify this device."
+        case .captchaRequired:
+            return "captchaRequired: the server asks for a captcha."
+        case .unsupportedKDF(let kdf):
+            return "unsupportedKDF: the server uses an unknown KDF (\(kdf))."
+        case .missingUserKey:
+            return "missingUserKey: the server didn't return the account's encryption key."
+        case .crypto(let error):
+            return "crypto: \(error)"
+        }
+    }
+}
+
 public extension SyncResponse.Fido2Credential {
     /// Decrypts a stored passkey. Nil when it isn't one we can sign with (ES256 / P-256).
     func decrypted(with key: SymmetricKeyPair) -> PasskeyCredential? {
