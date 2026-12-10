@@ -144,11 +144,39 @@ extension Array where Element == Grouping {
 }
 
 struct ItemField: Hashable, Identifiable {
-    var id: String { label }
+    /// Unique among an item's fields so two custom fields with the same name can both render.
+    var id: String
     let label: String
     let value: String
     var secret = false
     var monospaced = false
+
+    init(label: String, value: String, secret: Bool = false, monospaced: Bool = false, id: String? = nil) {
+        self.id = id ?? label
+        self.label = label
+        self.value = value
+        self.secret = secret
+        self.monospaced = monospaced
+    }
+
+    /// Keeps the row's identity when the detail pane shows a friendlier label.
+    func withLabel(_ label: String) -> ItemField {
+        ItemField(label: label, value: value, secret: secret, monospaced: monospaced, id: id)
+    }
+}
+
+extension Array where Element == ItemField {
+    /// Rows for the item detail pane. Blank values are omitted so leftover empty custom fields
+    /// (several "Account ID" rows with nothing in them) don't stack. Same-named fields that do
+    /// have values keep distinct identities so SwiftUI can draw each one.
+    func forDetailDisplay() -> [ItemField] {
+        enumerated().compactMap { index, field in
+            guard !field.value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            var row = field
+            row.id = "\(index)\u{1E}\(field.label)"
+            return row
+        }
+    }
 }
 
 extension TOTP: @retroactive Hashable {

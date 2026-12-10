@@ -840,8 +840,8 @@ struct CommandPalette: View {
         if let totp = item.totp {
             copy("code", String(localized: "Copy One-Time Code"), "clock", shortcut: "⌃⌘C", label: String(localized: "Code")) { totp.code() }
         }
-        for field in item.fields where !field.value.isEmpty {
-            copy("field-" + field.label, String(localized: "Copy \(field.label)"), field.secret ? "lock" : "doc.on.doc", label: field.label) { field.value }
+        for field in item.fields.forDetailDisplay() {
+            copy("field-" + field.id, String(localized: "Copy \(field.label)"), field.secret ? "lock" : "doc.on.doc", label: field.label) { field.value }
         }
         if let notes = item.notes, !notes.isEmpty {
             copy("notes", String(localized: "Copy Notes"), "note.text", shortcut: "⌃⌘N", label: String(localized: "Notes")) { notes }
