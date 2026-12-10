@@ -348,6 +348,42 @@ public enum APIError: Error, Sendable, Equatable {
     case crypto(CryptoError)
 }
 
+extension APIError: LocalizedError {
+    /// Readable text for `localizedDescription`. Without it, Foundation only shows
+    /// "The operation couldn't be completed. (VaultwardenAPI.APIError error 0.)".
+    /// Plain language for the person reading it; HTTP failures keep the status and the server's message, so a
+    /// report still says what went wrong.
+    /// Looked up in the app's (or AutoFill's) string catalog (Bundle.main), where these keys are added by hand because
+    /// Xcode only extracts strings from the target's own sources. Outside the app they stay in English.
+    public var errorDescription: String? {
+        switch self {
+        case .invalidServerURL:
+            return String(localized: "The server address isn't valid. Check it and try again.", bundle: .main)
+        case .http(let status, let message):
+            let serverMessage = message?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            // -1: the request never got an answer; the message is the system's own (already localized) reason.
+            if status == -1 {
+                return serverMessage.isEmpty ? String(localized: "Couldn't reach the server.", bundle: .main) : serverMessage
+            }
+            return serverMessage.isEmpty
+                ? String(localized: "Server error (\(status)).", bundle: .main)
+                : String(localized: "Server error (\(status)): \(serverMessage)", bundle: .main)
+        case .twoFactorRequired:
+            return String(localized: "This account needs a two-step login code.", bundle: .main)
+        case .newDeviceVerificationRequired:
+            return String(localized: "The server emailed a code to verify this Mac. Enter it to continue.", bundle: .main)
+        case .captchaRequired:
+            return String(localized: "Bitwarden asked for a captcha. Log in once at vault.bitwarden.com from this network, then try again.", bundle: .main)
+        case .unsupportedKDF(let kdf):
+            return String(localized: "The server uses a key-derivation setting Triwarden doesn't support (\(kdf)).", bundle: .main)
+        case .missingUserKey:
+            return String(localized: "The server didn't send this account's encryption key.", bundle: .main)
+        case .crypto(let error):
+            return String(localized: "Couldn't decrypt data from the server (\(String(describing: error))).", bundle: .main)
+        }
+    }
+}
+
 public extension SyncResponse.Fido2Credential {
     /// Decrypts a stored passkey. Nil when it isn't one we can sign with (ES256 / P-256).
     func decrypted(with key: SymmetricKeyPair) -> PasskeyCredential? {
