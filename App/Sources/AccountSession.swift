@@ -197,7 +197,9 @@ final class AccountSession {
             pendingIDs = []
             let work: () async throws -> Void = { [weak self] in
                 guard let self else { return }
-                if full { try await refresh() } else if !ids.isEmpty { try await reload(ids) } else { try await syncIfChanged() }
+                // A live change that needs a full sync may have landed after the running one started: let that one
+                // finish, then fetch again, so the change isn't missed until the next check.
+                if full { await fullSync.wait(); try await refresh() } else if !ids.isEmpty { try await reload(ids) } else { try await syncIfChanged() }
             }
             do { try await work() } catch {
                 // Only an expired sign-in is worth an immediate second try. A network failure would just repeat
