@@ -207,8 +207,10 @@ struct StaggeredStack<Content: View>: View {
 
     var body: some View {
         VStack(alignment: alignment, spacing: spacing) {
+            // Identify by position, not Subview.id. Group(subviews:) flattens stacks, so five
+            // "Account ID" FieldLines would otherwise share one id and draw on top of each other.
             Group(subviews: content) { subviews in
-                ForEach(Array(subviews.enumerated()), id: \.element.id) { index, subview in
+                ForEach(Array(subviews.enumerated()), id: \.offset) { index, subview in
                     subview.modifier(StaggerIn(index: index))
                 }
             }

@@ -158,11 +158,12 @@ enum VaultDecoder {
             item.customFields = (cipher.fields ?? []).map { f in
                 CustomField(name: dec(f.name) ?? "", value: dec(f.value) ?? "", kind: CustomField.Kind(rawValue: f.type) ?? .text)
             }
-            item.fields += item.customFields.filter { $0.kind != .linked }.map { f in
+            item.fields += item.customFields.filter { $0.kind != .linked }.enumerated().map { index, f in
+                let id = "custom-\(index)"
                 switch f.kind {
-                case .boolean: ItemField(label: f.name, value: f.value == "true" ? String(localized: "Yes") : String(localized: "No"))
-                case .hidden: ItemField(label: f.name, value: f.value, secret: true)
-                default: ItemField(label: f.name, value: f.value)
+                case .boolean: return ItemField(label: f.name, value: f.value == "true" ? String(localized: "Yes") : String(localized: "No"), id: id)
+                case .hidden: return ItemField(label: f.name, value: f.value, secret: true, id: id)
+                default: return ItemField(label: f.name, value: f.value, id: id)
                 }
             }
             return item
