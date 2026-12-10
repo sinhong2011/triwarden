@@ -42,6 +42,8 @@ final class AccountSession {
     private var keyring: Keyring?
     private var live: LiveSync?
     private var debounce: Task<Void, Never>?
+    /// The full sync in progress, shared by every caller that asks for one meanwhile.
+    private let fullSync = SingleFlight()
     private var periodic: Timer?
     private let makeClient: (ServerEnvironment) -> VaultClient
     private let makeSession: () -> URLSession
@@ -64,6 +66,11 @@ final class AccountSession {
 
     // MARK: Sync
 
+    private static func isSignInExpired(_ error: any Error) -> Bool {
+        if case .http(let status, _) = error as? APIError { return status == 401 }
+        return false
+    }
+
     private func syncMessage(for error: any Error) -> String {
         if case .http(let status, _) = error as? APIError, status == 401 {
             return String(localized: "Sign in again to sync this account. The saved vault is still available.")
@@ -72,26 +79,32 @@ final class AccountSession {
     }
 
     /// Pulls the whole vault, caches the (still encrypted) payload, rebuilds, then listens for live changes.
+    /// While a full sync is already downloading, a new call waits for that one instead of starting a second
+    /// download (on a slow connection they would otherwise overlap and repeat the whole vault).
     func refresh() async throws {
         guard let client else {
             lastSyncError = String(localized: "Offline · saved vault")
             throw WriteError.offline
         }
-        isSyncing = true
-        do {
+        try await fullSync.run { [weak self] in
+            guard let self else { return }
+            isSyncing = true
             defer { isSyncing = false }
-            // Asked first: a change landing during the sync then shows up as a newer revision next time.
-            let revision = try? await client.revisionDate()
-            let data = try await client.syncData()
-            try load(data)
-            AccountStore.saveCache(data, account.id)
-            knownRevision = revision
-            lastSynced = .now
-            lastSyncError = nil
-            await startLiveSync()
-        } catch {
-            lastSyncError = syncMessage(for: error)
-            throw error
+            do {
+                // Asked first: a change landing during the sync then shows up as a newer revision next time.
+                let revision = try? await client.revisionDate()
+                let data = try await client.syncData()
+                try Task.checkCancellation()
+                try load(data)
+                AccountStore.saveCache(data, account.id)
+                knownRevision = revision
+                lastSynced = .now
+                lastSyncError = nil
+                await startLiveSync()
+            } catch {
+                lastSyncError = syncMessage(for: error)
+                throw error
+            }
         }
     }
 
@@ -102,6 +115,8 @@ final class AccountSession {
         guard let client else { throw WriteError.offline }
         guard !ids.isEmpty || !removed.isEmpty else { return }
         guard ids.count <= 20, !payload.isEmpty else { try await refresh(); return }
+        // A full sync already downloading would replace the payload under us; let it land first.
+        await fullSync.wait()
         do {
             let revision = try await client.revisionDate()
             var changes: [String: Data?] = [:]
@@ -114,6 +129,11 @@ final class AccountSession {
             lastSynced = .now
             lastSyncError = nil
         } catch {
+            // The connection failed: a full sync would fail the same way, only after downloading far more.
+            if case .http(let status, _) = error as? APIError, status == -1 {
+                lastSyncError = syncMessage(for: error)
+                throw error
+            }
             try await refresh()
         }
     }
@@ -121,13 +141,19 @@ final class AccountSession {
     /// A full sync only if the server's revision moved since the last one (switching back to the app, the timer).
     private func syncIfChanged() async throws {
         guard let client else { return }
-        if let known = knownRevision, let now = try? await client.revisionDate(), now == known {
-            lastSynced = .now
-            lastSyncError = nil
-            await startLiveSync()
-            return
+        // A sync is already downloading: it brings everything this check would.
+        if fullSync.isRunning { await fullSync.wait(); return }
+        guard let known = knownRevision else { try await refresh(); return }
+        let now: String
+        do { now = try await client.revisionDate() } catch {
+            // The cheap check failed (offline, slow, signed out): don't fall back to downloading the whole vault.
+            lastSyncError = syncMessage(for: error)
+            throw error
         }
-        try await refresh()
+        guard now == known else { try await refresh(); return }
+        lastSynced = .now
+        lastSyncError = nil
+        await startLiveSync()
     }
 
     /// Reconnects with the stored refresh token, then syncs. Failures keep the cached vault.
@@ -174,6 +200,9 @@ final class AccountSession {
                 if full { try await refresh() } else if !ids.isEmpty { try await reload(ids) } else { try await syncIfChanged() }
             }
             do { try await work() } catch {
+                // Only an expired sign-in is worth an immediate second try. A network failure would just repeat
+                // the same slow download; the next trigger (timer, switching back to the app) tries again.
+                guard Self.isSignInExpired(error) else { return }
                 // The AutoFill extension may have rotated the refresh token meanwhile; use the stored one.
                 if let stored = AccountStore.refreshToken(account.id) { await client?.restore(refreshToken: stored) }
                 if let token = try? await client?.refreshAccessToken() { AccountStore.setRefreshToken(token, account.id) }
@@ -224,6 +253,7 @@ final class AccountSession {
     /// Stops background work; the session object is then discarded.
     func close() {
         debounce?.cancel()
+        fullSync.cancel()
         periodic?.invalidate()
         let live = self.live
         self.live = nil
