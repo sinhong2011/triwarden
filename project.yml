@@ -172,6 +172,7 @@ targets:
       - App/Sources/BrowserLoginPrefill.swift
       - App/Sources/GeneratorHistory.swift
       - App/Sources/SignInProvider.swift
+      - App/Sources/SingleFlight.swift
       - Shared/IdentifiedArrayBinding.swift
       - Shared/VaultModel.swift
     dependencies:
