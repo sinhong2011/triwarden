@@ -81,6 +81,20 @@ enum CloudSelfTest {
                 let pk = model.items.first { $0.name == tag + "-passkey" }?.passkeys.first
                 check(pk.flatMap { try? Passkey.assert($0, clientDataHash: hash) }?.credentialID == reg.credentialID, "passkey saved and signs")
             }
+            // Passkey added to a login you already have, as AutoFill's "Save to" does, and still there after a sync.
+            _ = await model.createItem(.login, edit: CipherEdit(name: tag + "-existing", username: "test", password: "pw-1",
+                                                                uri: "https://www.example.org"))
+            if let existing = model.items.first(where: { $0.name == tag + "-existing" }),
+               let reg = try? Passkey.register(rpId: "example.org", userName: "test", userHandle: Data("u".utf8), clientDataHash: hash) {
+                var edit = CipherEdit()
+                edit.passkey = reg.credential
+                let updated = await model.updateItem(existing.id, edit: edit)
+                try? await model.refresh()
+                let after = model.items.first { $0.id == existing.id }
+                check(updated && after?.password == "pw-1"
+                      && after?.passkeys.first.flatMap { try? Passkey.assert($0, clientDataHash: hash) }?.credentialID == reg.credentialID,
+                      "passkey added to an existing login")
+            }
 
             // Folder
             let folderID = await model.createFolder(name: tag, accountId: accountId)

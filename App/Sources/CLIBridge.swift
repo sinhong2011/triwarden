@@ -141,49 +141,23 @@ final class CLIBridge {
 
     // MARK: Saving from the browser
 
-    enum SaveDecision: Equatable {
-        /// Already in the vault as typed.
-        case unchanged
-        /// Not worth asking: no username on a site that already has logins, so it is most likely a "confirm your
-        /// password" step (GitHub's sudo mode and the like), and there is no telling which login it belongs to.
-        case ignore
-        case add
-        case update(existingID: String, name: String)
-    }
+    typealias SaveDecision = LoginSaveDecision
 
-    /// What a submitted login means for the vault.
-    static func decide(host: String, username: String, password: String, items: [VaultItem]) -> SaveDecision {
-        // A "Sign in with" login has no password to compare or replace: a typed password is a separate login.
-        let siteLogins = Self.logins(for: host, in: items).filter { $0.password != nil }
-        guard !username.isEmpty else {
-            if siteLogins.contains(where: { $0.password == password }) { return .unchanged }
-            return siteLogins.isEmpty ? .add : .ignore
-        }
-        guard let existing = siteLogins.first(where: { ($0.username ?? "").caseInsensitiveCompare(username) == .orderedSame }) else {
-            return .add
-        }
-        return existing.password == password ? .unchanged : .update(existingID: existing.id, name: existing.name)
-    }
-
-    /// What a "Sign in with" on the site means for the vault: already remembered (same provider, and the same account
-    /// when the page showed one), or new. The only change to an existing login: an email for one saved without it
-    /// (the provider skipped its chooser that time), so the same account is not saved twice.
-    static func decide(host: String, username: String, provider: SignInProvider, items: [VaultItem]) -> SaveDecision {
-        let known = Self.logins(for: host, in: items).filter { $0.signInProvider == provider }
-        if known.contains(where: { username.isEmpty || ($0.username ?? "").caseInsensitiveCompare(username) == .orderedSame }) {
-            return .unchanged
-        }
-        if let bare = known.first(where: { ($0.username ?? "").isEmpty }) { return .update(existingID: bare.id, name: bare.name) }
-        return .add
+    /// What a submitted login means for the vault (see `LoginSaveRules`).
+    static func decide(host: String, username: String, password: String, currentPassword: String? = nil,
+                       items: [VaultItem]) -> SaveDecision {
+        LoginSaveRules.decide(host: host, username: username, password: password, currentPassword: currentPassword,
+                              items: items)
     }
 
     /// Queues a submitted login for you to answer later, without taking the screen. Returns what happened.
     /// With `provider`, it is a "Sign in with" to remember: `password` is empty and `username` the provider's email.
-    func queueSave(host: String, scheme: String, username: String, password: String, provider: SignInProvider? = nil,
-                   items: [VaultItem]) -> String {
+    /// `currentPassword`: the old password, when the page was a change-password form.
+    func queueSave(host: String, scheme: String, username: String, password: String, currentPassword: String? = nil,
+                   provider: SignInProvider? = nil, items: [VaultItem]) -> String {
         let existing: (id: String, name: String)?
-        let decision = provider.map { Self.decide(host: host, username: username, provider: $0, items: items) }
-            ?? Self.decide(host: host, username: username, password: password, items: items)
+        let decision = provider.map { LoginSaveRules.decide(host: host, username: username, provider: $0, items: items) }
+            ?? Self.decide(host: host, username: username, password: password, currentPassword: currentPassword, items: items)
         switch decision {
         case .unchanged: return "unchanged"
         case .ignore: return "ignored"
@@ -397,7 +371,7 @@ final class CLIBridge {
             }
             guard let password = request.password, !password.isEmpty else { return .failure("Nothing to save.") }
             return .success(queueSave(host: host, scheme: url.scheme ?? "https", username: username, password: password,
-                                      items: model.items))
+                                      currentPassword: request.currentPassword, items: model.items))
         case .pending:
             // The page's own save prompt: same waiting logins as the bell, for this site only, and only our extension.
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
@@ -672,16 +646,9 @@ final class CLIBridge {
         return URL(fileURLWithPath: path).resolvingSymlinksInPath().path.hasPrefix(Bundle.main.bundleURL.resolvingSymlinksInPath().path + "/")
     }
 
-    /// Logins for `host`: same host or a subdomain/parent of it.
-    /// `equivalents`: sites that share sign-ins (the account's groups in Settings), so a google.com login also
-    /// belongs on youtube.com. Saving a new login looks at the exact site only.
+    /// Logins for `host` (see `LoginSaveRules.logins`).
     static func logins(for host: String, in items: [VaultItem], equivalents: EquivalentDomains = .none) -> [VaultItem] {
-        guard !host.isEmpty else { return [] }
-        return items.filter { item in
-            guard !item.isDeleted, !item.isArchived, item.kind == .login,
-                  item.password != nil || item.signInProvider != nil else { return false }
-            return item.hosts.contains { h in equivalents.matches(itemHost: h, site: host) }
-        }
+        LoginSaveRules.logins(for: host, in: items, equivalents: equivalents)
     }
 
     // MARK: Lookup
@@ -823,11 +790,3 @@ enum LoginSaveNotifier {
     }
 }
 
-extension VaultItem {
-    /// The provider this login signs in with, from its "Sign in with" text field.
-    var signInProvider: SignInProvider? {
-        customFields.lazy
-            .filter { $0.kind == .text && $0.name.caseInsensitiveCompare(SignInProvider.fieldName) == .orderedSame }
-            .compactMap { SignInProvider(fieldValue: $0.value) }.first
-    }
-}

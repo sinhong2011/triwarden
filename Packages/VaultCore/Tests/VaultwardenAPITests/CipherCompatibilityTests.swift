@@ -36,6 +36,24 @@ import TriCrypto
         #expect(patched["lastKnownRevisionDate"] as? String == original["revisionDate"] as? String)
     }
 
+    /// Issue #294: Bitwarden's cloud returns the fields again as a `data` blob and prefers it over `login` on save, so
+    /// sending it back answered 200 while keeping the old password and passkey.
+    @Test func editsNeverSendTheServersDataBlobBack() throws {
+        let raw = Data("""
+        {"id":"known","type":1,"revisionDate":"2026-10-12T00:00:00Z","favorite":false,
+         "login":{"username":"u","password":"old"},
+         "data":"{\\"Username\\":\\"u\\",\\"Password\\":\\"old\\"}"}
+        """.utf8)
+        var edit = CipherEdit(password: "new")
+        edit.passkey = PasskeyCredential(credentialId: "id", keyValue: "key", rpId: "example.com")
+        let patched = try #require(JSONSerialization.jsonObject(
+            with: CipherEditor.updatedCipher(raw: raw, edit: edit, key: key)) as? [String: Any])
+        #expect(patched["data"] == nil)
+        let login = try #require(patched["login"] as? [String: Any])
+        #expect((login["password"] as? String).flatMap { try? EncString($0).decryptString(with: key) } == "new")
+        #expect((login["fido2Credentials"] as? [Any])?.count == 1)
+    }
+
     @Test func unknownTypeCannotBecomeAPartialExport() throws {
         let name = try EncString.encrypt(Data("Future item".utf8), with: key).description
         let sync = try JSONSerialization.data(withJSONObject: [

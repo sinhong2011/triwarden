@@ -95,6 +95,10 @@ public enum CipherEditor {
             throw APIError.http(status: -1, message: "Malformed cipher")
         }
         try requireSupportedType(dict["type"] as? Int ?? 0)
+        // Bitwarden's server also returns the item's fields as one `data` blob. Sent back, it wins over the fields we
+        // changed: the server answers 200 and keeps the old password and passkey (issue #294). We edit the fields
+        // themselves, so the stale copy never goes back.
+        dict.removeValue(forKey: "data")
         // Optimistic concurrency: the server rejects the edit if someone changed it meanwhile.
         if let revision = dict["revisionDate"] { dict["lastKnownRevisionDate"] = revision }
         try apply(edit, to: &dict, key: key, now: now)

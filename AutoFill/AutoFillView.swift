@@ -291,6 +291,11 @@ final class AutoFillState {
         items.filter { $0.accountId == accountId && matches($0) }
     }
 
+    /// The login a new passkey goes on unless you choose otherwise (nil = a new login).
+    func suggestedRegistrationTarget(_ accountId: String?) -> String? {
+        PasskeySaveTarget.suggested(userName: passkeyRequest?.userName ?? "", among: registrationTargets(accountId))
+    }
+
     /// Creates the passkey, saves it to the server (new login, or replacing `itemId`'s passkey), then answers the site.
     func register(accountId: String, itemId: String?) async {
         guard let request = passkeyRequest else { return }
@@ -824,7 +829,8 @@ private struct PasskeyList: View {
 struct RegisterPane: View {
     @Bindable var state: AutoFillState
     @State private var accountId: String?
-    @State private var target: String? // nil = new login
+    /// nil = new login. Starts on the login you already have for the site, when there is one.
+    @State private var target: String?
 
     var body: some View {
         let request = state.passkeyRequest
@@ -912,7 +918,10 @@ struct RegisterPane: View {
             .padding(.horizontal, 18).padding(.vertical, 12)
             .background(alignment: .top) { Divider().opacity(0.5) }
         }
-        .onAppear { accountId = accountId ?? state.openedAccounts.first?.id }
-        .onChange(of: accountId) { target = nil }
+        .onAppear {
+            accountId = accountId ?? state.openedAccounts.first?.id
+            target = state.suggestedRegistrationTarget(accountId)
+        }
+        .onChange(of: accountId) { target = state.suggestedRegistrationTarget(accountId) }
     }
 }

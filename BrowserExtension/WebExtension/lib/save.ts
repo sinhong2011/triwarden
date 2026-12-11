@@ -39,44 +39,65 @@ const readsLikeSubmit = (b: Element): boolean => {
 
 let lastOffer = '';
 
-/** Typed login waiting for SPA success (form unmount / history change) if the immediate offer was missed. */
-let staged: { username: string; password: string; at: number } | null = null;
+/** What a submitted form offers to save. `currentPassword` only on a change-password form. */
+type Creds = { username: string; password: string; currentPassword?: string };
 
-/** The password worth saving in `scope`: the new one on a change-password form, else the last one filled. */
-function submittedPassword(scope: ParentNode): HTMLInputElement | undefined {
-  const filled = [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter((p) => p.value);
-  return filled.find((p) => /new-password/.test(p.autocomplete || '')) || filled[filled.length - 1];
+/** Typed login waiting for SPA success (form unmount / history change) if the immediate offer was missed. */
+let staged: (Creds & { at: number }) | null = null;
+
+/** The password worth saving among filled password fields: the new one on a change-password form, else the last. */
+const newPassword = (filled: HTMLInputElement[]): HTMLInputElement | undefined =>
+  filled.find((p) => /new-password/.test(p.autocomplete || '')) || filled[filled.length - 1];
+
+/**
+ * The old password on a change-password form (current, new, confirm): the field marked current-password, or else
+ * the first one that differs from the new password. A sign-up form's password and its confirmation match, so it has
+ * none. The app uses it to tell which saved login is changing, since these forms rarely show a username.
+ */
+function currentPasswordOf(filled: HTMLInputElement[], next: HTMLInputElement): string | undefined {
+  if (filled.length < 2) return undefined;
+  const marked = filled.find((p) => p !== next && /current-password/.test(p.autocomplete || ''));
+  const old = marked ?? filled.find((p) => p !== next && p.value !== next.value);
+  return old && old.value !== next.value ? old.value : undefined;
 }
 
-function credsFrom(scope: ParentNode): { username: string; password: string } | null {
-  const pw = submittedPassword(scope);
+function credsOf(filled: HTMLInputElement[], username: (pw: HTMLInputElement) => string): Creds | null {
+  const pw = newPassword(filled);
   if (!pw?.value) return null;
-  return { username: (usernameFor(pw)?.value || '').trim(), password: pw.value };
+  const creds: Creds = { username: username(pw), password: pw.value };
+  const current = currentPasswordOf(filled, pw);
+  if (current) creds.currentPassword = current;
+  return creds;
+}
+
+function credsFrom(scope: ParentNode): Creds | null {
+  const filled = [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter((p) => p.value);
+  return credsOf(filled, (pw) => (usernameFor(pw)?.value || '').trim());
 }
 
 /** Creds from a node that just left the document (SPA unmount): still readable on the detached tree. */
-function credsFromRemoved(node: Node): { username: string; password: string } | null {
+function credsFromRemoved(node: Node): Creds | null {
   if (!(node instanceof Element)) return null;
   const inputs = node.matches?.('input[type="password"]')
     ? [node as HTMLInputElement]
     : [...(node.querySelectorAll?.<HTMLInputElement>('input[type="password"]') ?? [])];
   const filled = inputs.filter((p) => p.value);
   if (!filled.length) return null;
-  const pw = filled.find((p) => /new-password/.test(p.autocomplete || '')) ?? filled[filled.length - 1]!;
   // Username may sit on a sibling that was removed in the same batch; prefer the detached subtree, then the live doc.
-  const localUser =
-    [...(node.querySelectorAll?.('input') ?? [])]
-      .filter((i) => i !== pw && textLike(i) && i.value)
-      .pop() || usernameFor(pw);
-  return { username: (localUser?.value || '').trim(), password: pw.value };
+  return credsOf(filled, (pw) => {
+    const localUser =
+      [...(node.querySelectorAll?.('input') ?? [])].filter((i) => i !== pw && textLike(i) && i.value).pop() ||
+      usernameFor(pw);
+    return (localUser?.value || '').trim();
+  });
 }
 
-function stage(creds: { username: string; password: string } | null): void {
+function stage(creds: Creds | null): void {
   if (!creds) return;
   staged = { ...creds, at: Date.now() };
 }
 
-function offerCreds(creds: { username: string; password: string } | null): void {
+function offerCreds(creds: Creds | null): void {
   if (!creds) return;
   const key = `${creds.username}\u0000${creds.password}`;
   if (key === lastOffer) {
@@ -85,7 +106,12 @@ function offerCreds(creds: { username: string; password: string } | null): void 
   }
   lastOffer = key;
   staged = null;
-  void send({ command: 'save', username: creds.username, password: creds.password });
+  void send({
+    command: 'save',
+    username: creds.username,
+    password: creds.password,
+    ...(creds.currentPassword ? { currentPassword: creds.currentPassword } : {}),
+  });
 }
 
 function offerSave(scope: ParentNode): void {
@@ -101,7 +127,7 @@ function flushStaged(): void {
     staged = null;
     return;
   }
-  offerCreds({ username: staged.username, password: staged.password });
+  offerCreds({ username: staged.username, password: staged.password, currentPassword: staged.currentPassword });
 }
 
 function watchSpaSuccess(): void {
