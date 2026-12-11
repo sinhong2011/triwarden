@@ -73,6 +73,8 @@ export type Request = {
   account?: string;
   username?: string;
   password?: string;
+  /** `save`: the old password on a change-password form (current, new, confirm). It names the login to update. */
+  currentPassword?: string;
   /** `save`: the sign-in provider used instead of a password (canonical id: `google`, `apple`, …). */
   provider?: string;
   /** `get` / `copy` / `generate`: for generate, `passphrase` asks for a passphrase instead of a password. */

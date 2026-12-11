@@ -266,3 +266,48 @@ describe('SPA success after register', () => {
     expect(saves()).toHaveLength(1);
   });
 });
+
+describe('change-password forms', () => {
+  const submit = (id: string) =>
+    document.getElementById(id)!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+
+  // Amazon's form: current, new and confirm, no username, and no autocomplete hints.
+  it('sends the old password alongside the new one when no username is shown', () => {
+    const { pw } = creds();
+    mount(
+      '<form id=f><input name=old type=password><input name=new type=password><input name=again type=password>' +
+        '<button type=submit>Save changes</button></form>',
+    );
+    fill(document.querySelector('[name=old]'), 'old-' + pw);
+    fill(document.querySelector('[name=new]'), pw);
+    fill(document.querySelector('[name=again]'), pw);
+    submit('f');
+    expect(saves()).toEqual([{ command: 'save', username: '', password: pw, currentPassword: 'old-' + pw }]);
+  });
+
+  it('uses the autocomplete hints when the page gives them', () => {
+    const { user, pw } = creds();
+    mount(
+      '<form id=f><input name=u type=email><input name=new type=password autocomplete=new-password>' +
+        '<input name=old type=password autocomplete=current-password><button type=submit>Update</button></form>',
+    );
+    fill(document.querySelector('[name=u]'), user);
+    fill(document.querySelector('[name=new]'), pw);
+    fill(document.querySelector('[name=old]'), 'old-' + pw);
+    submit('f');
+    expect(saves()).toEqual([{ command: 'save', username: user.trim(), password: pw, currentPassword: 'old-' + pw }]);
+  });
+
+  it('sends no old password for a sign-up form whose confirmation matches', () => {
+    const { user, pw } = creds();
+    mount(
+      '<form id=f><input name=u type=email><input name=p type=password><input name=again type=password>' +
+        '<button type=submit>Create account</button></form>',
+    );
+    fill(document.querySelector('[name=u]'), user);
+    fill(document.querySelector('[name=p]'), pw);
+    fill(document.querySelector('[name=again]'), pw);
+    submit('f');
+    expect(saves()).toEqual([{ command: 'save', username: user.trim(), password: pw }]);
+  });
+});

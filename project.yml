@@ -173,7 +173,10 @@ targets:
       - App/Sources/GeneratorHistory.swift
       - App/Sources/SignInProvider.swift
       - App/Sources/SingleFlight.swift
+      - App/Sources/LoginSaveDecision.swift
+      - Shared/EquivalentDomains.swift
       - Shared/IdentifiedArrayBinding.swift
+      - Shared/PasskeySaveTarget.swift
       - Shared/VaultModel.swift
     dependencies:
       - package: VaultCore
