@@ -12,7 +12,15 @@ final class IconStore {
     /// Decoded bitmap bytes owned by this store; object/allocator overhead is not included.
     let memoryBudget: Int
     @ObservationIgnored private(set) var memoryCost = 0
-    private(set) var images: [String: NSImage] = [:]
+    /// Decoded icons by host. Not observed as a whole: a view showing one site's icon watches only that site's slot,
+    /// so an icon arriving or being evicted redraws the rows showing that site, not every icon on screen.
+    @ObservationIgnored private(set) var images: [String: NSImage] = [:]
+    /// One observable slot per host a view has asked about.
+    @Observable final class Slot {
+        fileprivate(set) var image: NSImage?
+        init(image: NSImage?) { self.image = image }
+    }
+    @ObservationIgnored private var slots: [String: Slot] = [:]
     @ObservationIgnored private var costs: [String: Int] = [:]
     @ObservationIgnored private var access: [String: UInt64] = [:]
     @ObservationIgnored private var clock: UInt64 = 0
@@ -49,10 +57,18 @@ final class IconStore {
         try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true)
     }
 
+    /// The host's icon, if decoded. A view reading this redraws only when this host's icon changes.
     func image(for host: String) -> NSImage? {
-        guard let image = images[host] else { return nil }
+        guard let image = slot(host).image else { return nil }
         touch(host)
         return image
+    }
+
+    private func slot(_ host: String) -> Slot {
+        if let slot = slots[host] { return slot }
+        let slot = Slot(image: images[host])
+        slots[host] = slot
+        return slot
     }
 
     private func touch(_ host: String) {
@@ -67,13 +83,19 @@ final class IconStore {
         while memoryCost + cost > memoryBudget, let oldest = access.min(by: { $0.value < $1.value })?.key {
             memoryCost -= costs.removeValue(forKey: oldest) ?? 0
             access.removeValue(forKey: oldest)
-            images.removeValue(forKey: oldest)
+            set(nil, for: oldest)
         }
         memoryCost -= costs[host] ?? 0
         costs[host] = cost
         memoryCost += cost
         touch(host)
+        set(image, for: host)
+    }
+
+    /// Changes one host's icon and tells only the views showing that host.
+    private func set(_ image: NSImage?, for host: String) {
         images[host] = image
+        if let slot = slots[host], slot.image !== image { slot.image = image }
     }
 
     /// A memory miss refills from encrypted disk before trying the icon service.
@@ -127,6 +149,7 @@ final class IconStore {
         placeholders.values.forEach { $0.cancel() }
         placeholders = [:]
         images = [:]
+        for slot in slots.values where slot.image != nil { slot.image = nil }
         costs = [:]
         access = [:]
         memoryCost = 0
