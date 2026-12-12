@@ -231,26 +231,30 @@ struct WatchtowerView: View {
     @Environment(AppModel.self) private var model
     var onOpen: (VaultItem) -> Void
     @State private var directory: [String: URL] = [:]
-    /// The score as drawn: it sweeps up from 0 when the page opens, then follows the real one.
-    @State private var animatedScore: Double?
     @State private var allClear = 0
     /// The row pointed out by an item's "Show in Watchtower".
     @State private var highlighted: String?
     /// Every reused-password group, not just the first few.
     @State private var showAllReuse = false
+    /// The reused-password group picking logins to move to Trash, and what's picked in it.
+    @State private var selectingGroup: String?
+    @State private var selection: Set<String> = []
+    @State private var reportCache = WatchtowerReportCache()
 
     var body: some View {
-        let report = WatchtowerReport(items: model.vaultItems, breaches: model.breachCounts, twoFactor: directory)
+        let report = reportCache.report(items: model.vaultItems, breaches: model.breachCounts, twoFactor: directory)
+        let pieces = pieces(report)
         ScrollViewReader { proxy in
         ScrollView {
-            VStack(alignment: .leading, spacing: 20) {
-                header(report)
-                ForEach(WatchtowerReport.Issue.allCases.filter { model.watchtowerIssueFilter == nil || $0 == model.watchtowerIssueFilter }, id: \.self) { issue in
-                    if issue == .reused, !report.reuseGroups.isEmpty || !model.reuseFollowUps.isEmpty {
-                        ReusedCard(groups: report.reuseGroups, showAll: $showAllReuse, highlighted: highlighted, onOpen: onOpen)
-                    } else if let items = report.issues[issue], !items.isEmpty {
-                        IssueCard(issue: issue, items: items, directory: directory, highlighted: highlighted, onOpen: onOpen)
-                    }
+            // One lazy column of rows, drawn as cards: a large vault lists hundreds of logins here, and only the rows
+            // on screen are built. (Cards as nested stacks built every row up front, and redrew them all on any change.)
+            LazyVStack(alignment: .leading, spacing: 0) {
+                WatchtowerHeader(score: report.score, problems: report.problemCount, logins: report.logins.count)
+                ForEach(pieces) { piece in
+                    pieceView(piece)
+                        .watchtowerCardPart(piece.part, highlighted: highlighted == piece.id)
+                        .padding(.top, piece.part.opensCard ? 20 : 0)
+                        .id(piece.id)
                 }
                 if let filter = model.watchtowerIssueFilter {
                     HStack {
@@ -258,10 +262,12 @@ struct WatchtowerView: View {
                         Spacer()
                         Button("Show All") { model.watchtowerIssueFilter = nil }
                     }
+                    .padding(.top, 20)
                     if report.issues[filter, default: []].isEmpty {
                         Text(filter == .breached && model.breachCounts == nil ? "Run Checks to check for breached passwords."
                              : filter == .reused ? "No reused passwords. Every login has its own." : "No issues found.")
                             .foregroundStyle(.secondary)
+                            .padding(.top, 20)
                     }
                 }
                 if report.problemCount == 0 && model.watchtowerIssueFilter == nil {
@@ -274,7 +280,7 @@ struct WatchtowerView: View {
                                                : "No issues found.")
                     }
                         .frame(maxWidth: .infinity)
-                        .padding(.top, 20)
+                        .padding(.top, 40)
                         .transition(.scale(scale: 0.9).combined(with: .opacity))
                         .onAppear { allClear += 1 }
                 }
@@ -283,15 +289,11 @@ struct WatchtowerView: View {
             .frame(maxWidth: 760)
             .frame(maxWidth: .infinity)
             .animation(.spring(duration: 0.45, bounce: 0.2), value: report.problemCount)
+            .animation(.snappy(duration: 0.3), value: report.reuseGroups)
+            .animation(.snappy(duration: 0.3), value: model.reuseKeepers)
         }
         .thinScroller() // the app's slim scroller, not the system's wide track
         .task { directory = await TwoFactorDirectory.load() }
-        .onAppear {
-            // The ring sweeps up to the score and the number counts with it.
-            animatedScore = 0
-            withAnimation(.spring(duration: 1.1, bounce: 0.1).delay(0.15)) { animatedScore = report.score }
-        }
-        .onChange(of: report.score) { _, new in withAnimation(.spring(duration: 0.7, bounce: 0.15)) { animatedScore = new } }
         // Opened from an item's Watchtower row: to its issue, highlighted for a moment.
         .onChange(of: model.watchtowerFocus, initial: true) { _, id in
             guard let id, let item = model.items.first(where: { $0.id == id }) else { return }
@@ -303,8 +305,8 @@ struct WatchtowerView: View {
             if issue == .reused { showAllReuse = true } // its group may be past the first few
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(250)) // after the page has laid out
-                withAnimation(.smooth(duration: 0.45)) { proxy.scrollTo(IssueCard.rowID(issue, id), anchor: .center) }
-                withAnimation(.easeOut(duration: 0.2)) { highlighted = IssueCard.rowID(issue, id) }
+                withAnimation(.smooth(duration: 0.45)) { proxy.scrollTo(WatchtowerRowID.row(issue, id), anchor: .center) }
+                withAnimation(.easeOut(duration: 0.2)) { highlighted = WatchtowerRowID.row(issue, id) }
                 try? await Task.sleep(for: .seconds(1.8))
                 withAnimation(.easeOut(duration: 0.6)) { highlighted = nil }
             }
@@ -312,9 +314,187 @@ struct WatchtowerView: View {
         }
     }
 
-    private func header(_ report: WatchtowerReport) -> some View {
-        let shownScore = Motion.plays ? animatedScore ?? 0 : report.score
-        return HStack(spacing: 22) {
+    // MARK: The page as rows
+
+    /// One row of the page and where it sits in its card.
+    struct Piece: Identifiable {
+        enum Kind {
+            case issueHeader(WatchtowerReport.Issue, count: Int)
+            case issueRow(WatchtowerReport.Issue, VaultItem)
+            case reuseHeader(count: Int)
+            case followUpHeader
+            case followUp(VaultItem)
+            case groupHeader(WatchtowerReport.ReuseGroup, keeper: String?)
+            case groupRow(VaultItem, WatchtowerReport.ReuseGroup, keeper: String?)
+            case showAllGroups(Int)
+        }
+        let id: String
+        let kind: Kind
+        var part = WatchtowerCardPart.middle
+    }
+
+    /// Every card's rows in page order, each card's first and last marked so the rows draw as one card.
+    private func pieces(_ report: WatchtowerReport) -> [Piece] {
+        var all: [Piece] = []
+        func card(_ rows: [Piece]) {
+            guard !rows.isEmpty else { return }
+            var rows = rows
+            if rows.count == 1 { rows[0].part = .single } else { rows[0].part = .top; rows[rows.count - 1].part = .bottom }
+            all += rows
+        }
+        let filter = model.watchtowerIssueFilter
+        for issue in WatchtowerReport.Issue.allCases where filter == nil || issue == filter {
+            if issue == .reused, !report.reuseGroups.isEmpty || !model.reuseFollowUps.isEmpty {
+                card(reusedPieces(report.reuseGroups))
+            } else if let items = report.issues[issue], !items.isEmpty {
+                card([Piece(id: "header-\(issue)", kind: .issueHeader(issue, count: items.count))]
+                     + items.map { Piece(id: WatchtowerRowID.row(issue, $0.id), kind: .issueRow(issue, $0)) })
+            }
+        }
+        return all
+    }
+
+    /// Groups shown before "Show All"; a large vault can have dozens.
+    static let firstReuseGroups = 8
+
+    private func reusedPieces(_ groups: [WatchtowerReport.ReuseGroup]) -> [Piece] {
+        let shown = showAllReuse ? groups : Array(groups.prefix(Self.firstReuseGroups))
+        var rows = [Piece(id: "header-reused", kind: .reuseHeader(count: groups.reduce(0) { $0 + $1.items.count }))]
+        // Logins given a new password from here that have since left their group: their site still has the old one.
+        let reused = Set(groups.flatMap { $0.items.map(\.id) })
+        let live = Dictionary(model.items.lazy.filter { !$0.isDeleted }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        let pending = model.reuseFollowUps.compactMap { live[$0] }.filter { !reused.contains($0.id) }
+        if !pending.isEmpty {
+            rows.append(Piece(id: "followups", kind: .followUpHeader))
+            rows += pending.map { Piece(id: "followup-\($0.id)", kind: .followUp($0)) }
+        }
+        for group in shown {
+            let keeper = group.items.first { model.reuseKeepers.contains($0.id) }?.id
+            rows.append(Piece(id: "group-\(group.id)", kind: .groupHeader(group, keeper: keeper)))
+            rows += group.items.map { Piece(id: WatchtowerRowID.row(.reused, $0.id), kind: .groupRow($0, group, keeper: keeper)) }
+        }
+        if groups.count > shown.count { rows.append(Piece(id: "show-all-groups", kind: .showAllGroups(groups.count))) }
+        return rows
+    }
+
+    @ViewBuilder private func pieceView(_ piece: Piece) -> some View {
+        switch piece.kind {
+        case .issueHeader(let issue, let count):
+            WatchtowerCardHeader(issue: issue, count: count, advice: Text(issue.advice))
+        case .issueRow(let issue, let item):
+            WatchtowerIssueRow(issue: issue, item: item,
+                               guide: issue == .twoFactor ? item.host.flatMap { WatchtowerReport.guide(for: $0, in: directory) } : nil,
+                               onOpen: onOpen)
+        case .reuseHeader(let count):
+            WatchtowerCardHeader(issue: .reused, count: count,
+                                 advice: Text(count == 0 ? "No reused passwords left. Put the new ones on each site below."
+                                              : "One leak exposes every site that shares a password. In each group, keep one and give the others new passwords."))
+        case .followUpHeader:
+            VStack(alignment: .leading, spacing: 0) {
+                Divider()
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Finish on each site").font(.system(size: 12, weight: .semibold))
+                    Text("Saved here with a new password. Change it on the site too, then mark it done.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 6)
+            }
+        case .followUp(let item):
+            WatchtowerFollowUpRow(item: item)
+        case .groupHeader(let group, let keeper):
+            WatchtowerReuseGroupHeader(group: group, keeperChosen: keeper != nil,
+                                       selecting: selectingGroup == group.id, selection: $selection,
+                                       onSelect: { selectingGroup = group.id; selection = [] },
+                                       onDone: { selectingGroup = nil; selection = [] })
+        case .groupRow(let item, let group, let keeper):
+            WatchtowerReuseRow(item: item, group: group, keeper: keeper,
+                               selecting: selectingGroup == group.id,
+                               selected: Binding(get: { selection.contains(item.id) },
+                                                 set: { on in if on { selection.insert(item.id) } else { selection.remove(item.id) } }),
+                               onOpen: onOpen)
+        case .showAllGroups(let count):
+            VStack(spacing: 0) {
+                Divider()
+                Button("Show All \(count) Groups") { withAnimation(.snappy(duration: 0.3)) { showAllReuse = true } }
+                    .buttonStyle(.borderless).font(.system(size: 12, weight: .medium))
+                    .padding(.horizontal, 16).frame(maxWidth: .infinity, minHeight: 40, alignment: .leading)
+            }
+        }
+    }
+}
+
+/// Keeps the last report while the vault, breach results and 2FA list are unchanged, so redraws for a highlight,
+/// a selection or the score's sweep don't redo every check. The vault's array is usually the same storage between
+/// redraws, which makes the comparison immediate.
+final class WatchtowerReportCache {
+    private var key: (items: [VaultItem], breaches: [String: Int]?, twoFactor: [String: URL])?
+    private var last: WatchtowerReport?
+
+    func report(items: [VaultItem], breaches: [String: Int]?, twoFactor: [String: URL]) -> WatchtowerReport {
+        if let key, let last, key.breaches == breaches, key.twoFactor.count == twoFactor.count,
+           key.twoFactor == twoFactor, key.items == items {
+            return last
+        }
+        let report = WatchtowerReport(items: items, breaches: breaches, twoFactor: twoFactor)
+        key = (items, breaches, twoFactor)
+        last = report
+        return report
+    }
+}
+
+/// Scroll and highlight targets: an item's row under one issue.
+enum WatchtowerRowID {
+    static func row(_ issue: WatchtowerReport.Issue, _ itemID: String) -> String { "\(issue)-\(itemID)" }
+}
+
+/// Where a row sits in its card: the card's corners and edge are drawn around its rows together.
+enum WatchtowerCardPart {
+    case top, middle, bottom, single
+    var opensCard: Bool { self == .top || self == .single }
+    var closesCard: Bool { self == .bottom || self == .single }
+}
+
+extension View {
+    /// Draws this row as its part of a card: panel fill (tinted while pointed out), the card's edge, rounded at the
+    /// card's top and bottom only.
+    func watchtowerCardPart(_ part: WatchtowerCardPart, highlighted: Bool = false) -> some View {
+        let radius: CGFloat = 16
+        let top = part.opensCard ? radius : 0, bottom = part.closesCard ? radius : 0
+        let shape = UnevenRoundedRectangle(topLeadingRadius: top, bottomLeadingRadius: bottom,
+                                           bottomTrailingRadius: bottom, topTrailingRadius: top, style: .continuous)
+        // The highlight is part of the fill, so a highlighted first or last row keeps the card's corners.
+        return background {
+            ZStack {
+                shape.fill(Color.panelStrong)
+                shape.fill(Color.primary.opacity(highlighted ? 0.07 : 0))
+            }
+        }
+        // The edge runs past a row's open sides and is cut off there, so stacked rows show one continuous outline.
+        .overlay {
+            Color.clear
+                .overlay {
+                    shape.strokeBorder(Color.panelEdge)
+                        .padding(.top, part.opensCard ? 0 : -2)
+                        .padding(.bottom, part.closesCard ? 0 : -2)
+                }
+                .clipped()
+                .allowsHitTesting(false)
+        }
+    }
+}
+
+/// The score ring, the count and the breach check. Keeps its own sweep so the page's rows aren't redrawn with it.
+private struct WatchtowerHeader: View {
+    @Environment(AppModel.self) private var model
+    let score: Double
+    let problems: Int
+    let logins: Int
+    /// The score as drawn: it sweeps up from 0 when the page opens, then follows the real one.
+    @State private var animatedScore: Double?
+
+    var body: some View {
+        let shownScore = Motion.plays ? animatedScore ?? 0 : score
+        HStack(spacing: 22) {
             ZStack {
                 Circle().stroke(.quaternary, lineWidth: 9)
                 Circle().trim(from: 0, to: shownScore)
@@ -329,11 +509,11 @@ struct WatchtowerView: View {
             .frame(width: 96, height: 96)
             .accessibilityElement(children: .ignore)
             .accessibilityLabel(Text("score"))
-            .accessibilityValue(Text(verbatim: "\(Int((report.score * 100).rounded()))"))
+            .accessibilityValue(Text(verbatim: "\(Int((score * 100).rounded()))"))
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Watchtower").font(.system(size: 24, weight: .bold))
-                Text("\(report.problemCount) of \(report.logins.count) logins need attention.")
+                Text("\(problems) of \(logins) logins need attention.")
                     .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button {
@@ -345,7 +525,7 @@ struct WatchtowerView: View {
                         }
                     }
                     .buttonStyle(.appPrimarySmall)
-                    .disabled(model.isCheckingBreaches || report.logins.isEmpty)
+                    .disabled(model.isCheckingBreaches || logins == 0)
                     if let checked = model.breachesCheckedAt {
                         Text("Checked \(checked, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.secondary)
                     }
@@ -361,79 +541,97 @@ struct WatchtowerView: View {
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(Color.panelStrong, in: .rect(cornerRadius: 18, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).strokeBorder(Color.panelEdge))
+        .onAppear {
+            // The ring sweeps up to the score and the number counts with it.
+            guard Motion.plays else { return } // renders and self-tests draw the real score, with nothing in flight
+            animatedScore = 0
+            withAnimation(.spring(duration: 1.1, bounce: 0.1).delay(0.15)) { animatedScore = score }
+        }
+        .onChange(of: score) { _, new in
+            guard Motion.plays else { return }
+            withAnimation(.spring(duration: 0.7, bounce: 0.15)) { animatedScore = new }
+        }
     }
 }
 
-private struct IssueCard: View {
-    @Environment(AppModel.self) private var model
+/// A card's title row: the issue, how many, and what to do about it.
+private struct WatchtowerCardHeader: View {
     let issue: WatchtowerReport.Issue
-    let items: [VaultItem]
-    var directory: [String: URL] = [:]
-    var highlighted: String?
-    var onOpen: (VaultItem) -> Void
-
-    static func rowID(_ issue: WatchtowerReport.Issue, _ itemID: String) -> String { "\(issue)-\(itemID)" }
+    let count: Int
+    let advice: Text
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
                 Image(systemName: issue.symbol).foregroundStyle(issue.tint).font(.system(size: 15, weight: .semibold))
                 Text(issue.title).font(.system(size: 15, weight: .semibold))
-                Text(verbatim: "\(items.count)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                    .padding(.horizontal, 7).padding(.vertical, 2)
-                    .background(issue.tint.opacity(0.15), in: .capsule)
+                if count > 0 {
+                    Text(verbatim: "\(count)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
+                        .padding(.horizontal, 7).padding(.vertical, 2)
+                        .background(issue.tint.opacity(0.15), in: .capsule)
+                }
                 Spacer()
             }
             .padding(.horizontal, 16).padding(.top, 14)
-            Text(issue.advice).font(.system(size: 12)).foregroundStyle(.secondary)
+            advice.font(.system(size: 12)).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
-            ForEach(items) { item in
-                Divider().padding(.leading, 16)
-                HStack(spacing: 12) {
-                    ItemIcon(item: item, size: 28)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(item.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                        Text(verbatim: detail(item)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-                    }
-                    Spacer()
-                    if issue == .twoFactor, let host = item.host, let guide = WatchtowerReport.guide(for: host, in: directory) {
-                        Button("How to Turn On") { NSWorkspace.shared.open(guide) }
-                            .buttonStyle(.appSecondarySmall)
-                        Button("Add Code") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
-                            .buttonStyle(.appSecondarySmall)
-                    } else if issue == .cardExpiring {
-                        Button("Update Card") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
-                            .buttonStyle(.appSecondarySmall)
-                    } else if issue == .duplicate {
-                        Button("Move to Trash…") { model.confirmTrash(item) }
-                            .buttonStyle(.appSecondarySmall)
-                    } else if let host = item.host, !host.isEmpty, [.breached, .reused, .weak, .oldPassword].contains(issue) {
-                        // Change it where it lives, then save the new one here.
-                        ChangeOnSiteButton(host: host)
-                        Button { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } } label: {
-                            Image(systemName: "pencil").accessibilityLabel(Text("Edit"))
-                        }
-                        .buttonStyle(.borderless)
-                        .help(Text("Edit the item to save the new password"))
-                    } else {
-                        Button("Change Password") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
-                            .buttonStyle(.appSecondarySmall)
-                    }
-                    Button { onOpen(item) } label: { Image(systemName: "arrow.right.circle").accessibilityLabel(Text("Open item")) }
-                        .buttonStyle(.borderless)
-                        .help(Text("Show item"))
-                }
-                .padding(.horizontal, 16).frame(minHeight: 48)
-                .background(Color.primary.opacity(highlighted == Self.rowID(issue, item.id) ? 0.07 : 0))
-                .id(Self.rowID(issue, item.id))
-            }
         }
-        .background(Color.panelStrong, in: .rect(cornerRadius: 16, style: .continuous))
-        .clipShape(.rect(cornerRadius: 16, style: .continuous)) // a highlighted last row keeps the corners
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.panelEdge))
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// One login under an issue, with the fix that suits it.
+private struct WatchtowerIssueRow: View {
+    @Environment(AppModel.self) private var model
+    let issue: WatchtowerReport.Issue
+    let item: VaultItem
+    /// The site's two-step setup guide, for `.twoFactor`.
+    let guide: URL?
+    var onOpen: (VaultItem) -> Void
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Divider().padding(.leading, 16)
+            HStack(spacing: 12) {
+                ItemIcon(item: item, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                    Text(verbatim: detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer()
+                if issue == .twoFactor, let guide {
+                    Button("How to Turn On") { NSWorkspace.shared.open(guide) }
+                        .buttonStyle(.appSecondarySmall)
+                    Button("Add Code") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
+                        .buttonStyle(.appSecondarySmall)
+                } else if issue == .cardExpiring {
+                    Button("Update Card") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
+                        .buttonStyle(.appSecondarySmall)
+                } else if issue == .duplicate {
+                    Button("Move to Trash…") { model.confirmTrash(item) }
+                        .buttonStyle(.appSecondarySmall)
+                } else if let host = item.host, !host.isEmpty, [.breached, .reused, .weak, .oldPassword].contains(issue) {
+                    // Change it where it lives, then save the new one here.
+                    ChangeOnSiteButton(host: host)
+                    Button { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } } label: {
+                        Image(systemName: "pencil").accessibilityLabel(Text("Edit"))
+                    }
+                    .buttonStyle(.borderless)
+                    .help(Text("Edit the item to save the new password"))
+                } else {
+                    Button("Change Password") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
+                        .buttonStyle(.appSecondarySmall)
+                }
+                Button { onOpen(item) } label: { Image(systemName: "arrow.right.circle").accessibilityLabel(Text("Open item")) }
+                    .buttonStyle(.borderless)
+                    .help(Text("Show item"))
+            }
+            .padding(.horizontal, 16).frame(minHeight: 48)
+        }
     }
 
-    private func detail(_ item: VaultItem) -> String {
+    private var detail: String {
         switch issue {
         case .breached: String(localized: "Seen \(model.breachCounts?[item.id] ?? 0) times")
         case .reused: String(AttributedString(localized: "Shared with ^[\(item.reuseCount) other item](inflect: true)").characters)
@@ -452,138 +650,102 @@ private struct IssueCard: View {
     }
 }
 
+/// Who a login is: its name, then its username and site. Never the password.
+private struct WatchtowerItemText: View {
+    let item: VaultItem
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(item.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+            Text(verbatim: [item.username, item.host, item.isArchived ? String(localized: "Archived") : nil]
+                .compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · "))
+                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+        }
+    }
+}
+
+/// A login given a new password from Reused passwords, still to be changed on its site.
+private struct WatchtowerFollowUpRow: View {
+    @Environment(AppModel.self) private var model
+    let item: VaultItem
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ItemIcon(item: item, size: 28)
+            WatchtowerItemText(item: item)
+            Spacer(minLength: 8)
+            if let host = item.host, !host.isEmpty { ChangeOnSiteButton(host: host) }
+            Button("Done") { withAnimation(.snappy(duration: 0.3)) { model.reuseFollowUps.removeAll { $0 == item.id } } }
+                .buttonStyle(.appSecondarySmall)
+                .help(Text("The site has the new password"))
+        }
+        .padding(.horizontal, 16).frame(minHeight: 48)
+    }
+}
+
 /// Reused passwords as a guided cleanup. Each group is the logins sharing one password: pick the one that keeps it,
 /// then give the others new passwords (here, then on their sites). The shared password is never shown, and nothing
 /// changes a password without its editor: the only bulk action is moving picked logins to Trash, after asking.
-private struct ReusedCard: View {
+private struct WatchtowerReuseGroupHeader: View {
     @Environment(AppModel.self) private var model
-    let groups: [WatchtowerReport.ReuseGroup]
-    @Binding var showAll: Bool
-    var highlighted: String?
-    var onOpen: (VaultItem) -> Void
-    /// The group picking logins to move to Trash, and what's picked in it.
-    @State private var selectingGroup: String?
-    @State private var selection: Set<String> = []
-
-    /// Groups shown before "Show All"; a large vault can have dozens.
-    static let firstGroups = 8
+    let group: WatchtowerReport.ReuseGroup
+    let keeperChosen: Bool
+    let selecting: Bool
+    @Binding var selection: Set<String>
+    var onSelect: () -> Void
+    var onDone: () -> Void
 
     var body: some View {
-        let shown = showAll ? groups : Array(groups.prefix(Self.firstGroups))
-        let count = groups.reduce(0) { $0 + $1.items.count }
-        let pending = followUps
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: WatchtowerReport.Issue.reused.symbol).foregroundStyle(WatchtowerReport.Issue.reused.tint)
-                    .font(.system(size: 15, weight: .semibold))
-                Text(WatchtowerReport.Issue.reused.title).font(.system(size: 15, weight: .semibold))
-                if count > 0 {
-                    Text(verbatim: "\(count)").font(.system(size: 12, weight: .semibold)).monospacedDigit()
-                        .padding(.horizontal, 7).padding(.vertical, 2)
-                        .background(WatchtowerReport.Issue.reused.tint.opacity(0.15), in: .capsule)
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 16).padding(.top, 14)
-            Text(groups.isEmpty ? "No reused passwords left. Put the new ones on each site below."
-                 : "One leak exposes every site that shares a password. In each group, keep one and give the others new passwords.")
-                .font(.system(size: 12)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 16).padding(.top, 4).padding(.bottom, 10)
-            if !pending.isEmpty { followUpSection(pending) }
-            ForEach(shown) { group in groupSection(group) }
-            if groups.count > shown.count {
-                Divider()
-                Button("Show All \(groups.count) Groups") { withAnimation(.snappy(duration: 0.3)) { showAll = true } }
-                    .buttonStyle(.borderless).font(.system(size: 12, weight: .medium))
-                    .padding(.horizontal, 16).frame(minHeight: 40)
-            }
-        }
-        .background(Color.panelStrong, in: .rect(cornerRadius: 16, style: .continuous))
-        .clipShape(.rect(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.panelEdge))
-        .animation(.snappy(duration: 0.3), value: groups)
-        .animation(.snappy(duration: 0.3), value: model.reuseKeepers)
-    }
-
-    /// Logins given a new password from here that have since left their group: their site still has the old one.
-    private var followUps: [VaultItem] {
-        let reused = Set(groups.flatMap { $0.items.map(\.id) })
-        return model.reuseFollowUps.compactMap { id in model.items.first { $0.id == id && !$0.isDeleted } }
-            .filter { !reused.contains($0.id) }
-    }
-
-    private func followUpSection(_ items: [VaultItem]) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Divider()
-            VStack(alignment: .leading, spacing: 1) {
-                Text("Finish on each site").font(.system(size: 12, weight: .semibold))
-                Text("Saved here with a new password. Change it on the site too, then mark it done.")
-                    .font(.system(size: 11)).foregroundStyle(.secondary)
-            }
-            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 6)
-            ForEach(items) { item in
-                HStack(spacing: 12) {
-                    ItemIcon(item: item, size: 28)
-                    itemText(item)
-                    Spacer(minLength: 8)
-                    if let host = item.host, !host.isEmpty { ChangeOnSiteButton(host: host) }
-                    Button("Done") { withAnimation(.snappy(duration: 0.3)) { model.reuseFollowUps.removeAll { $0 == item.id } } }
-                        .buttonStyle(.appSecondarySmall)
-                        .help(Text("The site has the new password"))
-                }
-                .padding(.horizontal, 16).frame(minHeight: 48)
-            }
-        }
-    }
-
-    private func groupSection(_ group: WatchtowerReport.ReuseGroup) -> some View {
-        let keeper = group.items.first { model.reuseKeepers.contains($0.id) }
-        let selecting = selectingGroup == group.id
-        return VStack(alignment: .leading, spacing: 0) {
             Divider()
             HStack(spacing: 6) {
                 Text("\(group.items.count) logins share a password").font(.system(size: 12, weight: .semibold))
-                Text(keeper == nil ? "Pick the one to keep" : "Change the other \(group.items.count - 1)")
+                Text(keeperChosen ? "Change the other \(group.items.count - 1)" : "Pick the one to keep")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 Spacer(minLength: 8)
                 if selecting {
-                    Button("Cancel") { selectingGroup = nil; selection = [] }
+                    Button("Cancel") { onDone() }
                         .buttonStyle(.borderless).font(.system(size: 12))
                     Button("Move \(selection.count) to Trash…") {
-                        model.confirmBulk(.trash, Array(selection)) { selectingGroup = nil; selection = [] }
+                        model.confirmBulk(.trash, Array(selection)) { onDone() }
                     }
                     .buttonStyle(.appSecondarySmall)
                     .disabled(selection.isEmpty)
                 } else {
-                    Button("Select") { selectingGroup = group.id; selection = [] }
+                    Button("Select") { onSelect() }
                         .buttonStyle(.borderless).font(.system(size: 12)).foregroundStyle(.secondary)
                         .help(Text("Pick logins in this group you no longer need, to move to Trash"))
                 }
             }
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 6)
-            ForEach(group.items) { item in
-                row(item, group: group, keeper: keeper, selecting: selecting)
-            }
         }
         .accessibilityElement(children: .contain)
         .accessibilityIdentifier("reuseGroup")
     }
+}
 
-    private func row(_ item: VaultItem, group: WatchtowerReport.ReuseGroup, keeper: VaultItem?, selecting: Bool) -> some View {
-        let isKeeper = item.id == keeper?.id
-        return HStack(spacing: 12) {
+/// One login in a reused-password group.
+private struct WatchtowerReuseRow: View {
+    @Environment(AppModel.self) private var model
+    let item: VaultItem
+    let group: WatchtowerReport.ReuseGroup
+    /// The login keeping the password, once picked.
+    let keeper: String?
+    let selecting: Bool
+    @Binding var selected: Bool
+    var onOpen: (VaultItem) -> Void
+
+    var body: some View {
+        let isKeeper = item.id == keeper
+        HStack(spacing: 12) {
             if selecting {
-                Toggle(isOn: Binding(get: { selection.contains(item.id) },
-                                     set: { on in if on { selection.insert(item.id) } else { selection.remove(item.id) } })) {
-                    Text(item.name)
-                }
-                .toggleStyle(.checkbox).labelsHidden()
-                .disabled(isKeeper)
-                .help(isKeeper ? Text("You're keeping this one") : Text(verbatim: ""))
+                Toggle(isOn: $selected) { Text(item.name) }
+                    .toggleStyle(.checkbox).labelsHidden()
+                    .disabled(isKeeper)
+                    .help(isKeeper ? Text("You're keeping this one") : Text(verbatim: ""))
             }
             ItemIcon(item: item, size: 28)
-            itemText(item)
+            WatchtowerItemText(item: item)
             Spacer(minLength: 8)
             if !selecting {
                 if isKeeper {
@@ -598,7 +760,7 @@ private struct ReusedCard: View {
                         .buttonStyle(.appSecondarySmall)
                         .help(Text("Make a new password with the generator and save it here"))
                 }
-                ActionMenu(entries: menu(item, group: group, isKeeper: isKeeper)) {
+                ActionMenu(entries: menu(isKeeper: isKeeper)) {
                     Image(systemName: "ellipsis").font(.system(size: 12, weight: .semibold))
                         .frame(width: 24, height: 24).contentShape(.rect)
                         .foregroundStyle(.secondary)
@@ -607,18 +769,6 @@ private struct ReusedCard: View {
             }
         }
         .padding(.horizontal, 16).frame(minHeight: 48)
-        .background(Color.primary.opacity(highlighted == IssueCard.rowID(.reused, item.id) ? 0.07 : 0))
-        .id(IssueCard.rowID(.reused, item.id))
-    }
-
-    /// Who this login is: its name, then its username and site. Never the password.
-    private func itemText(_ item: VaultItem) -> some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text(item.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-            Text(verbatim: [item.username, item.host, item.isArchived ? String(localized: "Archived") : nil]
-                .compactMap { $0?.isEmpty == false ? $0 : nil }.joined(separator: " · "))
-                .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
-        }
     }
 
     /// The kept login's quiet mark: a monochrome outlined badge, like Access history's outcomes.
@@ -633,7 +783,7 @@ private struct ReusedCard: View {
         .fixedSize()
     }
 
-    private func menu(_ item: VaultItem, group: WatchtowerReport.ReuseGroup, isKeeper: Bool) -> [ActionMenuEntry] {
+    private func menu(isKeeper: Bool) -> [ActionMenuEntry] {
         var entries = [ActionMenuEntry(title: String(localized: "Show item"), symbol: "arrow.right.circle") { onOpen(item) }]
         if let username = item.username, !username.isEmpty {
             entries.append(ActionMenuEntry(title: String(localized: "Copy Username"), symbol: "person") { model.copyPlain(username) })
