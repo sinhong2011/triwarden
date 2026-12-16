@@ -554,6 +554,8 @@ final class AppModel {
     var isSyncing: Bool { sessions.contains(where: \.isSyncing) }
     /// Whether any locked account can be opened with Touch ID (unlock screen).
     var touchIDEnabled = false
+    /// What that quick unlock asks for: Touch ID, or the Mac password / Apple Watch on a Mac without Touch ID.
+    var quickUnlock: AccountStore.QuickUnlockMethod = .touchID
 
     /// Serves SSH key items to ssh/git while unlocked (setup in Developer settings; permissions in Access).
     @ObservationIgnored private(set) var sshAgent: SSHAgentService!
@@ -630,7 +632,9 @@ final class AppModel {
             unlockTargetID = accounts.first { a in a.id == accountFocus && !sessions.contains { $0.id == a.id } }?.id
                 ?? accounts.first { a in !sessions.contains { $0.id == a.id } }?.id ?? accounts.first?.id
         }
-        touchIDEnabled = accounts.contains { a in AccountStore.isTouchIDEnabled(a.id) && !sessions.contains { $0.id == a.id } }
+        let quick = accounts.filter { a in AccountStore.isTouchIDEnabled(a.id) && !sessions.contains { $0.id == a.id } }
+        touchIDEnabled = !quick.isEmpty
+        quickUnlock = quick.contains { AccountStore.quickUnlockMethod($0.id) == .macPassword } ? .macPassword : .touchID
     }
 
     func session(for accountId: String) -> AccountSession? { sessions.first { $0.id == accountId } }
@@ -1822,7 +1826,7 @@ final class AppModel {
 
     func setTouchID(_ enabled: Bool, for accountId: String) {
         guard let session = session(for: accountId) else { return }
-        do { try session.setTouchID(enabled) } catch { flash(String(localized: "Couldn't turn on Touch ID")) }
+        do { try session.setTouchID(enabled) } catch { flash(String(localized: "Couldn't turn on \(AccountStore.quickUnlockMethod?.name ?? String(localized: "Touch ID"))")) }
         refreshAccounts()
     }
 

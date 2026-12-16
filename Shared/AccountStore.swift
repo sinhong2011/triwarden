@@ -160,20 +160,59 @@ enum AccountStore {
         var enclaveKey: Data      // SecureEnclave key handle (useless off this Mac / without Touch ID)
         var ephemeralPublic: Data // peer for key agreement
         var sealed: Data          // AES-GCM(userKey)
+        /// Set when the enclave key also opens with the Mac login password or Apple Watch (a Mac without Touch ID).
+        var macPassword: Bool?
+    }
+
+    /// How quick unlock confirms it's the owner on this Mac. Touch ID where a finger is enrolled; otherwise (a Mac mini,
+    /// a closed MacBook) the Mac login password or a paired Apple Watch, so nobody is left with only the master password.
+    enum QuickUnlockMethod {
+        case touchID, macPassword
+
+        /// "Unlock with …", "Use … to unlock".
+        var name: String {
+            switch self {
+            case .touchID: String(localized: "Touch ID")
+            case .macPassword: String(localized: "Mac Password")
+            }
+        }
+        var symbol: String {
+            switch self {
+            case .touchID: "touchid"
+            case .macPassword: "person.badge.key"
+            }
+        }
+    }
+
+    /// The method this Mac offers right now, or nil when it has no Secure Enclave (or no login password).
+    static var quickUnlockMethod: QuickUnlockMethod? {
+        guard SecureEnclave.isAvailable else { return nil }
+        let context = LAContext()
+        if context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil) { return .touchID }
+        return context.canEvaluatePolicy(.deviceOwnerAuthentication, error: nil) ? .macPassword : nil
+    }
+
+    /// The method that opens this account: Touch ID blobs need a finger, Mac-password ones take either.
+    static func quickUnlockMethod(_ id: String) -> QuickUnlockMethod? {
+        guard let blob = try? JSONDecoder().decode(BiometricBlob.self, from: Data(contentsOf: biometricURL(id))) else { return nil }
+        return blob.macPassword == true ? .macPassword : .touchID
     }
 
     private static func biometricURL(_ id: String) -> URL { root.appending(path: id).appending(path: "biometric.json") }
 
     static func isTouchIDEnabled(_ id: String) -> Bool { FileManager.default.fileExists(atPath: biometricURL(id).path) }
 
-    static var isTouchIDAvailable: Bool {
-        SecureEnclave.isAvailable && LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil)
-    }
+    static var isTouchIDAvailable: Bool { quickUnlockMethod != nil }
 
     static func enableTouchID(userKey: SymmetricKeyPair, _ id: String) throws {
+        let method = quickUnlockMethod ?? .touchID
+        // Touch ID keeps the strictest rule (a new fingerprint invalidates it). Without it, the enclave key opens with
+        // the login password or a paired Apple Watch: still on this Mac only, still a system prompt every time.
+        let flags: SecAccessControlCreateFlags = method == .touchID
+            ? [.privateKeyUsage, .biometryCurrentSet] : [.privateKeyUsage, .or, .devicePasscode, .companion]
         var error: Unmanaged<CFError>?
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
-                                                           [.privateKeyUsage, .biometryCurrentSet], &error) else {
+                                                           flags, &error) else {
             throw error!.takeRetainedValue() as Error
         }
         let enclave = try SecureEnclave.P256.KeyAgreement.PrivateKey(accessControl: access)
@@ -182,7 +221,8 @@ enum AccountStore {
         let shared = try ephemeral.sharedSecretFromKeyAgreement(with: enclave.publicKey)
         let sealed = try AES.GCM.seal(userKey.encryptionKey + userKey.macKey, using: wrapKey(shared)).combined!
         let blob = BiometricBlob(enclaveKey: enclave.dataRepresentation,
-                                 ephemeralPublic: ephemeral.publicKey.rawRepresentation, sealed: sealed)
+                                 ephemeralPublic: ephemeral.publicKey.rawRepresentation, sealed: sealed,
+                                 macPassword: method == .macPassword ? true : nil)
         try JSONEncoder().encode(blob).write(to: dir(id).appending(path: "biometric.json"), options: writeOptions)
     }
 
@@ -225,8 +265,12 @@ enum AccountStore {
                                             context: LAContext = LAContext()) async -> TouchIDUnlockAttempt {
         let enrolled = ids.filter(isTouchIDEnabled)
         guard !enrolled.isEmpty else { return TouchIDUnlockAttempt(keys: [:], failure: nil) }
+        // Any Mac-password account means the prompt must accept the password (or Watch); a Touch ID account
+        // opened that way just stays locked, as it would have been without a finger.
+        let policy: LAPolicy = enrolled.contains { quickUnlockMethod($0) == .macPassword }
+            ? .deviceOwnerAuthentication : .deviceOwnerAuthenticationWithBiometrics
         do {
-            guard try await context.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, localizedReason: reason) else {
+            guard try await context.evaluatePolicy(policy, localizedReason: reason) else {
                 return TouchIDUnlockAttempt(keys: [:], failure: nil)
             }
         } catch {

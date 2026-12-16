@@ -1180,10 +1180,12 @@ private struct AccountSettingsPage: View {
 
             Section {
                 Toggle(isOn: Binding(get: { model.isTouchIDEnabled(account.id) }, set: { model.setTouchID($0, for: account.id) })) {
-                    Text("Unlock with Touch ID")
-                    Text(!AccountStore.isTouchIDAvailable ? "Not available on this Mac."
-                         : session != nil || model.isTouchIDEnabled(account.id) ? "One touch opens every account that has it."
-                         : "Unlock this account once to turn it on.")
+                    let method = AccountStore.quickUnlockMethod(account.id) ?? AccountStore.quickUnlockMethod ?? .touchID
+                    Text("Unlock with \(method.name)")
+                    Text(!AccountStore.isTouchIDAvailable && !model.isTouchIDEnabled(account.id) ? "Not available on this Mac."
+                         : session == nil && !model.isTouchIDEnabled(account.id) ? "Unlock this account once to turn it on."
+                         : method == .touchID ? "One touch opens every account that has it."
+                         : "Your Mac login password or a paired Apple Watch opens it instead of the master password. Anyone who knows this Mac's password can open this vault.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 .disabled(!AccountStore.isTouchIDAvailable || (session == nil && !model.isTouchIDEnabled(account.id)))

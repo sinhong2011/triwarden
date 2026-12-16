@@ -436,14 +436,14 @@ private struct InlineTouchID: View {
         HStack(spacing: 0) {
             ZStack {
                 // The system glyph only draws during a prompt; show ours otherwise.
-                Image(systemName: "touchid").font(.system(size: 17)).foregroundStyle(.secondary)
+                Image(systemName: model.quickUnlock.symbol).font(.system(size: 17)).foregroundStyle(.secondary)
                     .opacity(prompting ? 0 : 1)
                 TouchIDGlyph(context: context).opacity(prompting ? 1 : 0)
             }
             .frame(width: 24, height: 24)
             .padding(.leading, 8)
 
-            Text("Touch ID to unlock").font(.system(size: 12, weight: .semibold))
+            Text("Use \(model.quickUnlock.name) to unlock").font(.system(size: 12, weight: .semibold))
                 .fixedSize()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
                 .padding(.leading, 8).padding(.trailing, 10)
@@ -461,9 +461,9 @@ private struct InlineTouchID: View {
         .contentShape(.capsule)
         .onHover { h in withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { hovering = h } }
         .onTapGesture { requestManualAttempt() }
-        .help(open ? Text("Try Touch ID again") : Text("Touch ID to unlock"))
+        .help(open ? Text("Try \(model.quickUnlock.name) again") : Text("Use \(model.quickUnlock.name) to unlock"))
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Touch ID to unlock"))
+        .accessibilityLabel(Text("Use \(model.quickUnlock.name) to unlock"))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { requestManualAttempt() }
         .onChange(of: ready, initial: true) { _, isReady in

@@ -41,6 +41,8 @@ final class AutoFillState {
         }
     }
     var touchIDEnabled = AccountStore.accounts().contains { AccountStore.isTouchIDEnabled($0.id) }
+    /// Touch ID, or the Mac password / Apple Watch on a Mac without it.
+    var quickUnlock: AccountStore.QuickUnlockMethod = .touchID
     var pinEnabled = AccountStore.accounts().first.map { AccountStore.isPINEnabled($0.id) } ?? false
     var email: String {
         get { accounts.first { $0.id == selectedAccountID }?.email ?? storedEmail }
@@ -128,6 +130,7 @@ final class AutoFillState {
 
     private func refreshTouchIDEnabled() {
         touchIDEnabled = touchIDAccountIDs.contains(where: AccountStore.isTouchIDEnabled)
+        quickUnlock = touchIDAccountIDs.contains { AccountStore.quickUnlockMethod($0) == .macPassword } ? .macPassword : .touchID
     }
 
     private func refreshPINEnabled() {
@@ -692,7 +695,7 @@ private struct UnlockPane: View {
         HStack(spacing: 8) {
             if state.touchIDEnabled {
                 Button { Task { await state.unlockWithTouchID() } } label: {
-                    Label("Touch ID", systemImage: "touchid")
+                    Label(state.quickUnlock.name, systemImage: state.quickUnlock.symbol)
                 }
                 .buttonStyle(CapsuleButtonStyle(primary: false, large: true))
             }
