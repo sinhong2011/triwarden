@@ -272,6 +272,7 @@ private struct GeneralSettings: View {
     @AppStorage(Pref.fullDoorAnimation) private var fullDoorAnimation = false
     @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.classic.rawValue
     @State private var autoFillOn: Bool?
+    @State private var autoFillFollowsApp = AccountStore.autoFillFollowsApp
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
     @State private var loginError: String?
     @AppStorage(Pref.showMenuBar) private var showMenuBar = true
@@ -414,8 +415,17 @@ private struct GeneralSettings: View {
                         }
                     }
                 }
+                Toggle(isOn: $autoFillFollowsApp) {
+                    Text("Don't ask again while Triwarden is unlocked")
+                    Text("Passwords, codes and passkeys fill straight away while the account is open here. Once it locks — after inactivity, on sleep or when you quit — AutoFill asks again.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                .onChange(of: autoFillFollowsApp) { _, on in
+                    AccountStore.autoFillFollowsApp = on
+                    model.syncAutoFillSessions()
+                }
             } footer: {
-                Text("Fill passwords and verification codes in Safari, Chrome and apps. Turn on Triwarden in System Settings › General › AutoFill & Passwords.")
+                Text("Fill passwords, verification codes and passkeys in Safari, Chrome and apps. Turn on Triwarden in System Settings › General › AutoFill & Passwords.")
                     .font(.caption).foregroundStyle(.secondary)
             }
             .task {

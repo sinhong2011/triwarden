@@ -119,6 +119,7 @@ enum AccountStore {
     }
 
     static func erase(_ id: String) {
+        endAppSession(id)
         setSessionPIN(nil, for: id)
         try? FileManager.default.removeItem(at: root.appending(path: id))
         Keychain.delete(service: refreshService(id))
@@ -285,6 +286,47 @@ enum AccountStore {
         shared.hkdfDerivedSymmetricKey(using: SHA256.self, salt: Data("triwarden-touchid".utf8),
                                        sharedInfo: Data(), outputByteCount: 32)
     }
+
+    // MARK: AutoFill while the app is unlocked
+
+    /// While Triwarden has an account open, AutoFill (passwords, codes, passkeys) uses that account without asking
+    /// again: the app hands the user key to the extension through the shared data-protection Keychain (this Mac, this
+    /// app's signature, only while the Mac is unlocked) and takes it back when the account locks. The expiry is a
+    /// backstop for an app that quit without cleaning up; the app keeps pushing it forward while it stays open.
+    static var autoFillFollowsApp: Bool {
+        get { Connection.defaults.object(forKey: "autoFillFollowsApp") as? Bool ?? true }
+        set {
+            Connection.defaults.set(newValue, forKey: "autoFillFollowsApp")
+            if !newValue { accounts().forEach { endAppSession($0.id) } }
+        }
+    }
+
+    private struct AppSessionGrant: Codable {
+        var key: Data
+        var expires: Date
+    }
+
+    private static func appSessionService(_ id: String) -> String {
+        "io.github.sinhong2011.triwarden.\(namespace).autofill-session.\(id)"
+    }
+
+    /// The app has `id` open until `expires` (or until it locks it, whichever comes first).
+    static func shareAppSession(_ key: SymmetricKeyPair, _ id: String, until expires: Date) {
+        guard autoFillFollowsApp,
+              let data = try? JSONEncoder().encode(AppSessionGrant(key: key.encryptionKey + key.macKey, expires: expires))
+        else { return }
+        Keychain.writeSharedOnly(data, service: appSessionService(id))
+    }
+
+    /// The user key of an account the app has open right now, for AutoFill to use without a prompt.
+    static func appSessionKey(_ id: String) -> SymmetricKeyPair? {
+        guard autoFillFollowsApp, let data = Keychain.readSharedOnly(service: appSessionService(id)),
+              let grant = try? JSONDecoder().decode(AppSessionGrant.self, from: data) else { return nil }
+        guard grant.expires > .now else { endAppSession(id); return nil }
+        return try? SymmetricKeyPair(combined: grant.key)
+    }
+
+    static func endAppSession(_ id: String) { Keychain.delete(service: appSessionService(id)) }
 
     // MARK: PIN
 
@@ -505,6 +547,19 @@ enum Keychain {
         delete(service: service)
         if !add(data, service, shared: true) { add(data, service, shared: false) }
     }
+
+    /// Shared keychain only, never the login-keychain fallback, and only readable while the Mac is unlocked:
+    /// for a key that opens the vault without a prompt.
+    @discardableResult
+    static func writeSharedOnly(_ data: Data, service: String) -> Bool {
+        delete(service: service)
+        var q = base(service, shared: true)
+        q[kSecValueData as String] = data
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+
+    static func readSharedOnly(service: String) -> Data? { copy(service, shared: true) }
 
     /// True when the item lives in the shared (App Group) keychain.
     static func isShared(service: String) -> Bool { copy(service, shared: true) != nil }

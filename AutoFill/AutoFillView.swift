@@ -26,7 +26,8 @@ final class AutoFillState {
     var preselect: String?
     var items: [VaultItem] = []
     var unlocked = false
-    /// True only after this extension request performed password or biometric verification and opened a vault.
+    /// True only after this request verified the user (password, Touch ID, Mac password, or an account the user
+    /// unlocked in Triwarden itself, with "Don't ask again while Triwarden is unlocked") and opened a vault.
     private(set) var verifiedThisRequest = false
     /// Keeps an automatic assertion from briefly exposing an actionable Sign In list or running twice.
     private(set) var asserting = false
@@ -165,6 +166,17 @@ final class AutoFillState {
             refreshPINEnabled()
             error = String(localized: "PIN unlock isn't set up any more. Use your master password.")
         }
+    }
+
+    /// Opens the accounts Triwarden has unlocked right now, with no prompt (Settings › AutoFill). False when there
+    /// are none, or the setting is off: the request asks as usual.
+    @discardableResult
+    func openFromApp() -> Bool {
+        var keys: [String: SymmetricKeyPair] = [:]
+        for id in touchIDAccountIDs { keys[id] = AccountStore.appSessionKey(id) }
+        guard !keys.isEmpty else { return false }
+        open(with: keys)
+        return unlocked
     }
 
     /// One prompt opens every account that has Touch ID turned on.
@@ -661,6 +673,7 @@ private struct UnlockPane: View {
         }
         .onAppear {
             focused = true
+            if state.openFromApp() { return }
             if state.touchIDEnabled { Task { await state.unlockWithTouchID() } }
         }
     }
