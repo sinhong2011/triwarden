@@ -2886,6 +2886,9 @@ private struct ItemColumn: View {
         // a search, filter or trashed item keeps the picked items that are still listed.
         .onChange(of: listID) { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
         .onChange(of: items.map(\.id), initial: true) { _, shown in keepListedPicks(shown) } // also on coming back
+        // Leaving the list for another page (Generator, Send…) drops it too: the Item menu's ⌘⌫ mustn't reach items
+        // that aren't on screen.
+        .onDisappear { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
         // ⌘F, also when the list has only just appeared for it.
         .onChange(of: model.wantsSearchFocus, initial: true) { _, wants in
             guard wants else { return }
