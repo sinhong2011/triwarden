@@ -2600,7 +2600,41 @@ private struct SidebarCommandClick: ViewModifier {
     @Environment(\.sidebarCommandPick) private var commandPick
 
     func body(content: Content) -> some View {
-        content.gesture(TapGesture().modifiers(.command).onEnded { commandPick(destination) })
+        content.background(CommandClickCatcher { commandPick(destination) })
+    }
+}
+
+/// Catches a ⌘-click inside its row before the table gets it. A gesture on the row never saw one: the table takes the
+/// mouse first, and a one-selection table ignores ⌘ on a row that isn't selected (or deselects the one that is).
+private struct CommandClickCatcher: NSViewRepresentable {
+    let action: () -> Void
+
+    func makeNSView(context: Context) -> Catcher { Catcher() }
+    func updateNSView(_ view: Catcher, context: Context) { view.action = action }
+    static func dismantleNSView(_ view: Catcher, coordinator: ()) { view.stop() }
+
+    final class Catcher: NSView {
+        var action: () -> Void = {}
+        private var monitor: Any?
+
+        override func hitTest(_ point: NSPoint) -> NSView? { nil } // clicks go on to the row as before
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            stop()
+            guard window != nil else { return }
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) { [weak self] event in
+                guard let self, event.window === self.window, event.modifierFlags.contains(.command),
+                      !event.modifierFlags.contains(.shift), !self.isHiddenOrHasHiddenAncestor,
+                      self.visibleRect.contains(self.convert(event.locationInWindow, from: nil)) else { return event }
+                if event.type == .leftMouseDown { self.action() }
+                return nil // the table never sees it, so its selection stays as it was
+            }
+        }
+
+        func stop() {
+            if let monitor { NSEvent.removeMonitor(monitor); self.monitor = nil }
+        }
     }
 }
 
