@@ -2707,8 +2707,6 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
     /// The row each element this rotor handed VoiceOver stands for, holding the element so its identity isn't reused.
     /// Kept until the list changes.
     private var handedOut: [ObjectIdentifier: (element: AnyObject, row: Int)] = [:]
-    /// The row the last VO-⌘-↑/↓ jump went to, and the selected row then.
-    private var lastJump: (row: Int, selected: Int)?
     private static var installed: [ObjectIdentifier: TableRotor] = [:]
 
     private init(table: NSTableView, marks: Marks) {
@@ -2722,7 +2720,6 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
             guard existing.marks != marks else { return }
             existing.marks = marks
             existing.handedOut = [:]
-            existing.lastJump = nil
             existing.rotor?.label = marks.name
             return
         }
@@ -2761,6 +2758,10 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
         if let view = element as? NSView, let table, view.isDescendant(of: table), view !== table, table.row(for: view) >= 0 {
             return table.row(for: view)
         }
+        // After a VO-⌘-↑/↓ jump VoiceOver is on the row's cell, which AppKit stands in for with a placeholder (its
+        // NSTableViewCellMockElement) that has no parent or frame but knows its table and row.
+        if let table, (Self.accessibility(element, "tableView") as AnyObject?) === table,
+           let row = Self.accessibility(element, "row") as? Int, row >= 0, row < rows.count { return row }
         return nil
     }
 
@@ -2774,10 +2775,10 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
         // AppKit's own row elements (NSOutlineRow), which don't declare NSAccessibilityElementProtocol in Swift, so
         // keep them as plain objects: indexing a Swift [NSAccessibilityElementProtocol] of them traps.
         let rows = table.accessibilityRows() as NSArray? ?? []
-        // Where VoiceOver is now: the row of the element it's on, else where the last VO-⌘-↑/↓ jump went, else the
-        // selected row (arrowing through the table selects), else before the first / after the last row.
+        // Where VoiceOver is now: the row of the element it's on, else the selected row (arrowing through the table
+        // selects), else before the first / after the last row.
         var current: Int?
-        // VO-⌘-↑/↓ name the table itself as where they start, not a row.
+        // Opening the VO-U menu and the first VO-⌘-↑/↓ name the table itself as where they start, not a row.
         let target = (search.currentItem?.targetElement as AnyObject?).flatMap { $0 === table ? nil : $0 }
         // VoiceOver may be on the row or on something inside it (its cell): walk up to the row.
         var element = target
@@ -2786,7 +2787,6 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
             current = row(of: candidate, in: rows)
             element = Self.accessibility(candidate, "accessibilityParent") as AnyObject?
         }
-        if current == nil, target == nil, let lastJump, lastJump.selected == table.selectedRow { current = lastJump.row }
         if current == nil, table.selectedRow >= 0 { current = table.selectedRow }
         let from = current ?? (forward ? -1 : Int.max)
         guard let mark = forward ? starts.first(where: { $0.row > from }) : starts.last(where: { $0.row < from }),
@@ -2794,10 +2794,6 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
         // Objective-C only keeps the object; an @objc protocol existential is the bare object pointer.
         let row = unsafeBitCast(rows.object(at: mark.row) as AnyObject, to: NSAccessibilityElementProtocol.self)
         handedOut[ObjectIdentifier(row)] = (row, mark.row)
-        // Where a VO-⌘-↑/↓ jump went: those name only the table as where they start, so the next one carries on
-        // from here while the selection hasn't moved. (Selecting the row instead sends VoiceOver into its cell, where
-        // the rotor doesn't apply.)
-        if target == nil { lastJump = (mark.row, table.selectedRow) }
         let result = NSAccessibilityCustomRotor.ItemResult(targetElement: row)
         result.customLabel = mark.title
         return result
