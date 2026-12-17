@@ -2618,19 +2618,156 @@ private struct NoListAnimation: ViewModifier {
 /// Sits in each standard-table row's background and turns off the AppKit table's own selection fill and background,
 /// so the row's card shows the selection (as in the drawn list) while VoiceOver still hears a native table.
 private struct TableChrome: NSViewRepresentable {
+    /// The item list's Letters/Months rotor, set on the table (nil for tables without one).
+    var rotor: TableRotor.Marks? = nil
+
     final class Probe: NSView {
+        var rotor: TableRotor.Marks?
+
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            var view = superview
-            while let current = view, !(current is NSTableView) { view = current.superview }
-            guard let table = view as? NSTableView else { return }
+            guard let table else { return }
             if table.selectionHighlightStyle != .none { table.selectionHighlightStyle = .none }
             if table.backgroundColor != .clear { table.backgroundColor = .clear }
+            install()
+        }
+
+        private var table: NSTableView? {
+            var view = superview
+            while let current = view, !(current is NSTableView) { view = current.superview }
+            return view as? NSTableView
+        }
+
+        func install() {
+            guard let rotor, let table else { return }
+            TableRotor.install(rotor, on: table)
         }
     }
 
     func makeNSView(context: Context) -> Probe { Probe() }
-    func updateNSView(_ nsView: Probe, context: Context) {}
+    func updateNSView(_ nsView: Probe, context: Context) {
+        nsView.rotor = rotor
+        nsView.install()
+    }
+}
+
+/// VoiceOver's Letters/Months rotor for the standard item list, made with AppKit's rotor rather than SwiftUI's.
+/// SwiftUI's entries point at row views, and a table only builds the rows on screen, so VoiceOver found nothing to go
+/// to (the rotor menu said "No items"). An AppKit rotor answers each step itself and can hand VoiceOver any row.
+/// Going through the rotor moves VoiceOver only; the selection stays until the user picks a row.
+@MainActor
+final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
+    struct Marks: Equatable {
+        var name: String
+        /// Each section's title and the row its first item is on, in row order.
+        var starts: [(title: String, row: Int)]
+
+        static func == (a: Marks, b: Marks) -> Bool {
+            a.name == b.name && a.starts.elementsEqual(b.starts) { $0.title == $1.title && $0.row == $1.row }
+        }
+    }
+
+    private weak var table: NSTableView?
+    private var marks: Marks
+    private var rotor: NSAccessibilityCustomRotor?
+    /// The row each element this rotor handed VoiceOver stands for, holding the element so its identity isn't reused.
+    /// Kept until the list changes.
+    private var handedOut: [ObjectIdentifier: (element: AnyObject, row: Int)] = [:]
+    /// The row the last VO-⌘-↑/↓ jump went to, and the selected row then.
+    private var lastJump: (row: Int, selected: Int)?
+    private static var installed: [ObjectIdentifier: TableRotor] = [:]
+
+    private init(table: NSTableView, marks: Marks) {
+        self.table = table
+        self.marks = marks
+    }
+
+    static func install(_ marks: Marks, on table: NSTableView) {
+        let key = ObjectIdentifier(table)
+        if let existing = installed[key], existing.table === table {
+            guard existing.marks != marks else { return }
+            existing.marks = marks
+            existing.handedOut = [:]
+            existing.lastJump = nil
+            existing.rotor?.label = marks.name
+            return
+        }
+        installed = installed.filter { $0.value.table != nil }
+        let delegate = TableRotor(table: table, marks: marks)
+        let rotor = NSAccessibilityCustomRotor(label: marks.name, itemSearchDelegate: delegate)
+        delegate.rotor = rotor
+        installed[key] = delegate
+        table.setAccessibilityCustomRotors([rotor])
+    }
+
+    nonisolated func rotor(_ rotor: NSAccessibilityCustomRotor,
+                           resultFor search: NSAccessibilityCustomRotor.SearchParameters) -> NSAccessibilityCustomRotor.ItemResult? {
+        // VoiceOver asks on the main thread; the parameters and the result are plain AppKit objects used right here.
+        nonisolated(unsafe) let search = search
+        nonisolated(unsafe) var found: NSAccessibilityCustomRotor.ItemResult?
+        MainActor.assumeIsolated { found = result(for: search) }
+        return found
+    }
+
+    /// An accessibility property of an element AppKit hands over as a plain object, nil when it doesn't have one
+    /// (asking anyway would throw, and AppKit would drop the whole rotor answer).
+    private static func accessibility(_ element: AnyObject, _ property: String) -> Any? {
+        guard let object = element as? NSObject, object.responds(to: NSSelectorFromString(property)) else { return nil }
+        return object.value(forKey: property)
+    }
+
+    /// The table row `element` is, if it's one.
+    private func row(of element: AnyObject, in rows: NSArray) -> Int? {
+        if let row = handedOut[ObjectIdentifier(element)]?.row { return row } // one this rotor gave VoiceOver
+        let index = rows.indexOfObjectIdentical(to: element)
+        if index != NSNotFound { return index }
+        // The table hands out fresh row elements, so the one VoiceOver is on may not be in `rows`.
+        if (Self.accessibility(element, "accessibilityRole") as? String) == NSAccessibility.Role.row.rawValue,
+           let row = Self.accessibility(element, "accessibilityIndex") as? Int, row >= 0, row < rows.count { return row }
+        if let view = element as? NSView, let table, view.isDescendant(of: table), view !== table, table.row(for: view) >= 0 {
+            return table.row(for: view)
+        }
+        return nil
+    }
+
+    private func result(for search: NSAccessibilityCustomRotor.SearchParameters) -> NSAccessibilityCustomRotor.ItemResult? {
+        guard let table else { return nil }
+        var starts = marks.starts
+        let filter = search.filterString.trimmingCharacters(in: .whitespaces)
+        if !filter.isEmpty { starts = starts.filter { $0.title.localizedCaseInsensitiveContains(filter) } }
+        let forward = search.searchDirection == .next
+        // The table's rows as VoiceOver sees them: one for every row, also those not built yet (off screen). They're
+        // AppKit's own row elements (NSOutlineRow), which don't declare NSAccessibilityElementProtocol in Swift, so
+        // keep them as plain objects: indexing a Swift [NSAccessibilityElementProtocol] of them traps.
+        let rows = table.accessibilityRows() as NSArray? ?? []
+        // Where VoiceOver is now: the row of the element it's on, else where the last VO-⌘-↑/↓ jump went, else the
+        // selected row (arrowing through the table selects), else before the first / after the last row.
+        var current: Int?
+        // VO-⌘-↑/↓ name the table itself as where they start, not a row.
+        let target = (search.currentItem?.targetElement as AnyObject?).flatMap { $0 === table ? nil : $0 }
+        // VoiceOver may be on the row or on something inside it (its cell): walk up to the row.
+        var element = target
+        for _ in 0..<6 where current == nil {
+            guard let candidate = element, candidate !== table else { break }
+            current = row(of: candidate, in: rows)
+            element = Self.accessibility(candidate, "accessibilityParent") as AnyObject?
+        }
+        if current == nil, target == nil, let lastJump, lastJump.selected == table.selectedRow { current = lastJump.row }
+        if current == nil, table.selectedRow >= 0 { current = table.selectedRow }
+        let from = current ?? (forward ? -1 : Int.max)
+        guard let mark = forward ? starts.first(where: { $0.row > from }) : starts.last(where: { $0.row < from }),
+              mark.row < rows.count else { return nil }
+        // Objective-C only keeps the object; an @objc protocol existential is the bare object pointer.
+        let row = unsafeBitCast(rows.object(at: mark.row) as AnyObject, to: NSAccessibilityElementProtocol.self)
+        handedOut[ObjectIdentifier(row)] = (row, mark.row)
+        // Where a VO-⌘-↑/↓ jump went: those name only the table as where they start, so the next one carries on
+        // from here while the selection hasn't moved. (Selecting the row instead sends VoiceOver into its cell, where
+        // the rotor doesn't apply.)
+        if target == nil { lastJump = (mark.row, table.selectedRow) }
+        let result = NSAccessibilityCustomRotor.ItemResult(targetElement: row)
+        result.customLabel = mark.title
+        return result
+    }
 }
 
 private struct ItemColumn: View {
@@ -2756,8 +2893,13 @@ private struct ItemColumn: View {
     /// select it. The rows still draw their own selected card (`TableChrome`).
     private func nativeList(_ order: ItemSort) -> some View {
         // Only items, no header rows: VoiceOver counts every row of the table, so with the A–Z (or month) headers in
-        // it, Airbnb would be "row 2 of 257" for 231 items. The headers are a rotor instead (VO-U), to jump to "O".
-        let sections = ItemSort.sections(items, by: order)
+        // it, Airbnb would be "row 2 of 257" for 231 items. The headers are a rotor instead (VO-U, or VO-⌘-↑/↓), see `TableRotor`.
+        let rows = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
+        let starts = ItemSort.sections(items, by: order).compactMap { section in
+            section.items.first.flatMap { rows[$0.id] }.map { (title: section.title, row: $0) }
+        }.sorted { $0.row < $1.row }
+        let rotor = TableRotor.Marks(name: order == .title ? String(localized: "Letters") : String(localized: "Months"),
+                                     starts: starts)
         return List(selection: tableSelection) {
             ForEach(items) { item in
                 ItemRow(item: item, isSelected: picked(item), highlight: query)
@@ -2766,12 +2908,7 @@ private struct ItemColumn: View {
                     .appContextMenu(model.itemContextActions(item))
                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
                     .listRowSeparator(.hidden)
-                    .listRowBackground(TableChrome())
-            }
-        }
-        .accessibilityRotor(order == .title ? Text("Letters") : Text("Months")) {
-            ForEach(sections.filter { !$0.items.isEmpty }, id: \.title) { section in
-                AccessibilityRotorEntry(Text(verbatim: section.title), id: section.items[0].id)
+                    .listRowBackground(TableChrome(rotor: rotor))
             }
         }
         .listStyle(.plain)

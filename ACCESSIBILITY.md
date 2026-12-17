@@ -9,7 +9,8 @@ with the `accessibility` label.
 - While VoiceOver or Switch Control is running, the vault list and sidebar become standard macOS lists (they
   switch back when it stops). VoiceOver then reads the item list like Mail's message list (“table, row 1 of 231,
   Airbnb, selected”) and follows ↑ / ↓, and reads the sidebar like Finder's, with “expanded”/“collapsed” groups.
-  The list's A–Z (or month) headings become a rotor: VO-U, then Letters or Months, jumps to the first item of each.
+  The list's A–Z (or month) headings become a rotor: VO-U, then Letters or Months, lists the first item of each, and
+  Return goes there.
   To keep the standard lists on at other times, turn on **Settings › General › Use standard macOS lists**.
 - Settings, the edit sheet and the login form are standard SwiftUI controls, so they read with their visible labels.
 - Every icon-only button has a spoken label: favorite, edit, trash, restore, delete forever, lock,
@@ -77,5 +78,7 @@ The standard lists (see VoiceOver above) change without animation: rows, groups 
   VoiceOver speaks). A full walkthrough of the other screens is tracked in the issues.
 - In the standard sidebar, collapsing a group is announced as “row 2 collapsed” without its name: SwiftUI gives a
   disclosure group's row no name of its own. Moving onto the row reads it in full (“All Items, 231, expanded”).
+- The Letters/Months rotor works from the VO-U menu. With VO-⌘-↑/↓ the first press jumps to the next letter but
+  further presses stay there: VoiceOver doesn't say which row it's on for those keys. Months is untested.
 - The UI tests click through the drawn lists (`--drawn-lists`); the standard lists are checked by hand
   (`--native-lists` shows them without VoiceOver).
