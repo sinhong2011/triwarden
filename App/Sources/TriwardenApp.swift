@@ -33,6 +33,7 @@ struct TriwardenApp: App {
         SSHLockedSelfTest.runIfRequested()
         Snapshot.runSecretsIfRequested()
         Bench.runUnlockIfRequested()
+        Bench.runWatchtowerIfRequested()
         CompatibilitySelfTest.runIfRequested()
         CredentialExchangeSelfTest.runIfRequested()
         SecretsSelfTest.runIfRequested()

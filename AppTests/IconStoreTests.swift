@@ -1,5 +1,6 @@
 import AppKit
 import CryptoKit
+import Observation
 import XCTest
 import VaultwardenAPI
 
@@ -190,6 +191,46 @@ final class IconStoreTests: XCTestCase {
         XCTAssertTrue(try FileManager.default.contentsOfDirectory(atPath: dir.path).isEmpty)
         placeholders[1].resume(returning: (Data([0]), response))
         await eventually { store.images["waiting.test"] != nil }
+    }
+
+    /// A view showing one site's icon must not redraw when another site's icon arrives or is evicted: a page with
+    /// hundreds of rows otherwise redraws every icon on each load (issue #296).
+    func testObservingOneHostIgnoresOtherHosts() async throws {
+        let data = png()
+        let store = IconStore(memoryBudget: 2 * 128 * 128 * 4, cacheDir: try directory(), key: SymmetricKey(size: .bits256),
+                              iconsEnabled: { true }) { url, _ in
+            (url.path.contains("triwarden-no-icon.invalid") ? Data([0]) : data,
+             HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        final class Flag: @unchecked Sendable { var fired = false }
+        func watch(_ host: String) -> Flag {
+            let flag = Flag()
+            withObservationTracking { _ = store.image(for: host) } onChange: { flag.fired = true }
+            return flag
+        }
+
+        let a = watch("a.test")
+        store.request(host: "b.test", environment: environment)
+        await eventually { store.images["b.test"] != nil }
+        XCTAssertFalse(a.fired, "another host's icon arriving")
+
+        store.request(host: "a.test", environment: environment)
+        await eventually { store.images["a.test"] != nil }
+        XCTAssertTrue(a.fired, "its own icon arriving")
+
+        // c evicts the least recently used (b); a view on a stays put, a view on b hears it. Reading an icon marks it
+        // used, so a is watched last.
+        let b = watch("b.test"), stillA = watch("a.test")
+        store.request(host: "c.test", environment: environment)
+        await eventually { store.images["c.test"] != nil }
+        XCTAssertNil(store.image(for: "b.test"))
+        XCTAssertTrue(b.fired, "its own icon evicted")
+        XCTAssertFalse(stillA.fired, "another host evicted")
+
+        let cleared = watch("a.test")
+        store.clearMemory()
+        XCTAssertTrue(cleared.fired)
+        XCTAssertNil(store.image(for: "a.test"))
     }
 
     func testThumbnailDownsamplesBeforeCaching() throws {
