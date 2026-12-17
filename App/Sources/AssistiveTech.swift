@@ -51,23 +51,30 @@ final class AssistiveTech {
             workspace.observe(\.isVoiceOverEnabled) { _, _ in Task { @MainActor in AssistiveTech.shared.refresh() } },
             workspace.observe(\.isSwitchControlEnabled) { _, _ in Task { @MainActor in AssistiveTech.shared.refresh() } },
         ]
-        // `isVoiceOverEnabled` can stay true after VoiceOver has quit (seen when it was quit through AppleScript), so
-        // VoiceOver only counts while its process is running too. It's a background agent, so the workspace's launch
-        // notifications skip it; `runningApplications` (KVO-observable) does include it.
-        observers.append(workspace.observe(\.runningApplications) { _, _ in
-            Task { @MainActor in AssistiveTech.shared.refresh() }
-        })
     }
 
-    private static let voiceOverID = "com.apple.VoiceOver"
+    /// A pending switch back to the drawn lists (see `refresh`).
+    @ObservationIgnored private var pendingOff: Task<Void, Never>?
 
+    private static var detected: Bool {
+        NSWorkspace.shared.isVoiceOverEnabled || NSWorkspace.shared.isSwitchControlEnabled
+    }
+
+    /// On at once; off only once VoiceOver or Switch Control has stayed off for a moment. The lists swapping under a
+    /// VoiceOver user is the worst outcome here, so a passing "off" (the flag can flicker while VoiceOver restarts or
+    /// opens its own menus) must not do it.
     private func refresh() {
-        let workspace = NSWorkspace.shared
-        let voiceOver = workspace.isVoiceOverEnabled
-            && !NSRunningApplication.runningApplications(withBundleIdentifier: Self.voiceOverID).isEmpty
-        let running = voiceOver || workspace.isSwitchControlEnabled
-        guard running != assistiveTechRunning else { return }
-        if running { userOptedOut = false }  // a fresh start turns them back on
-        assistiveTechRunning = running
+        if Self.detected {
+            pendingOff?.cancel(); pendingOff = nil
+            if !assistiveTechRunning { userOptedOut = false; assistiveTechRunning = true }  // a fresh start turns them back on
+            return
+        }
+        guard assistiveTechRunning, pendingOff == nil else { return }
+        pendingOff = Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            guard !Task.isCancelled else { return }
+            pendingOff = nil
+            if !Self.detected { assistiveTechRunning = false }
+        }
     }
 }
