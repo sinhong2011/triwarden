@@ -6,26 +6,38 @@ import SwiftUI
 /// filled without the user picking it.
 final class CredentialProviderViewController: ASCredentialProviderViewController {
     private let state = AutoFillState()
+    /// True once the sheet is on screen. Safari presents it only after `prepare…` returns; an answer sent before that
+    /// (the app was unlocked and a QuickType pick filled at once) ends the request while Safari still opens the sheet,
+    /// which then stays on screen with dead Fill and Cancel buttons and nothing filled.
+    private var visible = false
+    private var pendingAnswer: (() -> Void)?
+
+    /// Sends `answer` to the host now, or as soon as the sheet has appeared.
+    private func answer(_ answer: @escaping () -> Void) {
+        if visible { answer() } else { pendingAnswer = answer }
+    }
 
     override func loadView() {
         state.completePassword = { [weak self] user, password in
-            self?.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: user, password: password))
+            self?.answer { self?.extensionContext.completeRequest(withSelectedCredential: ASPasswordCredential(user: user, password: password)) }
         }
         state.completeCode = { [weak self] code in
-            self?.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code))
+            self?.answer { self?.extensionContext.completeOneTimeCodeRequest(using: ASOneTimeCodeCredential(code: code)) }
         }
         state.completeAssertion = { [weak self] credential in
-            self?.extensionContext.completeAssertionRequest(using: credential)
+            self?.answer { self?.extensionContext.completeAssertionRequest(using: credential) }
         }
         state.completeRegistration = { [weak self] credential in
-            self?.extensionContext.completeRegistrationRequest(using: credential)
+            self?.answer { self?.extensionContext.completeRegistrationRequest(using: credential) }
         }
         state.fail = { [weak self] code in
-            self?.extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: code.rawValue))
+            self?.answer { self?.extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain, code: code.rawValue)) }
         }
         state.cancel = { [weak self] in
-            self?.extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain,
-                                                                    code: ASExtensionError.userCanceled.rawValue))
+            self?.answer {
+                self?.extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain,
+                                                                        code: ASExtensionError.userCanceled.rawValue))
+            }
         }
         let host = NSHostingView(rootView: AutoFillView(state: state))
         host.wantsLayer = true
@@ -41,6 +53,21 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         view.window?.isOpaque = false
         view.window?.backgroundColor = .clear
         view.window?.titlebarAppearsTransparent = true
+    }
+
+    override func viewDidAppear() {
+        super.viewDidAppear()
+        visible = true
+        // One more turn of the run loop, so the host has finished presenting before it hears the answer.
+        if let pending = pendingAnswer {
+            pendingAnswer = nil
+            DispatchQueue.main.async(execute: pending)
+        }
+    }
+
+    override func viewDidDisappear() {
+        super.viewDidDisappear()
+        visible = false
     }
 
     // Password list for the current site.
