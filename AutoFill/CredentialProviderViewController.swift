@@ -12,9 +12,15 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     private var visible = false
     private var pendingAnswer: (() -> Void)?
 
-    /// Sends `answer` to the host now, or as soon as the sheet has appeared.
+    /// Sends `answer` to the host now, or as soon as the sheet has appeared. The host takes only one answer per
+    /// request, so a later one never replaces the first while it waits.
     private func answer(_ answer: @escaping () -> Void) {
-        if visible { answer() } else { pendingAnswer = answer }
+        if visible { answer() } else if pendingAnswer == nil { pendingAnswer = answer }
+    }
+
+    /// Drops an answer left over from an earlier request, so it can't go to this one (another site's password).
+    private func startRequest() {
+        pendingAnswer = nil
     }
 
     override func loadView() {
@@ -59,24 +65,30 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
         super.viewDidAppear()
         visible = true
         // One more turn of the run loop, so the host has finished presenting before it hears the answer.
-        if let pending = pendingAnswer {
+        guard pendingAnswer != nil else { return }
+        DispatchQueue.main.async { [weak self] in
+            // Still on screen for the same request: a dismissal in between clears the answer instead.
+            guard let self, visible, let pending = pendingAnswer else { return }
             pendingAnswer = nil
-            DispatchQueue.main.async(execute: pending)
+            pending()
         }
     }
 
     override func viewDidDisappear() {
         super.viewDidDisappear()
         visible = false
+        pendingAnswer = nil
     }
 
     // Password list for the current site.
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        startRequest()
         state.begin(mode: .password, services: serviceIdentifiers, preselect: nil)
     }
 
     // A QuickType suggestion was picked: show unlock, then fill that exact item.
     override func prepareInterfaceToProvideCredential(for credentialRequest: any ASCredentialRequest) {
+        startRequest()
         if let request = credentialRequest as? ASPasskeyCredentialRequest,
            let identity = request.credentialIdentity as? ASPasskeyCredentialIdentity {
             let stored = AutoFillIdentities.parsePasskeyRecordIdentifier(identity.recordIdentifier)
@@ -95,6 +107,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     // We never fill without the user present.
     override func provideCredentialWithoutUserInteraction(for credentialRequest: any ASCredentialRequest) {
+        startRequest()
         extensionContext.cancelRequest(withError: NSError(domain: ASExtensionErrorDomain,
                                                           code: ASExtensionError.userInteractionRequired.rawValue))
     }
@@ -102,6 +115,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     // A site asked for a passkey and the user chose Triwarden.
     override func prepareCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier],
                                         requestParameters: ASPasskeyCredentialRequestParameters) {
+        startRequest()
         state.begin(passkey: .init(rpId: requestParameters.relyingPartyIdentifier, clientDataHash: requestParameters.clientDataHash,
                                    credentialIDs: requestParameters.allowedCredentials,
                                    userVerificationPreference: requestParameters.userVerificationPreference),
@@ -111,6 +125,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
 
     // A site is creating a passkey and the user chose to save it in Triwarden.
     override func prepareInterface(forPasskeyRegistration registrationRequest: any ASCredentialRequest) {
+        startRequest()
         guard let request = registrationRequest as? ASPasskeyCredentialRequest,
               let identity = request.credentialIdentity as? ASPasskeyCredentialIdentity else {
             state.fail(.failed)
@@ -125,6 +140,7 @@ final class CredentialProviderViewController: ASCredentialProviderViewController
     }
 
     override func prepareOneTimeCodeCredentialList(for serviceIdentifiers: [ASCredentialServiceIdentifier]) {
+        startRequest()
         state.begin(mode: .oneTimeCode, services: serviceIdentifiers, preselect: nil)
     }
 }
