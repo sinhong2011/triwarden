@@ -4,7 +4,8 @@ import LocalAuthenticationEmbeddedUI
 import SwiftUI
 
 /// Signed in, vault locked: a vault door fills the window, the master password goes in at its hub (Touch ID just
-/// under it), and the account pill sits below. Works offline.
+/// under it), and the account pill sits below. Transparent has no door: the account pill sits at the top of the
+/// window and the lock and field in the middle. Works offline.
 struct UnlockView: View {
     /// Where the door sits in a window of this size (shared with the gate's plates, so they match it exactly).
     static func doorLayout(_ size: CGSize) -> (radius: CGFloat, center: CGPoint) {
@@ -54,7 +55,6 @@ struct UnlockView: View {
                 // The hub's controls; with the door they sit at its centre (Classic), without it in the middle of the window.
                 let core = DoorCore(password: $password, focused: $focused, pinMode: pinMode, hasPIN: hasPIN,
                                     accountDoor: model.accountDoor != nil,
-                                    showLockIcon: showDoor,
                                     touchIDReady: unlockUIReady && !hubHidden && windowIsInteractive,
                                     switchMode: { usePassword.toggle(); password = ""; model.errorMessage = nil; focused = true },
                                     submit: submit)
@@ -69,55 +69,24 @@ struct UnlockView: View {
                         .blur(radius: hubHidden ? 6 : 0)
                         .animation(.easeOut(duration: 0.25), value: assembling)
                 } else {
-                    // Transparent: who is unlocking above the field, centered like the macOS lock screen.
-                    VStack(spacing: 16) {
-                        AccountLine()
-                            .padding(.horizontal, 24)
-                            .opacity(opening ? 0 : 1)
-                        core.frame(width: 280)
-                    }
-                    .position(x: size.width / 2, y: size.height / 2)
-                    .opacity(hubHidden ? 0 : 1)
+                    // Transparent: the lock and the field in the middle of the window.
+                    core.frame(width: 280)
+                        .position(x: size.width / 2, y: size.height / 2)
+                        .opacity(hubHidden ? 0 : 1)
                 }
 
-                // An SSH signature brought the window forward: say who is waiting, and offer a way to refuse.
-                if let request = model.sshAgent?.unlockRequest {
-                    SSHUnlockBanner(request: request) { model.sshAgent?.cancelUnlockRequest() }
-                        .frame(maxWidth: 460)
-                        .padding(.horizontal, 24)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                        .padding(.top, 44)
-                        .opacity(opening ? 0 : 1)
-                        .transition(.opacity)
-                } else if let pending = model.pendingCredentialExchange {
-                    HStack(spacing: 12) {
-                        Image(systemName: "square.and.arrow.down.fill")
-                            .font(.system(size: 16))
-                            .foregroundStyle(.tint)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Ready to import from \(pending.sourceName)")
-                                .font(.system(size: 13, weight: .semibold))
-                            Text(pending.preview.items.isEmpty
-                                 ? "Unlock your vault to see why these items can't be imported."
-                                 : "Unlock your vault to review \(pending.preview.items.count) items.")
-                                .font(.system(size: 12))
-                                .foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 8)
-                        Button("Cancel") { model.cancelPendingCredentialExchange() }
-                            .buttonStyle(.appSecondary)
+                // Why the window came forward, then (Transparent) whose vault this is, along the top.
+                VStack(spacing: 12) {
+                    banner
+                    if !showDoor {
+                        AccountLine()
+                            .opacity(hubHidden ? 0 : 1)
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .background(.regularMaterial, in: .rect(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
-                    .frame(maxWidth: 460)
-                    .padding(.horizontal, 24)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                    .padding(.top, 44)
-                    .opacity(opening ? 0 : 1)
-                    .transition(.opacity)
                 }
+                .padding(.horizontal, 24)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                .padding(.top, 44)
+                .opacity(opening ? 0 : 1)
 
                 if showDoor {
                     accountFooter
@@ -191,6 +160,40 @@ struct UnlockView: View {
         .onChange(of: turns) { _, turns in if showDoor { model.doorDial.turns = turns } }
     }
 
+    /// An SSH signature or an import brought the window forward: say who is waiting, and offer a way to refuse.
+    @ViewBuilder
+    private var banner: some View {
+        if let request = model.sshAgent?.unlockRequest {
+            SSHUnlockBanner(request: request) { model.sshAgent?.cancelUnlockRequest() }
+                .frame(maxWidth: 460)
+                .transition(.opacity)
+        } else if let pending = model.pendingCredentialExchange {
+            HStack(spacing: 12) {
+                Image(systemName: "square.and.arrow.down.fill")
+                    .font(.system(size: 16))
+                    .foregroundStyle(.tint)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Ready to import from \(pending.sourceName)")
+                        .font(.system(size: 13, weight: .semibold))
+                    Text(pending.preview.items.isEmpty
+                         ? "Unlock your vault to see why these items can't be imported."
+                         : "Unlock your vault to review \(pending.preview.items.count) items.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 8)
+                Button("Cancel") { model.cancelPendingCredentialExchange() }
+                    .buttonStyle(.appSecondary)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: .rect(cornerRadius: 12, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(Color.primary.opacity(0.1)))
+            .frame(maxWidth: 460)
+            .transition(.opacity)
+        }
+    }
+
     /// "Not you? Log out" (all accounts only) above the account pill.
     private var accountFooter: some View {
         VStack(spacing: 10) {
@@ -234,8 +237,6 @@ private struct DoorCore: View {
     var hasPIN = false
     /// One account's door over the open vault: the way out is back to all accounts, not logging out.
     var accountDoor = false
-    /// Drawn in the Classic door hub; Transparent anchors with the account pill above the field instead.
-    var showLockIcon = true
     var touchIDReady = false
     var switchMode: () -> Void = {}
     let submit: () -> Void
@@ -243,13 +244,12 @@ private struct DoorCore: View {
     var body: some View {
         let dark = scheme == .dark
         VStack(spacing: 12) {
-            if showLockIcon {
-                Image(systemName: model.unlockOpening ? "lock.open.fill" : "lock.fill")
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(.secondary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .accessibilityHidden(true)
-            }
+            // The lock over the field (Classic: in the door's hub). It opens as the vault does.
+            Image(systemName: model.unlockOpening ? "lock.open.fill" : "lock.fill")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(.secondary)
+                .contentTransition(.symbolEffect(.replace))
+                .accessibilityHidden(true)
 
             UnlockCapsuleField(pinMode: pinMode, password: $password, focused: focused, submit: submit)
 
