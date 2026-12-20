@@ -75,30 +75,18 @@ struct UnlockView: View {
                         .opacity(hubHidden ? 0 : 1)
                 }
 
-                // Why the window came forward, then (Transparent) whose vault this is, along the top.
-                VStack(spacing: 12) {
-                    banner
-                    if !showDoor {
-                        AccountLine()
-                            .opacity(hubHidden ? 0 : 1)
-                    }
-                }
-                .padding(.horizontal, 24)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-                .padding(.top, 44)
-                .opacity(opening ? 0 : 1)
+                // Why the window came forward, along the top.
+                banner
+                    .padding(.horizontal, 24)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .padding(.top, 44)
+                    .opacity(opening ? 0 : 1)
 
-                if showDoor {
-                    accountFooter
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 20)
-                        .opacity(opening ? 0 : 1)
-                } else {
-                    logOutLine
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 20)
-                        .opacity(opening ? 0 : 1)
-                }
+                // Whose vault this is, along the bottom (both styles).
+                accountFooter
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                    .padding(.bottom, 20)
+                    .opacity(opening ? 0 : 1)
             }
             // The calm unlock fades the controls quickly, then the gate's plates (which don't carry them) cover the door.
             .animation(.easeIn(duration: model.unlockOpenedAt == nil ? AppModel.gateFade : 0.28), value: opening)
