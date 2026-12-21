@@ -11,32 +11,32 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
     override func stopLoading() {}
     override func startLoading() {
         let url = request.url!
+        let body = Self.body(of: request)
+        let expected = request.value(forHTTPHeaderField: "Test-Expected-Email")
         let status: Int
         let response: String
         if url.host == "identity.bitwarden.com", url.path == "/accounts/prelogin/password" {
-            status = 200
-            response = #"{"Kdf":0,"KdfIterations":600000,"Salt":"CaseSensitiveABcd1234"}"#
-        } else {
-            var body = request.httpBody ?? Data()
-            if let stream = request.httpBodyStream {
-                stream.open()
-                defer { stream.close() }
-                var bytes = [UInt8](repeating: 0, count: 1024)
-                while true {
-                    let n = stream.read(&bytes, maxLength: bytes.count)
-                    if n <= 0 { break }
-                    body.append(contentsOf: bytes.prefix(n))
-                }
+            let email = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).flatMap { $0["email"] as? String }
+            if let expected, email == expected {
+                status = 200
+                response = #"{"Kdf":0,"KdfIterations":600000,"Salt":"CaseSensitiveABcd1234"}"#
+            } else {
+                status = 400
+                response = #"{}"#
             }
+        } else {
             var form = URLComponents()
-            form.percentEncodedQuery = String(decoding: body, as: UTF8.self)
+            // Real application/x-www-form-urlencoded: '+' is a space (`%2B` stays plus).
+            form.percentEncodedQuery = String(decoding: body, as: UTF8.self).replacingOccurrences(of: "+", with: "%20")
             let fields = form.queryItems ?? []
             // Independently generated with Python hashlib.pbkdf2_hmac.
             let hash = "PsYl0rHQFCMfhw1NfyxjgCpVD/l9jCfQCATqaQhE/BA="
+            let authEmail = request.value(forHTTPHeaderField: "Auth-Email").flatMap(decodeUnpaddedAuthEmail)
             status = 400
             if url.host == "identity.bitwarden.com", url.path == "/connect/token",
-               fields.contains(URLQueryItem(name: "username", value: "user+test@example.com")),
-               fields.contains(URLQueryItem(name: "password", value: hash)) {
+               fields.contains(URLQueryItem(name: "username", value: expected)),
+               fields.contains(URLQueryItem(name: "password", value: hash)),
+               authEmail == expected {
                 response = #"{"TwoFactorProviders":[0]}"#
             } else {
                 response = #"{"error":"invalid_grant","error_description":"invalid_username_or_password"}"#
@@ -46,17 +46,48 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
         client?.urlProtocol(self, didLoad: Data(response.utf8))
         client?.urlProtocolDidFinishLoading(self)
     }
+
+    static func body(of request: URLRequest) -> Data {
+        var body = request.httpBody ?? Data()
+        if let stream = request.httpBodyStream {
+            stream.open()
+            defer { stream.close() }
+            var bytes = [UInt8](repeating: 0, count: 1024)
+            while true {
+                let n = stream.read(&bytes, maxLength: bytes.count)
+                if n <= 0 { break }
+                body.append(contentsOf: bytes.prefix(n))
+            }
+        }
+        return body
+    }
+}
+
+/// Restore padding independently of the production decoder.
+private func decodeUnpaddedAuthEmail(_ value: String) -> String? {
+    var b = value.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+    b += String(repeating: "=", count: (4 - b.count % 4) % 4)
+    guard let data = Data(base64Encoded: b) else { return nil }
+    return String(decoding: data, as: UTF8.self)
 }
 
 @Suite struct CloudLoginTests {
-    @Test func opaqueSaltReachesSecondFactor() async throws {
+    @Test(arguments: [
+        " User+Test@example.com ",
+        " User+Test1@example.com ",
+        " User+Test12@example.com ",
+    ])
+    func opaqueSaltReachesSecondFactor(email: String) async throws {
+        let expected = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [IdentityStub.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let client = VaultClient(environment: .bitwardenUS, deviceIdentifier: "fixture", session: session)
+        let client = VaultClient(environment: .bitwardenUS, deviceIdentifier: "fixture",
+                                 extraHeaders: ["Test-Expected-Email": expected], session: session)
         do {
-            _ = try await client.login(email: " User+Test@example.com ", password: " Páss +密碼! ")
+            _ = try await client.login(email: email, password: " Páss +密碼! ")
             Issue.record("Expected a challenge")
         } catch APIError.twoFactorRequired(let providers) {
             #expect(providers == ["0"])
