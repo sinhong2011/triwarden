@@ -54,13 +54,27 @@ enum AccountStore {
     /// Team-prefixed group: no provisioning needed on macOS.
     static let appGroup = "FX3VR69P5K.io.github.sinhong2011.triwarden"
 
-    /// Storage namespace. Tests switch to their own so they can never touch real accounts.
-    nonisolated(unsafe) static var namespace = "Accounts"
+    // macOS can return a group URL even when an ad hoc build cannot access it.
+    // Decide once from signing entitlements, never switch stores after a transient I/O error.
+    static let localBuild: Bool = {
+        guard let task = SecTaskCreateFromSelf(nil) else { return false }
+        let groups = SecTaskCopyValueForEntitlement(task, "com.apple.security.application-groups" as CFString, nil) as? [String]
+        return groups?.contains(appGroup) != true
+    }()
+
+    static let storageBase: URL = {
+        let fm = FileManager.default
+        let support = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        if localBuild { return support.appending(path: "Triwarden-Local", directoryHint: .isDirectory) }
+        return fm.containerURL(forSecurityApplicationGroupIdentifier: appGroup) ?? support
+    }()
+
+    /// Keep ad hoc refresh tokens and local unlock credentials separate from signed builds.
+    nonisolated(unsafe) static var namespace = localBuild ? "LocalAccounts" : "Accounts"
 
     private static var root: URL {
         let fm = FileManager.default
-        let base = fm.containerURL(forSecurityApplicationGroupIdentifier: appGroup)
-            ?? fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let base = storageBase
         let d = base.appending(path: namespace, directoryHint: .isDirectory)
         try? fm.createDirectory(at: d, withIntermediateDirectories: true)
         return d
@@ -96,14 +110,20 @@ enum AccountStore {
     }
 
     static func save(_ account: SavedAccount) {
-        var account = account
-        if let existing = load(account.id) {
-            account.addedAt = existing.addedAt // keep its place in the list
-            // Signing in again or changing the password rewrites the account: keep how it looks.
-            account.badgeLabel = existing.badgeLabel
-            account.badgeColor = existing.badgeColor
+        try? write(retainingAppearance(account))
+    }
+
+    /// Login writes the account so it can be unlocked later, keeping its badge and list order, then checks it is there.
+    static func saveForLogin(_ account: SavedAccount) throws {
+        let account = retainingAppearance(account)
+        do {
+            try write(account)
+        } catch {
+            throw SaveFailure()
         }
-        write(account)
+        guard accounts().contains(where: { $0.id == account.id && $0.protectedUserKey == account.protectedUserKey }) else {
+            throw SaveFailure()
+        }
     }
 
     /// Sets (or, with nil, resets to automatic) the letters and tint of the account's avatar.
@@ -111,11 +131,30 @@ enum AccountStore {
         guard var account = load(id) else { return }
         account.badgeLabel = label
         account.badgeColor = color
-        write(account)
+        try? write(account)
     }
 
-    private static func write(_ account: SavedAccount) {
-        try? JSONEncoder().encode(account).write(to: dir(account.id).appending(path: "account.json"), options: writeOptions)
+    /// Existing accounts keep their list order and avatar when rewritten.
+    private static func retainingAppearance(_ account: SavedAccount) -> SavedAccount {
+        var account = account
+        if let existing = load(account.id) {
+            account.addedAt = existing.addedAt // keep its place in the list
+            // Signing in again or changing the password rewrites the account: keep how it looks.
+            account.badgeLabel = existing.badgeLabel
+            account.badgeColor = existing.badgeColor
+        }
+        return account
+    }
+
+    private static func write(_ account: SavedAccount) throws {
+        try JSONEncoder().encode(account).write(to: dir(account.id).appending(path: "account.json"), options: writeOptions)
+    }
+
+    /// Generic — never a path, email, or key.
+    private struct SaveFailure: LocalizedError {
+        var errorDescription: String? {
+            String(localized: "Triwarden couldn’t save this account on your Mac. Check available disk space and file permissions, then sign in again.")
+        }
     }
 
     static func erase(_ id: String) {

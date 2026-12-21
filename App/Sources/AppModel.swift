@@ -1551,8 +1551,14 @@ final class AppModel {
                                    kdf: kdf, protectedUserKey: protectedUserKey, customURLs: custom)
         // Verify the first V2 sync before saving any credentials or sharing the session with AutoFill.
         let session = makeAccountSession(account, key: userKey, client: client)
-        if userKey.isV2 { try await session.refresh() }
-        AccountStore.save(account)
+        do {
+            if userKey.isV2 { try await session.refresh() }
+            try AccountStore.saveForLogin(account)
+        } catch {
+            session.close()
+            self.client = nil
+            throw error
+        }
         AccountStore.setRefreshToken(refreshToken, id)
         publish(session)
         self.client = nil
