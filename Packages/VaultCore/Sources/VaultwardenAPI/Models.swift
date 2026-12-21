@@ -196,7 +196,8 @@ public struct SyncResponse: Decodable, Sendable {
             id = try c.decode(String.self, forKey: .id)
             type = try c.decode(Int.self, forKey: .type)
             name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
-            data = try c.decodeIfPresent(String.self, forKey: .data)
+            // Older servers (e.g. Vaultwarden 1.30.5) send `data` as a legacy JSON object rather than a sealed string.
+            data = (try? c.decodeIfPresent(String.self, forKey: .data)) ?? nil
             organizationId = try c.decodeIfPresent(String.self, forKey: .organizationId)
             key = try c.decodeIfPresent(String.self, forKey: .key)
             folderId = try c.decodeIfPresent(String.self, forKey: .folderId)

@@ -162,4 +162,22 @@ import TriCrypto
         #expect(!CipherBlob.isSealedBlob(#"{"format_version":2,"wrapped_cek":"x","envelope":"y"}"#))
         #expect(CipherBlob.isSealedBlob(#"{"format_version":1,"wrapped_cek":"x","envelope":"y"}"#))
     }
+
+    @Test func legacyDictionaryDataFieldStillDecodes() throws {
+        // Vaultwarden 1.30.5 sends `data` as a JSON object mirroring the legacy fields.
+        let syncJSON: [String: Any] = [
+            "profile": ["id": "u1", "email": "u@example.com", "key": ""],
+            "ciphers": [[
+                "id": "c1",
+                "type": 1,
+                "name": "2.iv|ct|mac",
+                "data": ["Name": "2.iv|ct|mac"],
+            ] as [String: Any]],
+        ]
+        let sync = try SyncResponse.decode(JSONSerialization.data(withJSONObject: syncJSON))
+        let cipher = try #require(sync.ciphers.first)
+        #expect(cipher.data == nil)
+        #expect(!cipher.isSealedBlob)
+        #expect(cipher.hasFieldData)
+    }
 }
