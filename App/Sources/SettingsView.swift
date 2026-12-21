@@ -278,7 +278,7 @@ private struct GeneralSettings: View {
     @AppStorage(Pref.appearance) private var appearance = AppearanceSetting.system
     @State private var selectedAppearance = AppearanceSetting.current
     @AppStorage(Pref.fullDoorAnimation) private var fullDoorAnimation = false
-    @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.classic.rawValue
+    @AppStorage(Pref.lockScreen) private var lockScreen = LockScreenStyle.whenUnset.rawValue
     @State private var autoFillOn: Bool?
     @State private var autoFillFollowsApp = AccountStore.autoFillFollowsApp
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
@@ -1608,7 +1608,7 @@ private struct AboutSettings: View {
             Section {
                 link("What's New in \(version)", "sparkles", Self.repo.appending(path: "releases/tag/v\(version)"))
                 link("Source Code", "chevron.left.forwardslash.chevron.right", Self.repo)
-                link("Report a Problem", "exclamationmark.bubble", Self.repo.appending(path: "issues/new"))
+                link("Report a Problem", "exclamationmark.bubble", Self.repo.appending(path: "issues/new/choose"))
                 Link(destination: Self.support) {
                     HStack {
                         Label("Contact", systemImage: "envelope").labelStyle(SecondaryIconLabelStyle())

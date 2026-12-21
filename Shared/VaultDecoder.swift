@@ -31,6 +31,20 @@ enum VaultDecoder {
     static func decode(_ data: Data, userKey: SymmetricKeyPair, accountId: String = "",
                        unchanged: [String: VaultItem] = [:]) throws -> DecodedVault {
         let sync = try SyncResponse.decode(data)
+        try sync.profile.validate(userKey: userKey)
+        return try decodeItems(data, sync: sync, userKey: userKey, accountId: accountId, unchanged: unchanged)
+    }
+
+    /// Emergency access returns personal ciphers only, without the owner's account proof or organization keys.
+    static func emergencyItems(_ data: Data, userKey: SymmetricKeyPair) throws -> [VaultItem] {
+        let sync = try SyncResponse.decode(data)
+        guard sync.profile.privateKey == nil, sync.profile.accountKeys == nil,
+              sync.profile.organizations?.isEmpty != false else { throw APIError.accountVerificationFailed }
+        return try decodeItems(data, sync: sync, userKey: userKey, accountId: "", unchanged: [:]).items
+    }
+
+    private static func decodeItems(_ data: Data, sync: SyncResponse, userKey: SymmetricKeyPair,
+                                    accountId: String, unchanged: [String: VaultItem]) throws -> DecodedVault {
         let keyring = Keyring(userKey: userKey, profile: sync.profile)
         var hidden = 0
         var items: [VaultItem] = sync.ciphers.compactMap { cipher in
@@ -39,7 +53,7 @@ enum VaultDecoder {
             func dec(_ s: String?) -> String? {
                 s.flatMap { try? EncString($0).decryptString(with: key) }.flatMap { $0.isEmpty ? nil : $0 }
             }
-            let kind = VaultItem.Kind(rawValue: cipher.type) ?? .unsupported
+            let kind = cipher.hasFieldData ? (VaultItem.Kind(rawValue: cipher.type) ?? .unsupported) : .unsupported
             if kind == .unsupported {
                 // Only interpret shared metadata. Unknown payloads must never become login credentials,
                 // custom fields, attachments or editable forms. The encrypted sync/raw cipher stays intact.
@@ -204,7 +218,9 @@ enum VaultDecoder {
                             name: dec(send.name) ?? "—", notes: dec(send.notes), text: dec(send.text?.text),
                             hideText: send.text?.hidden ?? false, fileName: dec(send.file?.fileName), sizeName: send.file?.sizeName,
                             keyMaterial: material, accessCount: send.accessCount ?? 0, maxAccessCount: send.maxAccessCount,
-                            hasPassword: send.password != nil, disabled: send.disabled ?? false,
+                            hasPassword: send.password != nil,
+                            authType: SendAuthType.stored(reported: send.authType, hasPassword: send.password != nil),
+                            disabled: send.disabled ?? false,
                             deletionDate: date(send.deletionDate), expirationDate: date(send.expirationDate))
             item.hideEmail = send.hideEmail ?? false
             return item

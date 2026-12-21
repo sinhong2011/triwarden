@@ -53,6 +53,8 @@ Or download the signed, notarized DMG from the [latest release](https://github.c
 Triwarden can check for signed updates in **Settings › About**. Automatic checks and installation are opt-in.
 Homebrew users can update with `brew upgrade --cask triwarden`.
 
+**Browser extension:** Safari's comes with the app. Chrome, Edge and Brave: [Chrome Web Store](https://chromewebstore.google.com/detail/triwarden/deiehcliaaoigminkkbnjlgmaoagimdm). Firefox and Zen: [Firefox Add-ons](https://addons.mozilla.org/firefox/addon/triwarden/).
+
 ## Start here
 
 1. Open Triwarden and choose your Vaultwarden server, Bitwarden US or Bitwarden EU. Sign in with your existing account.
@@ -76,6 +78,8 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   password history, clone, and "ask for master password" on sensitive items. Add, rename, replace, download and remove attachments in the item editor.
 - Several accounts at once, across servers: self-hosted Vaultwarden or Bitwarden, and Bitwarden cloud (US and EU).
   Password, two-step and single sign-on (SSO) login are supported.
+- Support for both Bitwarden V1 and V2 encryption since v0.15.1. You can keep your existing server and
+  master password. No manual vault migration is needed.
 - Shared vaults (Bitwarden organizations) and their shared folders (collections): a Vaults section (My vault and
   each shared vault; ⌘-click to see several together), shared folders nested like your own, move items into a shared vault, change shared folders, event logs for admins; live
   sync over WebSocket.
@@ -226,7 +230,7 @@ change `DEVELOPMENT_TEAM`, the bundle identifiers and the App Group in `project.
 - **The installed app opens instead of your build** — `make run` quits other copies first; if `/Applications`
   still wins, quit it and run `make run` again.
 - **Anything else** — the full log is in `build/build.log`. Please
-  [open an issue](https://github.com/sinhong2011/triwarden/issues/new) with the last error lines.
+  [open an issue](https://github.com/sinhong2011/triwarden/issues/new/choose) with only the relevant error lines, after removing personal details.
 
 </details>
 
@@ -273,9 +277,11 @@ See the [Terminal guide](docs/local-secrets-dx.md) for commands and [Local API c
 
 ## Security & Privacy
 
-- **End-to-end encrypted.** Your vault is encrypted and decrypted on your Mac, using the same scheme as the official
-  Bitwarden apps. Your server only ever stores ciphertext. Your master password never leaves the Mac and is never
-  written to disk.
+- **End-to-end encrypted.** Triwarden encrypts vault contents on your Mac before uploading them. Your master
+  password never leaves your Mac and is never written to disk.
+- **V2 account verification.** When you sign in with a password or sync a V2 account, Triwarden verifies
+  signatures on the account’s security version and public key. If verification fails, it stops sign-in or
+  rejects the incoming sync.
 - **Stored locally, protected by the Mac.** The offline cache stays encrypted. Touch ID unlock uses a Secure Enclave
   key tied to your current fingerprints, and sign-in tokens live in the Keychain on this Mac only.
 - **No Triwarden servers, accounts or analytics.** The app talks to your own vault server. It contacts other

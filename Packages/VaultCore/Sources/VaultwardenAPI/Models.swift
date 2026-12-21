@@ -7,6 +7,31 @@ public struct PreloginResponse: Decodable, Sendable {
     public let kdfMemory: Int?
     public let kdfParallelism: Int?
 
+    public let salt: String?
+
+    public init(from decoder: any Decoder) throws {
+        struct Settings: Decodable {
+            let kdfType: Int
+            let iterations: Int
+            let memory: Int?
+            let parallelism: Int?
+        }
+        enum Keys: CodingKey { case kdfSettings, kdf, kdfIterations, kdfMemory, kdfParallelism, salt }
+        let c = try decoder.container(keyedBy: Keys.self)
+        salt = try c.decodeIfPresent(String.self, forKey: .salt)
+        if let settings = try c.decodeIfPresent(Settings.self, forKey: .kdfSettings) {
+            kdf = settings.kdfType
+            kdfIterations = settings.iterations
+            kdfMemory = settings.memory
+            kdfParallelism = settings.parallelism
+        } else {
+            kdf = try c.decode(Int.self, forKey: .kdf)
+            kdfIterations = try c.decode(Int.self, forKey: .kdfIterations)
+            kdfMemory = try c.decodeIfPresent(Int.self, forKey: .kdfMemory)
+            kdfParallelism = try c.decodeIfPresent(Int.self, forKey: .kdfParallelism)
+        }
+    }
+
     public func config() throws(APIError) -> KDFConfig {
         switch kdf {
         case 0: return .pbkdf2(iterations: kdfIterations)
@@ -23,7 +48,11 @@ public struct TokenResponse: Decodable, Sendable {
     /// The user key, encrypted with the stretched master key.
     public let key: String?
 
+    public let accountKeys: AccountKeys?
+    public let privateKey: String?
+
     enum CodingKeys: String, CodingKey {
+        case accountKeys, privateKey
         case accessToken = "access_token"
         case refreshToken = "refresh_token"
         case expiresIn = "expires_in"
@@ -94,6 +123,14 @@ public struct SyncResponse: Decodable, Sendable {
         /// PKCS#8 RSA private key, encrypted with the user key.
         public let privateKey: String?
         public let organizations: [Organization]?
+        public var accountKeys: AccountKeys? = nil
+
+        public func validate(userKey: SymmetricKeyPair) throws(APIError) {
+            guard userKey.isV2 else { return }
+            guard let accountKeys else { throw .accountVerificationFailed }
+            do { try accountKeys.validate(userKey: userKey, privateKey: privateKey) }
+            catch { throw .accountVerificationFailed }
+        }
     }
 
     public struct Organization: Decodable, Sendable {
@@ -122,6 +159,9 @@ public struct SyncResponse: Decodable, Sendable {
         public let folderId: String?
         public let collectionIds: [String]?
         public let name: String
+        /// A null or absent field-level name can signal a sealed blob or a restricted item.
+        /// Keep it in the raw sync without interpreting any fields as credentials.
+        public var hasFieldData: Bool { !name.isEmpty }
         public let notes: String?
         public let login: Login?
         public let card: Card?
@@ -151,7 +191,7 @@ public struct SyncResponse: Decodable, Sendable {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             id = try c.decode(String.self, forKey: .id)
             type = try c.decode(Int.self, forKey: .type)
-            name = try c.decode(String.self, forKey: .name)
+            name = try c.decodeIfPresent(String.self, forKey: .name) ?? ""
             organizationId = try c.decodeIfPresent(String.self, forKey: .organizationId)
             key = try c.decodeIfPresent(String.self, forKey: .key)
             folderId = try c.decodeIfPresent(String.self, forKey: .folderId)
@@ -164,13 +204,13 @@ public struct SyncResponse: Decodable, Sendable {
             reprompt = try c.decodeIfPresent(Int.self, forKey: .reprompt)
             // Unknown payloads are opaque even if they reuse one of today's property names with a new shape.
             // Keep them in the raw sync data without making the rest of the vault fail to decode.
-            let supported = CipherEditor.Kind(rawValue: type) != nil
+            let supported = !name.isEmpty && CipherEditor.Kind(rawValue: type) != nil
             notes = supported ? try c.decodeIfPresent(String.self, forKey: .notes) : nil
             login = supported ? try c.decodeIfPresent(Login.self, forKey: .login) : nil
             card = supported ? try c.decodeIfPresent(Card.self, forKey: .card) : nil
             identity = supported ? try c.decodeIfPresent(Identity.self, forKey: .identity) : nil
             sshKey = supported ? try c.decodeIfPresent(SSHKey.self, forKey: .sshKey) : nil
-            document = switch CipherEditor.Kind(rawValue: type) {
+            document = switch supported ? CipherEditor.Kind(rawValue: type) : nil {
             case .bankAccount: try c.decodeIfPresent(DocumentProperties.self, forKey: .bankAccount)
             case .driversLicense: try c.decodeIfPresent(DocumentProperties.self, forKey: .driversLicense)
             case .passport: try c.decodeIfPresent(DocumentProperties.self, forKey: .passport)
@@ -326,9 +366,27 @@ public struct SyncResponse: Decodable, Sendable {
 public struct ServerConfig: Decodable, Sendable, Equatable {
     public let version: String?
     public let server: Server?
+    let featureStates: FeatureStates?
 
     public struct Server: Decodable, Sendable, Equatable {
         public let name: String?
+    }
+
+    /// One flag from `featureStates`; other keys and non-bool values are ignored.
+    struct FeatureStates: Decodable, Sendable, Equatable {
+        let passwordPreloginFromSdk: Bool?
+
+        enum CodingKeys: String, CodingKey {
+            case passwordPreloginFromSdk = "pm-27060-password-prelogin-from-sdk"
+        }
+
+        init(from decoder: any Decoder) throws {
+            guard let c = try? decoder.container(keyedBy: CodingKeys.self) else {
+                passwordPreloginFromSdk = nil
+                return
+            }
+            passwordPreloginFromSdk = try? c.decodeIfPresent(Bool.self, forKey: .passwordPreloginFromSdk)
+        }
     }
 
     /// "Vaultwarden" for self-hosted Vaultwarden, otherwise "Bitwarden".
@@ -343,6 +401,9 @@ public enum APIError: Error, Sendable, Equatable {
     case newDeviceVerificationRequired
     /// Official cloud asked for a captcha; password login from this client can't continue.
     case captchaRequired
+    /// Server refused the request (`invalid_client_version`): this account's encryption needs a newer client.
+    case invalidClientVersion
+    case accountVerificationFailed
     case unsupportedKDF(Int)
     case missingUserKey
     case crypto(CryptoError)
@@ -374,6 +435,10 @@ extension APIError: LocalizedError {
             return String(localized: "The server emailed a code to verify this Mac. Enter it to continue.", bundle: .main)
         case .captchaRequired:
             return String(localized: "Bitwarden asked for a captcha. Log in once at vault.bitwarden.com from this network, then try again.", bundle: .main)
+        case .accountVerificationFailed:
+            return String(localized: "Triwarden couldn’t verify this account’s encryption keys. Try signing in again or use the Bitwarden web vault.", bundle: .main)
+        case .invalidClientVersion:
+            return String(localized: "This account uses newer encryption. Update Triwarden or use the Bitwarden web vault.", bundle: .main)
         case .unsupportedKDF(let kdf):
             return String(localized: "The server uses a key-derivation setting Triwarden doesn't support (\(kdf)).", bundle: .main)
         case .missingUserKey:
@@ -412,7 +477,7 @@ public struct SealedAttachment: Sendable {
         guard rc == errSecSuccess else { throw CryptoError.commonCrypto(rc) }
         let attachmentKey = try SymmetricKeyPair(combined: raw)
         fileName = try EncString.encrypt(Data(name.utf8), with: itemKey).description
-        key = try EncString.encrypt(raw, with: itemKey).description
+        key = try EncString.wrap(raw, with: itemKey).description
         encrypted = try EncArrayBuffer.encrypt(contents, with: attachmentKey)
     }
 }

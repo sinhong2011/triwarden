@@ -13,7 +13,7 @@ public actor VaultClient {
 
     /// Identifies us to the server. The official cloud gates features on known client names.
     static let clientName = "desktop"
-    static let clientVersion = "2026.9.0"
+    static let clientVersion = "2026.10.2"
 
     /// - Parameter extraHeaders: sent on every request, e.g. Cloudflare Access service tokens.
     public init(environment: ServerEnvironment, deviceIdentifier: String, extraHeaders: [String: String] = [:],
@@ -38,7 +38,13 @@ public actor VaultClient {
         var lastError = APIError.invalidServerURL
         for (base, path) in candidates {
             do {
-                return try await send(post(base, path, jsonBody: body))
+                var request = try post(base, path, jsonBody: body)
+                // Identify Triwarden during cloud prelogin. With "desktop", an Argon2id account
+                // received HTTP 200 with PBKDF2 defaults instead of its own settings (#321).
+                if environment.isOfficialCloud {
+                    request.setValue("triwarden", forHTTPHeaderField: "Bitwarden-Client-Name")
+                }
+                return try await send(request)
             } catch .http(let status, let message) where status == 404 || status == 405 {
                 lastError = .http(status: status, message: message)
             }
@@ -52,6 +58,7 @@ public actor VaultClient {
         public let userKey: SymmetricKeyPair
         public let protectedUserKey: String
         public let kdf: KDFConfig
+        public let salt: String?
         public let refreshToken: String?
     }
 
@@ -84,9 +91,11 @@ public actor VaultClient {
     public func loginDetailed(email: String, password: String,
                               twoFactor: (provider: String, token: String)? = nil,
                               newDeviceOTP: String? = nil) async throws(APIError) -> LoginResult {
-        let config = try await prelogin(email: email).config()
+        let parameters = try await prelogin(email: email)
+        let config = try parameters.config()
+        let salt = await effectivePreloginSalt(parameters.salt, email: email)
         do {
-            let masterKey = try KDF.masterKey(password: password, email: email, config: config)
+            let masterKey = try KDF.masterKey(password: password, email: email, config: config, salt: salt)
             var form = [
                 "grant_type": "password",
                 "username": KDF.normalizedEmail(email),
@@ -103,16 +112,18 @@ public actor VaultClient {
                 form["twoFactorRemember"] = "0"
             }
             if let newDeviceOTP { form["newDeviceOtp"] = newDeviceOTP }
-            var request = try post(environment.identityURL, "connect/token", formBody: form)
-            // The cloud requires the login email echoed as base64url.
-            request.setValue(Data(KDF.normalizedEmail(email).utf8).base64URLEncoded, forHTTPHeaderField: "Auth-Email")
-            let token: TokenResponse = try await send(request)
-            accessToken = token.accessToken
-            refreshToken = token.refreshToken
+            let token = try await passwordGrant(form)
             guard let protected = token.key else { throw APIError.missingUserKey }
             let stretched = try SymmetricKeyPair.stretched(masterKey: masterKey)
             let userKey = try SymmetricKeyPair(combined: EncString(protected).decrypt(with: stretched))
-            return LoginResult(userKey: userKey, protectedUserKey: protected, kdf: config, refreshToken: token.refreshToken)
+            if userKey.isV2 {
+                guard let keys = token.accountKeys else { throw APIError.accountVerificationFailed }
+                do { try keys.validate(userKey: userKey, privateKey: token.privateKey) }
+                catch { throw APIError.accountVerificationFailed }
+            }
+            accessToken = token.accessToken
+            refreshToken = token.refreshToken
+            return LoginResult(userKey: userKey, protectedUserKey: protected, kdf: config, salt: salt, refreshToken: token.refreshToken)
         } catch let error as CryptoError {
             throw .crypto(error)
         } catch let error as APIError {
@@ -126,20 +137,41 @@ public actor VaultClient {
     /// user key itself came wrapped in the approval; the answer carries the master-password-wrapped copy for later
     /// unlocks, and the tokens.
     public func loginWithApprovedRequest(email: String, requestId: String, accessCode: String) async throws(APIError)
-        -> (protectedUserKey: String, kdf: KDFConfig, refreshToken: String?) {
-        let config = try await prelogin(email: email).config()
+        -> (protectedUserKey: String, kdf: KDFConfig, salt: String?, refreshToken: String?) {
+        let parameters = try await prelogin(email: email)
+        let config = try parameters.config()
+        let salt = await effectivePreloginSalt(parameters.salt, email: email)
         let form = [
             "grant_type": "password", "username": KDF.normalizedEmail(email), "password": accessCode,
             "authRequest": requestId, "scope": "api offline_access", "client_id": Self.clientName,
             "deviceType": "7", "deviceIdentifier": deviceIdentifier, "deviceName": "triwarden",
         ]
-        var request = try post(environment.identityURL, "connect/token", formBody: form)
-        request.setValue(Data(KDF.normalizedEmail(email).utf8).base64URLEncoded, forHTTPHeaderField: "Auth-Email")
-        let token: TokenResponse = try await send(request)
+        let token = try await passwordGrant(form)
         accessToken = token.accessToken
         refreshToken = token.refreshToken
         guard let protected = token.key else { throw .missingUserKey }
-        return (protected, config, token.refreshToken)
+        return (protected, config, salt, token.refreshToken)
+    }
+
+    private func passwordGrant(_ form: [String: String]) async throws(APIError) -> TokenResponse {
+        var request = try post(environment.identityURL, "connect/token", formBody: form)
+        // Official clients retired Auth-Email. Keep it for older self-hosted deployments.
+        if !environment.isOfficialCloud, let username = form["username"] {
+            request.setValue(Data(username.utf8).base64URLEncoded, forHTTPHeaderField: "Auth-Email")
+        }
+        return try await send(request)
+    }
+
+    /// Official US/EU: SDK prelogin salt only when `pm-27060-password-prelogin-from-sdk` is on.
+    /// Flag off, missing, or `/config` failure → nil (normalized email). Self-hosted keeps the raw salt.
+    private func effectivePreloginSalt(_ salt: String?, email: String) async -> String? {
+        guard environment.isOfficialCloud else { return salt }
+        guard let salt else { return nil }
+        let normalized = KDF.normalizedEmail(salt)
+        // Avoid a configuration request when both paths use the same bytes.
+        guard !normalized.utf8.elementsEqual(KDF.normalizedEmail(email).utf8),
+              (try? await config())?.featureStates?.passwordPreloginFromSdk == true else { return nil }
+        return normalized
     }
 
     // MARK: Single sign-on (OpenID Connect)
@@ -159,6 +191,7 @@ public actor VaultClient {
     public struct SSOSession: Sendable {
         public let email: String
         public let kdf: KDFConfig
+        public let salt: String?
         public let protectedUserKey: String
         public let refreshToken: String?
     }
@@ -210,6 +243,10 @@ public actor VaultClient {
             let kdfIterations: Int?
             let kdfMemory: Int?
             let kdfParallelism: Int?
+            struct Unlock: Decodable { let salt: String? }
+            struct DecryptionOptions: Decodable { let masterPasswordUnlock: Unlock? }
+            let userDecryptionOptions: DecryptionOptions?
+            let masterPasswordUnlock: Unlock?
         }
         var form = [
             "grant_type": "authorization_code", "code": code, "code_verifier": start.verifier,
@@ -236,13 +273,14 @@ public actor VaultClient {
         default: kdf = .pbkdf2(iterations: token.kdfIterations ?? 600_000)
         }
         do { try kdf.validate() } catch { throw .crypto(error) }
-        return SSOSession(email: email, kdf: kdf, protectedUserKey: key, refreshToken: token.refresh_token)
+        let salt = token.userDecryptionOptions?.masterPasswordUnlock?.salt ?? token.masterPasswordUnlock?.salt
+        return SSOSession(email: email, kdf: kdf, salt: salt, protectedUserKey: key, refreshToken: token.refresh_token)
     }
 
     /// Step 3: the master password decrypts the user key (offline; nothing is sent).
     public nonisolated func unlockSSO(_ session: SSOSession, password: String) throws(APIError) -> SymmetricKeyPair {
         do {
-            let masterKey = try KDF.masterKey(password: password, email: session.email, config: session.kdf)
+            let masterKey = try KDF.masterKey(password: password, email: session.email, config: session.kdf, salt: session.salt)
             let stretched = try SymmetricKeyPair.stretched(masterKey: masterKey)
             return try SymmetricKeyPair(combined: EncString(session.protectedUserKey).decrypt(with: stretched))
         } catch .macMismatch {
@@ -724,6 +762,9 @@ extension APIError {
         }
         if text.contains("hcaptcha_sitekey") || text.contains("captcha required") {
             return .captchaRequired
+        }
+        if err?.error?.caseInsensitiveCompare("invalid_client_version") == .orderedSame {
+            return .invalidClientVersion
         }
         let description = [err?.errorDescription, err?.message, err?.error].compactMap { $0 }.first { !$0.isEmpty }
         return .http(status: status, message: description)

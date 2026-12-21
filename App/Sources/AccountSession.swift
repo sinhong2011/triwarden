@@ -29,6 +29,7 @@ final class AccountSession {
     /// Editing needs only the type and key ownership. Do not retain every encrypted field a second time after decode.
     private struct CipherMetadata {
         let type: Int
+        let hasFieldData: Bool
         let organizationId: String?
         let itemKey: String?
     }
@@ -223,7 +224,7 @@ final class AccountSession {
         let vault = try VaultDecoder.decode(data, userKey: userKey, accountId: account.id, unchanged: unchanged)
         payload = data
         cipherIndex = Dictionary(vault.sync.ciphers.map {
-            ($0.id, CipherMetadata(type: $0.type, organizationId: $0.organizationId, itemKey: $0.key))
+            ($0.id, CipherMetadata(type: $0.type, hasFieldData: $0.hasFieldData, organizationId: $0.organizationId, itemKey: $0.key))
         }, uniquingKeysWith: { a, _ in a })
         profile = vault.sync.profile
         items = vault.items
@@ -314,7 +315,7 @@ final class AccountSession {
     func requireWritableItems(_ ids: [String]) throws {
         for id in ids {
             guard let cipher = cipherIndex[id] else { throw WriteError.offline }
-            try CipherEditor.requireSupportedType(cipher.type)
+            try CipherEditor.requireSupportedType(cipher.type, hasFieldData: cipher.hasFieldData)
         }
     }
 
@@ -551,10 +552,11 @@ final class AccountSession {
         try await refresh()
     }
 
-    /// Changes a Send, keeping its key so the link still works.
+    /// Changes a Send, keeping its key so the link still works. The PUT keeps the current `authType` (a blank
+    /// password must not send none, or 1.38 drops the hash); `remove-password` is the extra request that drops it.
     func updateSend(_ send: SendItem, draft: SendDraft, removePassword: Bool) async throws {
         guard let client else { throw WriteError.offline }
-        let sealed = try draft.seal(userKey: userKey, keyMaterial: send.keyMaterial)
+        let sealed = try draft.seal(userKey: userKey, keyMaterial: send.keyMaterial, existingAuthType: send.authType)
         try await client.updateSend(id: send.id, body: sealed.body)
         if removePassword { try await client.removeSendPassword(id: send.id) }
         try await refresh()
@@ -567,7 +569,7 @@ final class AccountSession {
     /// The server's login hash for `password`, after checking it unlocks this account.
     func passwordHash(_ password: String) throws -> String {
         guard AccountStore.unlock(account.id, password: password) != nil else { throw SecurityError.wrongPassword }
-        let master = try KDF.masterKey(password: password, email: account.email, config: account.kdf)
+        let master = try KDF.masterKey(password: password, email: account.email, config: account.kdf, salt: account.passwordSalt)
         return try KDF.masterPasswordHash(masterKey: master, password: password)
     }
 
@@ -641,7 +643,8 @@ final class AccountSession {
     func changeMasterPassword(current: String, new: String, kdf: KDFConfig? = nil, hint: String?) async throws {
         guard let client else { throw WriteError.offline }
         let currentHash = try passwordHash(current)
-        let change = try MasterPasswordChange(email: account.email, newPassword: new, kdf: kdf ?? account.kdf, userKey: userKey)
+        let change = try MasterPasswordChange(email: account.email, newPassword: new, kdf: kdf ?? account.kdf, userKey: userKey,
+                                              salt: account.passwordSalt)
         if kdf != nil, new == current {
             try await client.changeKDF(currentHash: currentHash, change: change)
         } else {
@@ -718,7 +721,7 @@ final class AccountSession {
         var wrapped: String?
         if approve {
             guard let spki = Data(base64Encoded: request.publicKey) else { throw WriteError.offline }
-            wrapped = try RSAPublicKey(spki: spki).encrypt(userKey.encryptionKey + userKey.macKey)
+            wrapped = try RSAPublicKey(spki: spki).encrypt(userKey.combined)
         }
         try await client.answerSignIn(id: request.id, key: wrapped, approve: approve)
     }
@@ -758,7 +761,7 @@ final class AccountSession {
     /// Confirms an accepted contact: this account's user key, wrapped with their public key.
     func confirmEmergencyContact(_ contact: EmergencyContact, key: RSAPublicKey) async throws {
         guard let client else { throw WriteError.offline }
-        try await client.emergencyAccess("confirm", id: contact.id, key: key.encrypt(userKey.encryptionKey + userKey.macKey))
+        try await client.emergencyAccess("confirm", id: contact.id, key: key.encrypt(userKey.combined))
     }
 
     func emergencyAccess(_ action: String, _ contact: EmergencyContact) async throws {
@@ -781,7 +784,7 @@ final class AccountSession {
         let list = (try? JSONSerialization.jsonObject(with: ciphers)) ?? []
         let sync: [String: Any] = ["profile": ["id": contact.userId ?? "", "email": contact.email, "key": "", "organizations": []],
                                    "folders": [], "ciphers": list]
-        return try VaultDecoder.decode(JSONSerialization.data(withJSONObject: sync), userKey: key).items.filter { !$0.isDeleted }
+        return try VaultDecoder.emergencyItems(JSONSerialization.data(withJSONObject: sync), userKey: key).filter { !$0.isDeleted }
     }
 
     /// As an approved takeover contact: the other account's KDF and key (step one), for setting its new password.
