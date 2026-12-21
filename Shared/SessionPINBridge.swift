@@ -105,7 +105,7 @@ enum SessionPINBridge {
                 }
                 switch AccountStore.unlockLocalSessionPIN(request.accountID, pin: pin) {
                 case .unlocked(let key)?:
-                    response = Response(outcome: .unlocked, key: key.encryptionKey + key.macKey)
+                    response = Response(outcome: .unlocked, key: key.combined)
                 case .wrong(let left)?:
                     response = Response(outcome: .wrong, left: left)
                 case .erased?:

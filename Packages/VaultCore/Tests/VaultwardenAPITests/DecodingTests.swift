@@ -23,6 +23,10 @@ import TriCrypto
         let err = try JSONDecoder.vaultwarden.decode(TokenErrorResponse.self, from: Data(
             #"{"error":"invalid_grant","error_description":"Two factor required.","TwoFactorProviders":[0]}"#.utf8))
         #expect(err.twoFactorProviders == ["0"])
+        let stale = try JSONDecoder.vaultwarden.decode(TokenErrorResponse.self, from: Data(
+            #"{"error":"invalid_client_version"}"#.utf8))
+        #expect(stale.error == "invalid_client_version")
+        #expect(stale.twoFactorProviders == nil)
     }
 
     @Test func kdfMapping() throws {
@@ -84,4 +88,21 @@ import TriCrypto
             }
         }
     }
+}
+
+@Test func legacyProfileAndTokenCanOmitProof() throws {
+    let data = Data(#"{"profile":{"id":"a","email":"test@example.com","key":"2.fake","accountKeys":{}},"ciphers":[]}"#.utf8)
+    let sync = try SyncResponse.decode(data)
+    try sync.profile.validate(userKey: SymmetricKeyPair(combined: Data(repeating: 5, count: 64)))
+    let token = Data(#"{"access_token":"test","expires_in":10,"accountKeys":{}}"#.utf8)
+    _ = try JSONDecoder.vaultwarden.decode(TokenResponse.self, from: token)
+}
+
+@Test func missingV2ProofFailsClosed() throws {
+    // SDK account fixture from bitwarden-core/src/key_management/crypto.rs.
+    let raw = try #require(Data(base64Encoded: "pQEEAlCxZkKFDpp70P5mWPmOjf3xAzoAARF5BIQDBAUGIFggCFcd6XLISUfLaITyU9yimrYHacdS5XhBayO2663jdSUB"))
+    let key = try SymmetricKeyPair(combined: raw)
+    let data = Data(#"{"profile":{"id":"a","email":"test@example.com","key":"2.fake"},"ciphers":[]}"#.utf8)
+    let sync = try SyncResponse.decode(data)
+    #expect(throws: APIError.accountVerificationFailed) { try sync.profile.validate(userKey: key) }
 }

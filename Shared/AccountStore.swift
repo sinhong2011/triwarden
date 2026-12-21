@@ -220,7 +220,7 @@ enum AccountStore {
         let ephemeral = P256.KeyAgreement.PrivateKey()
         // Wrapping only needs the enclave *public* key, so no prompt here.
         let shared = try ephemeral.sharedSecretFromKeyAgreement(with: enclave.publicKey)
-        let sealed = try AES.GCM.seal(userKey.encryptionKey + userKey.macKey, using: wrapKey(shared)).combined!
+        let sealed = try AES.GCM.seal(userKey.combined, using: wrapKey(shared)).combined!
         let blob = BiometricBlob(enclaveKey: enclave.dataRepresentation,
                                  ephemeralPublic: ephemeral.publicKey.rawRepresentation, sealed: sealed,
                                  macPassword: method == .macPassword ? true : nil)
@@ -313,7 +313,7 @@ enum AccountStore {
     /// The app has `id` open until `expires` (or until it locks it, whichever comes first).
     static func shareAppSession(_ key: SymmetricKeyPair, _ id: String, until expires: Date) {
         guard autoFillFollowsApp,
-              let data = try? JSONEncoder().encode(AppSessionGrant(key: key.encryptionKey + key.macKey, expires: expires))
+              let data = try? JSONEncoder().encode(AppSessionGrant(key: key.combined, expires: expires))
         else { return }
         Keychain.writeSharedOnly(data, service: appSessionService(id))
     }
@@ -390,7 +390,7 @@ enum AccountStore {
             blob.enclaveKey = enclave.dataRepresentation
             blob.ephemeralPublic = ephemeral.publicKey.rawRepresentation
         }
-        blob.sealed = try AES.GCM.seal(userKey.encryptionKey + userKey.macKey, using: pinWrapKey(secret)).combined!
+        blob.sealed = try AES.GCM.seal(userKey.combined, using: pinWrapKey(secret)).combined!
         disablePIN(id)
         let data = try JSONEncoder().encode(blob)
         if persistent { try data.write(to: dir(id).appending(path: "pin.json"), options: writeOptions) } else { setSessionPIN(data, for: id) }
