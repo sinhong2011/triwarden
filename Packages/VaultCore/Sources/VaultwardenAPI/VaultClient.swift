@@ -38,7 +38,13 @@ public actor VaultClient {
         var lastError = APIError.invalidServerURL
         for (base, path) in candidates {
             do {
-                return try await send(post(base, path, jsonBody: body))
+                var request = try post(base, path, jsonBody: body)
+                // Identify Triwarden during cloud prelogin. With "desktop", an Argon2id account
+                // received HTTP 200 with PBKDF2 defaults instead of its own settings (#321).
+                if environment.isOfficialCloud {
+                    request.setValue("triwarden", forHTTPHeaderField: "Bitwarden-Client-Name")
+                }
+                return try await send(request)
             } catch .http(let status, let message) where status == 404 || status == 405 {
                 lastError = .http(status: status, message: message)
             }

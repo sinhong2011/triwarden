@@ -14,9 +14,18 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
         let expected = request.value(forHTTPHeaderField: "Test-Expected-Email")
         let mode = request.value(forHTTPHeaderField: "Test-Mode")
         let hosted = url.host == "vault.example.org"
+        let clientName = request.value(forHTTPHeaderField: "Bitwarden-Client-Name")
         let status: Int
         let response: String
-        if url.path == "/config" {
+        if mode == "fallback", url.path.hasSuffix("/accounts/prelogin/password") {
+            #expect(clientName == "triwarden")
+            status = 404
+            response = "{}"
+        } else if mode == "fallback", url.path == "/accounts/prelogin" {
+            #expect(clientName == "triwarden")
+            status = url.host?.hasPrefix("identity.") == true ? 405 : 200
+            response = #"{"kdf":0,"kdfIterations":600000}"#
+        } else if url.path == "/config" {
             if mode == "sameEmail" || mode == "legacy" { Issue.record("Unnecessary config lookup") }
             status = mode == "offline" ? 503 : 200
             switch mode {
@@ -29,10 +38,16 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
             status = 500
             response = "{}"
         } else if url.path.hasSuffix("/accounts/prelogin/password") {
+            if hosted { #expect(clientName == "desktop") }
             let email = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).flatMap { $0["email"] as? String }
             if let expected, email == expected {
                 status = 200
                 switch mode {
+                case "argon":
+                    // #321: HTTP 200 in both cases, but the desktop response has the wrong KDF.
+                    response = clientName == "triwarden"
+                        ? #"{"kdfSettings":{"kdfType":1,"iterations":6,"memory":32,"parallelism":4},"salt":"user+test@example.com"}"#
+                        : #"{"kdf":0,"kdfIterations":600000}"#
                 case "sameEmail": response = #"{"kdf":0,"kdfIterations":600000,"salt":" User+Test@Example.COM "}"#
                 case "legacy": response = #"{"kdf":0,"kdfIterations":600000,"salt":null}"#
                 default: response = #"{"Kdf":0,"KdfIterations":600000,"Salt":"CaseSensitiveABcd1234"}"#
@@ -46,8 +61,12 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
             // Real application/x-www-form-urlencoded: '+' is a space (`%2B` stays plus).
             form.percentEncodedQuery = String(decoding: body, as: UTF8.self).replacingOccurrences(of: "+", with: "%20")
             let fields = form.queryItems ?? []
-            // Independently generated with Python hashlib.pbkdf2_hmac.
+            #expect(clientName == "desktop")
+            #expect(fields.contains(URLQueryItem(name: "client_id", value: "desktop")))
+            #expect(fields.contains(URLQueryItem(name: "deviceType", value: "7")))
+            // Independently generated with Python hashlib and argon2-cffi.
             let hash = switch mode {
+            case "argon": "nvDF+pgt7ds6scRJPiJqf8iYxdSGbYgZ9wQ16iZPRys="
             case "enabled": "asmDxCXTKG4UOlbA8f2t+Nburs07VqcBeA2LSJ6QLjQ="
             case "hosted": "PsYl0rHQFCMfhw1NfyxjgCpVD/l9jCfQCATqaQhE/BA="
             default: "TFXC3PaNsMu1II8ZkpHSki4vQRau84O7cCx20Fq/6Yg="
@@ -107,9 +126,15 @@ private func decodeUnpaddedAuthEmail(_ value: String) -> String? {
         try await checkLogin(email: email, mode: "hosted", environment: .selfHosted(URL(string: "https://vault.example.org")!))
     }
 
-    @Test(arguments: ["enabled", "disabled", "missing", "offline", "sameEmail", "legacy"], [ServerEnvironment.bitwardenUS, .bitwardenEU])
+    @Test(arguments: ["enabled", "disabled", "missing", "offline", "sameEmail", "legacy", "argon", "fallback"],
+          [ServerEnvironment.bitwardenUS, .bitwardenEU])
     func cloudPrelogin(mode: String, environment: ServerEnvironment) async throws {
         try await checkLogin(email: " User+Test@example.com ", mode: mode, environment: environment)
+    }
+
+    @Test func customKeepsSelfHostedLogin() async throws {
+        let urls = CustomURLs(base: URL(string: "https://vault.example.org"))
+        try await checkLogin(email: " User+Test@example.com ", mode: "hosted", environment: .custom(urls))
     }
 
     private func checkLogin(email: String, mode: String, environment: ServerEnvironment) async throws {
@@ -128,6 +153,9 @@ private func decodeUnpaddedAuthEmail(_ value: String) -> String? {
             #expect(providers == ["0"])
         }
         let approved = try await client.loginWithApprovedRequest(email: email, requestId: "approved", accessCode: "fixture")
+        if mode == "argon" {
+            #expect(approved.kdf == .argon2id(iterations: 6, memoryMiB: 32, parallelism: 4))
+        }
         switch mode {
         case "hosted": #expect(approved.salt == "CaseSensitiveABcd1234")
         case "enabled": #expect(approved.salt == "casesensitiveabcd1234")
