@@ -11,7 +11,7 @@ public struct AccountKeys: Decodable, Sendable {
     }
     struct EncryptionKeys: Decodable, Sendable {
         let wrappedPrivateKey: String
-        let publicKey: String
+        let publicKey: String?
         let signedPublicKey: String?
     }
     struct State: Decodable, Sendable {
@@ -26,7 +26,7 @@ public struct AccountKeys: Decodable, Sendable {
 
     public func validate(userKey: SymmetricKeyPair, privateKey: String?) throws(CryptoError) {
         guard let pair = publicKeyEncryptionKeyPair, let signatureKeyPair, let state = securityState, state.securityVersion == 2,
-              let signedPublicKey = pair.signedPublicKey, let spki = Data(base64Encoded: pair.publicKey),
+              let signedPublicKey = pair.signedPublicKey, let publicKey = pair.publicKey, let spki = Data(base64Encoded: publicKey),
               privateKey == nil || privateKey == pair.wrappedPrivateKey else { throw .malformedEncString }
         let signing = try EncString(signatureKeyPair.wrappedSigningKey)
         let (raw, format) = try VaultV2.open(signing.ciphertext, key: userKey)

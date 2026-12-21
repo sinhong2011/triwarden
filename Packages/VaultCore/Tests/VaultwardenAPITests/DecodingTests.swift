@@ -90,19 +90,25 @@ import TriCrypto
     }
 }
 
-@Test func legacyProfileAndTokenCanOmitProof() throws {
-    let data = Data(#"{"profile":{"id":"a","email":"test@example.com","key":"2.fake","accountKeys":{}},"ciphers":[]}"#.utf8)
+// Vaultwarden may return the wrapped private key without a public key for a legacy user.
+// Decode both response shapes first. Only a V2 user key requires a complete signed proof.
+@Test(arguments: [
+    "", #","accountKeys":null"#, #","accountKeys":{}"#,
+    #","accountKeys":{"publicKeyEncryptionKeyPair":{"wrappedPrivateKey":"2.fake","publicKey":null}}"#,
+    #","accountKeys":{"publicKeyEncryptionKeyPair":{"wrappedPrivateKey":"2.fake"}}"#,
+    #","accountKeys":{"signatureKeyPair":null,"publicKeyEncryptionKeyPair":{"wrappedPrivateKey":"2.fake","publicKey":"YWJj","signedPublicKey":null},"securityState":null}"#
+])
+func accountProofDependsOnUserKey(_ fields: String) throws {
+    let data = Data(#"{"profile":{"id":"a","email":"test@example.com","key":"2.fake"\#(fields)},"ciphers":[]}"#.utf8)
     let sync = try SyncResponse.decode(data)
-    try sync.profile.validate(userKey: SymmetricKeyPair(combined: Data(repeating: 5, count: 64)))
-    let token = Data(#"{"access_token":"test","expires_in":10,"accountKeys":{}}"#.utf8)
+    let legacy = try SymmetricKeyPair(combined: Data(repeating: 5, count: 64))
+    try sync.profile.validate(userKey: legacy)
+    let tokenFields = fields.replacingOccurrences(of: "accountKeys", with: "AccountKeys")
+    let token = Data(#"{"access_token":"test","expires_in":10\#(tokenFields)}"#.utf8)
     _ = try JSONDecoder.vaultwarden.decode(TokenResponse.self, from: token)
-}
 
-@Test func missingV2ProofFailsClosed() throws {
     // SDK account fixture from bitwarden-core/src/key_management/crypto.rs.
     let raw = try #require(Data(base64Encoded: "pQEEAlCxZkKFDpp70P5mWPmOjf3xAzoAARF5BIQDBAUGIFggCFcd6XLISUfLaITyU9yimrYHacdS5XhBayO2663jdSUB"))
     let key = try SymmetricKeyPair(combined: raw)
-    let data = Data(#"{"profile":{"id":"a","email":"test@example.com","key":"2.fake"},"ciphers":[]}"#.utf8)
-    let sync = try SyncResponse.decode(data)
     #expect(throws: APIError.accountVerificationFailed) { try sync.profile.validate(userKey: key) }
 }
