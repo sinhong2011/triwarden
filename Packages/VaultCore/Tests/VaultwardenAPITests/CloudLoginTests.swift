@@ -3,8 +3,7 @@ import Testing
 import TriCrypto
 @testable import VaultwardenAPI
 
-/// No network requests. Reject the login just as the identity service does if the
-/// client substitutes the normalized username for the account's opaque salt.
+/// Check the actual token request without sending credentials to a live service.
 private final class IdentityStub: URLProtocol, @unchecked Sendable {
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -13,13 +12,31 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
         let url = request.url!
         let body = Self.body(of: request)
         let expected = request.value(forHTTPHeaderField: "Test-Expected-Email")
+        let mode = request.value(forHTTPHeaderField: "Test-Mode")
+        let hosted = url.host == "vault.example.org"
         let status: Int
         let response: String
-        if url.host == "identity.bitwarden.com", url.path == "/accounts/prelogin/password" {
+        if url.path == "/config" {
+            if mode == "sameEmail" || mode == "legacy" { Issue.record("Unnecessary config lookup") }
+            status = mode == "offline" ? 503 : 200
+            switch mode {
+            case "enabled": response = #"{"featureStates":{"pm-27060-password-prelogin-from-sdk":true,"other":42}}"#
+            case "disabled": response = #"{"featureStates":{"pm-27060-password-prelogin-from-sdk":false}}"#
+            default: response = "{}"
+            }
+        } else if url.path == "/api/config" {
+            Issue.record("Self-hosted login should not fetch cloud flags")
+            status = 500
+            response = "{}"
+        } else if url.path.hasSuffix("/accounts/prelogin/password") {
             let email = (try? JSONSerialization.jsonObject(with: body) as? [String: Any]).flatMap { $0["email"] as? String }
             if let expected, email == expected {
                 status = 200
-                response = #"{"Kdf":0,"KdfIterations":600000,"Salt":"CaseSensitiveABcd1234"}"#
+                switch mode {
+                case "sameEmail": response = #"{"kdf":0,"kdfIterations":600000,"salt":" User+Test@Example.COM "}"#
+                case "legacy": response = #"{"kdf":0,"kdfIterations":600000,"salt":null}"#
+                default: response = #"{"Kdf":0,"KdfIterations":600000,"Salt":"CaseSensitiveABcd1234"}"#
+                }
             } else {
                 status = 400
                 response = #"{}"#
@@ -30,15 +47,24 @@ private final class IdentityStub: URLProtocol, @unchecked Sendable {
             form.percentEncodedQuery = String(decoding: body, as: UTF8.self).replacingOccurrences(of: "+", with: "%20")
             let fields = form.queryItems ?? []
             // Independently generated with Python hashlib.pbkdf2_hmac.
-            let hash = "PsYl0rHQFCMfhw1NfyxjgCpVD/l9jCfQCATqaQhE/BA="
-            let authEmail = request.value(forHTTPHeaderField: "Auth-Email").flatMap(decodeUnpaddedAuthEmail)
-            status = 400
-            if url.host == "identity.bitwarden.com", url.path == "/connect/token",
-               fields.contains(URLQueryItem(name: "username", value: expected)),
-               fields.contains(URLQueryItem(name: "password", value: hash)),
-               authEmail == expected {
+            let hash = switch mode {
+            case "enabled": "asmDxCXTKG4UOlbA8f2t+Nburs07VqcBeA2LSJ6QLjQ="
+            case "hosted": "PsYl0rHQFCMfhw1NfyxjgCpVD/l9jCfQCATqaQhE/BA="
+            default: "TFXC3PaNsMu1II8ZkpHSki4vQRau84O7cCx20Fq/6Yg="
+            }
+            let header = request.value(forHTTPHeaderField: "Auth-Email")
+            let validHeader = hosted ? header.flatMap(decodeUnpaddedAuthEmail) == expected : header == nil
+            let validUsername = fields.contains(URLQueryItem(name: "username", value: expected))
+            if url.path.hasSuffix("/connect/token"), validHeader, validUsername,
+               fields.contains(URLQueryItem(name: "authRequest", value: "approved")) {
+                status = 200
+                response = #"{"access_token":"fixture","expires_in":3600,"key":"protected"}"#
+            } else if url.path.hasSuffix("/connect/token"), validHeader, validUsername,
+                      fields.contains(URLQueryItem(name: "password", value: hash)) {
+                status = 400
                 response = #"{"TwoFactorProviders":[0]}"#
             } else {
+                status = 400
                 response = #"{"error":"invalid_grant","error_description":"invalid_username_or_password"}"#
             }
         }
@@ -77,20 +103,35 @@ private func decodeUnpaddedAuthEmail(_ value: String) -> String? {
         " User+Test1@example.com ",
         " User+Test12@example.com ",
     ])
-    func opaqueSaltReachesSecondFactor(email: String) async throws {
+    func selfHostedEmailEncoding(email: String) async throws {
+        try await checkLogin(email: email, mode: "hosted", environment: .selfHosted(URL(string: "https://vault.example.org")!))
+    }
+
+    @Test(arguments: ["enabled", "disabled", "missing", "offline", "sameEmail", "legacy"], [ServerEnvironment.bitwardenUS, .bitwardenEU])
+    func cloudPrelogin(mode: String, environment: ServerEnvironment) async throws {
+        try await checkLogin(email: " User+Test@example.com ", mode: mode, environment: environment)
+    }
+
+    private func checkLogin(email: String, mode: String, environment: ServerEnvironment) async throws {
         let expected = email.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
 
         let config = URLSessionConfiguration.ephemeral
         config.protocolClasses = [IdentityStub.self]
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
-        let client = VaultClient(environment: .bitwardenUS, deviceIdentifier: "fixture",
-                                 extraHeaders: ["Test-Expected-Email": expected], session: session)
+        let client = VaultClient(environment: environment, deviceIdentifier: "fixture",
+                                 extraHeaders: ["Test-Expected-Email": expected, "Test-Mode": mode], session: session)
         do {
             _ = try await client.login(email: email, password: " Páss +密碼! ")
             Issue.record("Expected a challenge")
         } catch APIError.twoFactorRequired(let providers) {
             #expect(providers == ["0"])
+        }
+        let approved = try await client.loginWithApprovedRequest(email: email, requestId: "approved", accessCode: "fixture")
+        switch mode {
+        case "hosted": #expect(approved.salt == "CaseSensitiveABcd1234")
+        case "enabled": #expect(approved.salt == "casesensitiveabcd1234")
+        default: #expect(approved.salt == nil)
         }
     }
 
