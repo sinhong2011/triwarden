@@ -227,9 +227,18 @@ public enum DataEnvelope {
     private static func hChaCha20(key: Data, nonce16: Data) -> Data {
         func words(_ d: Data) -> [UInt32] {
             let b = [UInt8](d)
-            return stride(from: 0, to: b.count, by: 4).map { i in
-                UInt32(b[i]) | (UInt32(b[i + 1]) << 8) | (UInt32(b[i + 2]) << 16) | (UInt32(b[i + 3]) << 24)
+            var out: [UInt32] = []
+            out.reserveCapacity(b.count / 4)
+            var i = 0
+            while i < b.count {
+                var w = UInt32(b[i])
+                w |= UInt32(b[i + 1]) << 8
+                w |= UInt32(b[i + 2]) << 16
+                w |= UInt32(b[i + 3]) << 24
+                out.append(w)
+                i += 4
             }
+            return out
         }
         var x: [UInt32] = [0x6170_7865, 0x3320_646E, 0x7962_2D32, 0x6B20_6574] + words(key) + words(nonce16)
         @inline(__always) func quarter(_ a: Int, _ b: Int, _ c: Int, _ d: Int) {
