@@ -106,20 +106,23 @@ private final class DragVisualEffectView: NSVisualEffectView {
 
 /// Moves the command palette with the pointer. A few points of movement so a click still selects a row,
 /// and the search field is left out so selecting text there doesn't drag the panel.
+/// Uses `NSEvent.mouseLocation` (screen coordinates) rather than SwiftUI's `value.translation`, which is
+/// window-local and would oscillate as the panel itself moves under the pointer.
 private struct PanelDrag: ViewModifier {
-    @State private var origin: NSPoint?
+    @State private var dragStart: (mouse: NSPoint, origin: NSPoint)?
 
     func body(content: Content) -> some View {
         content.simultaneousGesture(
-            DragGesture(minimumDistance: 4, coordinateSpace: .global)
-                .onChanged { value in
+            DragGesture(minimumDistance: 4)
+                .onChanged { _ in
                     guard let panel = NSApp.windows.first(where: { $0 is QuickSearchPanel && $0.isVisible }) else { return }
-                    if origin == nil { origin = panel.frame.origin }
-                    guard let origin else { return }
-                    panel.setFrameOrigin(NSPoint(x: origin.x + value.translation.width,
-                                                 y: origin.y - value.translation.height))
+                    let now = NSEvent.mouseLocation
+                    if dragStart == nil { dragStart = (now, panel.frame.origin) }
+                    guard let start = dragStart else { return }
+                    panel.setFrameOrigin(NSPoint(x: start.origin.x + now.x - start.mouse.x,
+                                                 y: start.origin.y + now.y - start.mouse.y))
                 }
-                .onEnded { _ in origin = nil }
+                .onEnded { _ in dragStart = nil }
         )
     }
 }
@@ -378,7 +381,7 @@ struct CommandPalette: View {
                 } else {
                     ZStack {
                         PaletteBackdrop(dark: dark)
-                        if !dark { Color.white.opacity(0.62) }
+                        if !dark { Color.white.opacity(0.62).allowsHitTesting(false) }
                     }
                 }
             }
