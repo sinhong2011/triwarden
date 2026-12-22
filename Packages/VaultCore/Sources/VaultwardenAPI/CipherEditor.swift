@@ -80,13 +80,25 @@ public enum CipherEditor {
     /// The JSON object holding each kind's properties.
     static func propertyObject(for type: Int) -> String? { Kind(rawValue: type)?.propertyObject }
 
-    /// A brand-new personal item.
-    public static func newCipher(kind: Kind, edit: CipherEdit, key: SymmetricKeyPair) throws -> Data {
-        var dict: [String: Any] = ["type": kind.rawValue, "favorite": false, "reprompt": 0]
+    /// A brand-new personal (or organization) item.
+    /// Personal items on V2 accounts (`key.isV2 == true`) use Bitwarden's `SealedCipherBlob` format with a fresh
+    /// per-item cipher key; legacy V1 accounts and organization vaults (`key.isV2 == false`) use field-level encryption.
+    public static func newCipher(kind: Kind, edit: CipherEdit, key: SymmetricKeyPair, now: Date = .now) throws -> Data {
+        var dict: [String: Any] = ["type": kind.rawValue, "favorite": edit.favorite ?? false, "reprompt": edit.reprompt == true ? 1 : 0]
+        if let folder = edit.folderId { dict["folderId"] = folder ?? NSNull() }
+        if key.isV2 {
+            var rawItemKey = Data(count: 64)
+            let rc = rawItemKey.withUnsafeMutableBytes { SecRandomCopyBytes(kSecRandomDefault, 64, $0.baseAddress!) }
+            guard rc == errSecSuccess else { throw CryptoError.commonCrypto(rc) }
+            let itemKey = try SymmetricKeyPair(combined: rawItemKey)
+            dict["key"] = try EncString.wrap(rawItemKey, with: key).description
+            dict["data"] = try CipherBlob(kind: kind, edit: edit, now: now).seal(key: itemKey)
+            return try JSONSerialization.data(withJSONObject: dict)
+        }
         if kind == .login { dict["login"] = [String: Any]() }
         if kind == .secureNote { dict["secureNote"] = ["type": 0] }
         if let object = propertyObject(for: kind.rawValue) { dict[object] = [String: Any]() }
-        try apply(edit, to: &dict, key: key, now: .now)
+        try apply(edit, to: &dict, key: key, now: now)
         return try JSONSerialization.data(withJSONObject: dict)
     }
 
@@ -161,19 +173,30 @@ public enum CipherEditor {
 
     public enum ShareError: Error { case hasAttachments } // only legacy attachments, without their own key
 
+    private static func rawCipherData(_ c: [String: Any]) -> Data? {
+        let type = (c["type"] ?? c["Type"]) as? Int
+        // Unknown schemas are opaque: even changing the casing of a nested key can corrupt them.
+        let named = ((c["name"] ?? c["Name"]) as? String)?.isEmpty == false
+        let sealed = CipherBlob.isSealedBlob((c["data"] ?? c["Data"]) as? String)
+        let raw = (!named && !sealed) || type.flatMap(Kind.init(rawValue:)) == nil ? c : (normalize(c) as? [String: Any] ?? c)
+        return try? JSONSerialization.data(withJSONObject: raw)
+    }
+
+    /// Extracts one cipher's raw JSON from a sync payload on demand, avoiding normalizing every cipher during sync.
+    public static func rawCipher(id: String, fromSync data: Data) -> Data? {
+        guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let ciphers = (root["ciphers"] ?? root["Ciphers"]) as? [[String: Any]],
+              let c = ciphers.first(where: { (($0["id"] ?? $0["Id"]) as? String) == id }) else { return nil }
+        return rawCipherData(c)
+    }
+
     /// Extracts each cipher's raw JSON from a sync payload, keyed by id.
     public static func rawCiphers(fromSync data: Data) -> [String: Data] {
         guard let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let ciphers = (root["ciphers"] ?? root["Ciphers"]) as? [[String: Any]] else { return [:] }
         var out: [String: Data] = [:]
         for c in ciphers {
-            let type = (c["type"] ?? c["Type"]) as? Int
-            // Unknown schemas are opaque: even changing the casing of a nested key can corrupt them.
-            let named = ((c["name"] ?? c["Name"]) as? String)?.isEmpty == false
-            let sealed = CipherBlob.isSealedBlob((c["data"] ?? c["Data"]) as? String)
-            let raw = (!named && !sealed) || type.flatMap(Kind.init(rawValue:)) == nil ? c : (normalize(c) as? [String: Any] ?? c)
-            if let id = (c["id"] ?? c["Id"]) as? String,
-               let d = try? JSONSerialization.data(withJSONObject: raw) { out[id] = d }
+            if let id = (c["id"] ?? c["Id"]) as? String, let d = rawCipherData(c) { out[id] = d }
         }
         return out
     }
