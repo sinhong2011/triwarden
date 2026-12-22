@@ -47,7 +47,7 @@ struct VaultView: View {
     /// Search text to start with (snapshots).
     var initialQuery = ""
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @State private var query = ""
     @State private var section: SidebarSelection = .section(.all)
     @AppStorage("itemSort") private var sortRaw = ItemSort.title.rawValue
@@ -1017,7 +1017,7 @@ struct FloatingChrome: ViewModifier {
         content
             .background {
                 Capsule().fill(dark ? Color.white.opacity(0.08) : Color.white.opacity(0.7))
-                    .background(.regularMaterial, in: .capsule)
+                    .adaptiveMaterial(.regularMaterial, in: .capsule)
                     .shadow(color: .black.opacity(dark ? 0.35 : 0.12), radius: 10, y: 3)
             }
             .overlay {
@@ -1031,6 +1031,7 @@ struct FloatingChrome: ViewModifier {
 /// The footer's Sync Now: spins while syncing, then shows a tick for a moment when a sync you asked for is done.
 private struct SyncFooterButton: View {
     @Environment(AppModel.self) private var model
+    @Environment(\.reduceMotion) private var reduceMotion
     let action: () -> Void
     @State private var asked = false
     @State private var done = false
@@ -1043,7 +1044,7 @@ private struct SyncFooterButton: View {
             Image(systemName: done ? "checkmark" : "arrow.triangle.2.circlepath")
                 .font(.system(size: 12, weight: done ? .semibold : .medium))
                 .foregroundStyle(.secondary)
-                .symbolEffect(.rotate, isActive: model.isSyncing)
+                .symbolEffect(.rotate, isActive: model.isSyncing && Motion.plays && !reduceMotion)
                 .contentTransition(.symbolEffect(.replace))
                 .frame(width: 26, height: 26)
                 .contentShape(.rect)
@@ -1085,23 +1086,11 @@ struct AccountSwitcher: View {
     private static let stackSize: CGFloat = 22
     private static let rowAvatarSize: CGFloat = 30
 
-    /// Shared leading column: wide enough for the "All accounts" stack *and* a single 30pt row avatar,
-    /// so every row's text lines up. Stack width comes from `AccountAvatarStack` (still caps at 3 circles
-    /// when there are many accounts — 2 avatars + "+N").
-    private var leadingWidth: CGFloat {
-        max(
-            Self.rowAvatarSize,
-            AccountAvatarStack.width(forAccountCount: model.accounts.count, size: Self.stackSize)
-        )
-    }
-
     var body: some View {
-        let leading = leadingWidth
         VStack(alignment: .leading, spacing: 2) {
             if model.accounts.count > 1 {
                 row(selected: model.focusedAccountID == nil, action: { focus(nil) }) {
                     AccountAvatarStack(accounts: model.accounts, size: Self.stackSize)
-                        .frame(width: leading, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
                         Text("All accounts").font(.system(size: 13, weight: .semibold))
                         Text("\(model.sessions.count) of \(model.accounts.count) unlocked")
@@ -1114,7 +1103,6 @@ struct AccountSwitcher: View {
                 let open = model.isUnlocked(account.id)
                 row(selected: model.focusedAccountID == account.id || model.accounts.count == 1, action: { focus(account.id) }) {
                     AccountAvatar(account: account, size: Self.rowAvatarSize, showsLock: true)
-                        .frame(width: leading, alignment: .leading)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: account.email).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle)
                         HStack(spacing: 4) {
@@ -1341,8 +1329,10 @@ private struct FolderRow: View {
                              tag: destination, count: count(destination))
             }
             .sidebarContextMenu(model.sidebarActions(for: destination), selection: destination)
-            .dropDestination(for: String.self) { ids, _ in
+            .dropDestination(for: VaultItemDrag.self) { payloads, _ in
                 guard !node.folderIds.isEmpty else { return false }
+                let ids = payloads.flatMap(\.itemIDs)
+                guard !ids.isEmpty else { return false }
                 Task { await model.move(itemIDs: ids, toFolderIn: node.folderIds) }
                 return true
             } isTargeted: { targeted = $0 }
@@ -1434,8 +1424,10 @@ private struct NativeFolderRow: View {
             .accessibilityElement(children: .combine) // "Favorites, 14" as one, as in the drawn sidebar
             .sidebarContextMenu(model.sidebarActions(for: destination), selection: destination)
             .background(targeted ? Color.brand.opacity(0.18) : .clear, in: .rect(cornerRadius: 8, style: .continuous))
-            .dropDestination(for: String.self) { ids, _ in
+            .dropDestination(for: VaultItemDrag.self) { payloads, _ in
                 guard !node.folderIds.isEmpty else { return false }
+                let ids = payloads.flatMap(\.itemIDs)
+                guard !ids.isEmpty else { return false }
                 Task { await model.move(itemIDs: ids, toFolderIn: node.folderIds) }
                 return true
             } isTargeted: { targeted = $0 }
@@ -1678,7 +1670,7 @@ private struct SSHRequestsButton: View {
 /// The request list for the header bell: the waiting signature, other notices, trusts, and the recent log.
 private struct SSHRequestsPopover: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     var emergency: [EmergencyNotice]
     var close: () -> Void
     var reloadEmergency: () async -> Void
@@ -2009,7 +2001,7 @@ private struct BellSectionHeader: View {
 
 /// One interaction for both pointer drags and trackpad scrolls inside the notification popover.
 private struct SwipeDismissRow<Content: View>: View {
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     var dismiss: () -> Void
     @ViewBuilder var content: () -> Content
     @State private var restingOffset: CGFloat = 0
@@ -2908,7 +2900,9 @@ private struct ItemColumn: View {
                             .accessibilityElement(children: .combine)
                             .accessibilityAddTraits(item.id == selection ? [.isButton, .isSelected] : .isButton)
                             .accessibilityAction { selection = item.id }
-                            .draggable(item.id) { ItemRow(item: item, isSelected: true).frame(width: 260) }
+                            .draggable(VaultItemDrag(dragging: item.id, multiSelection: model.multiSelection, ordered: items.map(\.id))) {
+                                VaultItemDragPreview(item: item, count: VaultItemDrag.count(dragging: item.id, multiSelection: model.multiSelection))
+                            }
                             .appContextMenu(model.itemContextActions(item))
                             // Trashed, archived or deleted: the row slips out; restored ones fade back in.
                             .transition(.asymmetric(insertion: .opacity,
@@ -3114,8 +3108,68 @@ private struct NativeItemLine: View {
     var body: some View {
         ItemRow(item: item, isSelected: isSelected, highlight: highlight)
             .accessibilityElement(children: .combine)
-            .draggable(item.id) { ItemRow(item: item, isSelected: true).frame(width: 260) }
+            .draggable(VaultItemDrag(dragging: item.id, multiSelection: model.multiSelection)) {
+                VaultItemDragPreview(item: item, count: VaultItemDrag.count(dragging: item.id, multiSelection: model.multiSelection))
+            }
             .appContextMenu(model.itemContextActions(item))
+    }
+}
+
+/// Carries one or more vault item IDs in a single drag gesture onto a sidebar folder.
+struct VaultItemDrag: Codable, Transferable, Sendable, Equatable {
+    let itemIDs: [String]
+
+    init(itemIDs: [String]) {
+        self.itemIDs = itemIDs
+    }
+
+    init(dragging itemID: String, multiSelection: Set<String>, ordered: [String] = []) {
+        self.itemIDs = Self.itemIDs(dragging: itemID, multiSelection: multiSelection, ordered: ordered)
+    }
+
+    static var transferRepresentation: some TransferRepresentation {
+        CodableRepresentation(contentType: .json)
+    }
+
+    static func itemIDs(dragging itemID: String, multiSelection: Set<String>, ordered: [String] = []) -> [String] {
+        guard multiSelection.count > 1, multiSelection.contains(itemID) else { return [itemID] }
+        let inOrder = ordered.filter { multiSelection.contains($0) }
+        return inOrder.count == multiSelection.count ? inOrder : Array(multiSelection)
+    }
+
+    static func count(dragging itemID: String, multiSelection: Set<String>) -> Int {
+        multiSelection.count > 1 && multiSelection.contains(itemID) ? multiSelection.count : 1
+    }
+}
+
+/// Drag preview for one or multiple vault items; shows a compact count badge when dragging a multi-selection.
+private struct VaultItemDragPreview: View {
+    let item: VaultItem
+    let count: Int
+
+    var body: some View {
+        ZStack(alignment: .topTrailing) {
+            if count > 1 {
+                RoundedRectangle(cornerRadius: 11, style: .continuous)
+                    .fill(Color.panelStrong.opacity(0.75))
+                    .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Color.panelEdge))
+                    .frame(width: 260, height: 54)
+                    .offset(x: 4, y: 4)
+            }
+            ItemRow(item: item, isSelected: true)
+                .frame(width: 260)
+            if count > 1 {
+                Text("\(count)")
+                    .font(.system(size: 11, weight: .bold).monospacedDigit())
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 7).frame(minWidth: 22, minHeight: 20)
+                    .background(Color.brand, in: .capsule)
+                    .offset(x: 6, y: -6)
+            }
+        }
+        .padding(.top, count > 1 ? 6 : 0)
+        .padding(.trailing, count > 1 ? 6 : 0)
+        .padding(.bottom, count > 1 ? 4 : 0)
     }
 }
 
@@ -4322,7 +4376,7 @@ struct ToastView: View {
 /// counting down. Clicking clears it now.
 private struct ClipboardCountdown: View {
     @Environment(AppModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
     @Environment(\.windowVisible) private var windowVisible
     @State private var hovering = false
     @State private var labelWidth: CGFloat = 0
@@ -4613,7 +4667,7 @@ struct HeaderChrome: ViewModifier {
                     shape.fill(fill)
                 } else {
                     shape.fill(fill)
-                        .background(.ultraThinMaterial, in: shape)
+                        .adaptiveMaterial(.ultraThinMaterial, in: shape)
                         .shadow(color: .black.opacity(hovering ? 0.06 : 0.03), radius: 3, y: 1)
                 }
             }
@@ -4799,7 +4853,7 @@ private struct VaultPickerRow: View {
     var only: (() -> Void)?
     let action: () -> Void
     @State private var hovering = false
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.reduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
