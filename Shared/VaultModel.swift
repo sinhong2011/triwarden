@@ -71,19 +71,46 @@ struct VaultItem: Identifiable, Hashable {
     /// The item's website as a URL to open or copy, adding https:// to a bare host. Nil when it has none.
     var websiteURL: URL? {
         guard let address = uri ?? host, !address.isEmpty else { return nil }
-        return URL(string: address.contains("://") ? address : "https://" + address)
+        return Self.link(address)
     }
 
-    /// Host of each website, for matching a page to this login.
+    /// Where the login connects when its first website is `ssh://root@web-1`: a server, not a page.
+    var sshURL: URL? {
+        guard let url = websiteURL, url.scheme == "ssh" else { return nil }
+        return url
+    }
+
+    /// A website as a link. An `ssh://` one ends up in a terminal and may come from a shared login, so it's rebuilt from a
+    /// plain user, host and port; anything ssh or a shell could read as more than that (`-oProxyCommand=…`, `;`) gives nil.
+    static func link(_ address: String) -> URL? {
+        guard let url = URL(string: address.contains("://") ? address : "https://" + address) else { return nil }
+        guard url.scheme?.lowercased() == "ssh" else { return url }
+        func isPlain(_ text: String, _ others: String) -> Bool {
+            !text.isEmpty && !text.hasPrefix("-") && text.allSatisfy { ($0.isASCII && ($0.isLetter || $0.isNumber)) || others.contains($0) }
+        }
+        guard let host = url.host(percentEncoded: false), isPlain(host, ".-_:") else { return nil }
+        var link = "ssh://"
+        if let user = url.user(percentEncoded: false) {
+            guard isPlain(user, ".-_") else { return nil }
+            link += user + "@"
+        }
+        link += host.contains(":") ? "[\(host)]" : host
+        if let port = url.port { link += ":\(port)" }
+        return URL(string: link)
+    }
+
+    /// Host of each web page, for matching a page to this login. A server's `ssh://` address isn't one: its password
+    /// has no place on a site with the same host.
     var hosts: [String] {
         var seen = Set<String>()
         var out: [String] = []
         for raw in websites {
             let address = raw.contains("://") ? raw : "https://\(raw)"
-            guard let host = URL(string: address)?.host()?.lowercased(), seen.insert(host).inserted else { continue }
+            guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
+                  let host = url.host()?.lowercased(), seen.insert(host).inserted else { continue }
             out.append(host)
         }
-        if out.isEmpty, let host = host?.lowercased(), seen.insert(host).inserted { out.append(host) }
+        if websites.isEmpty, let host = host?.lowercased() { out.append(host) }
         return out
     }
 
