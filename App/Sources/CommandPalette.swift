@@ -152,6 +152,7 @@ struct CommandPalette: View {
     /// Snapshots: start with this typed, and (optionally) the first item's actions open.
     var initialQuery = ""
     var initialActions = false
+    @Environment(\.reduceTransparency) private var reduceTransparency
     @State private var query = ""
     /// Scopes already turned into chips (`>`, `#Work`, `card:`…), ahead of the typed text.
     @State private var scopeTokens: [String] = []
@@ -370,9 +371,16 @@ struct CommandPalette: View {
         }
         .frame(width: 704)
         .background {
-            ZStack {
-                PaletteBackdrop(dark: dark)
-                if !dark { Color.white.opacity(0.62) }
+            Group {
+                if reduceTransparency {
+                    (dark ? Color(red: 0.14, green: 0.145, blue: 0.165) : Color(red: 0.98, green: 0.98, blue: 0.99))
+                        .modifier(PanelDrag())
+                } else {
+                    ZStack {
+                        PaletteBackdrop(dark: dark)
+                        if !dark { Color.white.opacity(0.62) }
+                    }
+                }
             }
             .clipShape(.rect(cornerRadius: 22, style: .continuous))
         }
