@@ -102,6 +102,12 @@
               "使用 ${applicationName} 拷貝 ${item} 的密碼"
             ]
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копіювати пароль за допомогою ${applicationName}"
+          }
         }
       }
     },
@@ -194,6 +200,12 @@
             "values": [
               "使用 ${applicationName} 產生密碼"
             ]
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Згенерувати пароль за допомогою ${applicationName}"
           }
         }
       }
@@ -299,6 +311,12 @@
               "使用 ${applicationName} 取得 ${item} 的驗證碼"
             ]
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отримати код за допомогою ${applicationName}"
+          }
         }
       }
     },
@@ -391,6 +409,12 @@
             "values": [
               "鎖定 ${applicationName}"
             ]
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Заблокувати ${applicationName}"
           }
         }
       }
