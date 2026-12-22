@@ -162,6 +162,8 @@ struct CommandPalette: View {
     @State private var index = 0
     /// The item ↑ / ↓ chose, so it stays chosen when the window's title adds rows above it.
     @State private var chosenItemID: String?
+    /// Where the pointer was when the rows last changed. A row that moves under a pointer at rest isn't chosen by it.
+    @State private var restingPointer = NSEvent.mouseLocation
     /// ↵ that came before the window's title did, and the result it was for.
     @State private var pendingReturn: (entryID: String, modifiers: SwiftUI.EventModifiers)?
     @State private var appeared = false
@@ -406,6 +408,7 @@ struct CommandPalette: View {
         .onChange(of: model.quickSearchNonce, initial: true) {
             query = initialQuery; scopeTokens = []; index = 0
             chosenItemID = nil; pendingReturn = nil
+            restingPointer = NSEvent.mouseLocation
             promoteScopes()
             // Real opens bump quickSearchNonce in show(). Skip focus on the prepare() prebuild
             // (nonce still 0): focusing the SecureField here makes AppKit order the hidden
@@ -437,6 +440,7 @@ struct CommandPalette: View {
             index = 0
             chosenItemID = nil
             pendingReturn = nil
+            restingPointer = NSEvent.mouseLocation
             actionsFor = nil
             promoteScopes()
             announceSoon()
@@ -445,6 +449,7 @@ struct CommandPalette: View {
         // The window's title came in and put its login first.
         .onChange(of: context?.title) { _, title in
             guard title != nil, actionsFor == nil else { return }
+            restingPointer = NSEvent.mouseLocation
             keepChoice()
             announceSoon()
         }
@@ -560,7 +565,7 @@ struct CommandPalette: View {
                            value: appeared)
                 .contentShape(.rect)
                 .onTapGesture { index = i; rememberChoice(); run([]) }
-                .onHover { if $0 { index = i; chosenItemID = nil } }
+                .onHover { if $0, NSEvent.mouseLocation != restingPointer { index = i; chosenItemID = nil } }
                 // One element per result. Pressing it with VoiceOver only highlights it, so the panel stays open and
                 // Return or the copy keys in the field act on it; what it can do is in its actions (VO-⌘-Space).
                 .accessibilityElement(children: .ignore)
@@ -716,6 +721,7 @@ struct CommandPalette: View {
         let count = entries.count
         guard count > 0 else { return }
         index = (index + delta + count) % count
+        restingPointer = NSEvent.mouseLocation // the list may scroll
         rememberChoice()
         announceHighlighted()
     }

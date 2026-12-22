@@ -95,6 +95,11 @@ struct WindowTitleSettings: View {
     var body: some View {
         Section {
             Toggle("Match the window's title", isOn: $enabled)
+                .onChange(of: enabled) { _, on in
+                    // Without Accessibility the helper can't read titles, and nothing would ever match.
+                    guard on else { return }
+                    Task { if await AutoType.isAllowed() == false { await AutoType.askPermission() } }
+                }
             if enabled {
                 LabeledContent {
                     TextField("Rule", text: $rule, prompt: Text(verbatim: AutoTypeRule.suggested))
