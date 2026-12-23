@@ -104,9 +104,12 @@
           }
         },
         "uk": {
-          "stringUnit": {
+          "stringSet": {
             "state": "translated",
-            "value": "Копіювати пароль за допомогою ${applicationName}"
+            "values": [
+              "Копіювати пароль за допомогою ${applicationName}",
+              "Копіювати пароль для ${item} за допомогою ${applicationName}"
+            ]
           }
         }
       }
@@ -203,9 +206,11 @@
           }
         },
         "uk": {
-          "stringUnit": {
+          "stringSet": {
             "state": "translated",
-            "value": "Згенерувати пароль за допомогою ${applicationName}"
+            "values": [
+              "Згенерувати пароль за допомогою ${applicationName}"
+            ]
           }
         }
       }
@@ -313,9 +318,12 @@
           }
         },
         "uk": {
-          "stringUnit": {
+          "stringSet": {
             "state": "translated",
-            "value": "Отримати код за допомогою ${applicationName}"
+            "values": [
+              "Отримати код за допомогою ${applicationName}",
+              "Отримати код для ${item} за допомогою ${applicationName}"
+            ]
           }
         }
       }
@@ -412,9 +420,11 @@
           }
         },
         "uk": {
-          "stringUnit": {
+          "stringSet": {
             "state": "translated",
-            "value": "Заблокувати ${applicationName}"
+            "values": [
+              "Заблокувати ${applicationName}"
+            ]
           }
         }
       }
