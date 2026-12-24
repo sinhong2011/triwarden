@@ -1820,6 +1820,24 @@ enum SelfTest {
                 check(matched.rows?.count == 1 && matched.rows?.first?.detail == "web-user" && elsewhere.rows?.isEmpty == true
                       && filled.username == "web-user" && filled.password == "web-pass-1" && !wrongSite.ok,
                       "browser: suggestions only for the page's site, fill after approval, never on another site")
+                // No login for the page (#345): search, fill once or fill and remember. Always asked, naming the site.
+                let lost = "https://idp.kurimanju.example/login"
+                let searched = await bridge(CLIRequest(command: .search, query: "selftest WEB", url: lost))
+                let promptsBefore = approvals.count
+                let once = await bridge(CLIRequest(command: .fill, query: webID, url: lost, anySite: true))
+                let unasked = await bridge(CLIRequest(command: .remember, query: webID, url: lost))
+                let resubmitted = await bridge(CLIRequest(command: .save, url: lost, username: "web-user", password: "web-pass-1"))
+                check(matched.canSearch == true && searched.rows?.map(\.id) == [webID] && once.password == "web-pass-1"
+                      && approvals.count == promptsBefore + 1 && approvals.last?.contains("idp.kurimanju.example") == true
+                      && !unasked.ok && resubmitted.value == "unchanged",
+                      "browser: search fills once on another site after its own approval, and remembers nothing")
+                let kept = await bridge(CLIRequest(command: .fill, query: webID, url: lost, anySite: true, remember: true))
+                let elsewhereRemember = await bridge(CLIRequest(command: .remember, query: webID, url: "https://evil.example/"))
+                let remembered = await bridge(CLIRequest(command: .remember, query: webID, url: lost))
+                let nowMatched = await bridge(CLIRequest(command: .match, url: lost))
+                check(kept.ok && !elsewhereRemember.ok && remembered.ok && nowMatched.rows?.map(\.id) == [webID]
+                      && model.items.first { $0.id == webID }?.websites == ["https://login.chiikawa.test/signin", "https://idp.kurimanju.example"],
+                      "browser: fill and remember adds the approved site to the login, which then matches")
                 // Auto-copy TOTP after fill (#209): same approval, app clipboard; only when the setting is on.
                 _ = await model.createItem(.login, edit: CipherEdit(name: "Selftest totp fill", username: "totp-user",
                                                                     password: "totp-pass-1", totp: "JBSWY3DPEHPK3PXP",

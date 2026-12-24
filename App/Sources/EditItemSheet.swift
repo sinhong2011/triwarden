@@ -114,6 +114,9 @@ struct EditItemSheet: View {
     private struct WebsiteRow: Identifiable, Equatable {
         var id = UUID()
         var text = ""
+        /// Nil is the default.
+        var match: URIMatch?
+        var website: String { text.trimmingCharacters(in: .whitespacesAndNewlines) }
     }
 
     private struct ChosenFile: Equatable {
@@ -134,12 +137,18 @@ struct EditItemSheet: View {
 
     /// Websites with the blanks left out, which is what gets saved.
     private var websiteValues: [String] {
-        websites.map { $0.text.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { !$0.isEmpty }
+        websites.map(\.website).filter { !$0.isEmpty }
+    }
+
+    private var websiteMatches: [String: URIMatch] {
+        Dictionary(websites.compactMap { row in row.match.map { (row.website, $0) } }.filter { !$0.0.isEmpty },
+                   uniquingKeysWith: { first, _ in first })
     }
 
     private struct Draft: Equatable {
         var name, username, password, totp, notes: String
         var uris: [String]
+        var uriMatches: [String: URIMatch]
         var folderId: String?
         var accountId: String?
         var destinationVault: String?
@@ -152,7 +161,7 @@ struct EditItemSheet: View {
     }
 
     private var draft: Draft {
-        Draft(name: name, username: username, password: password, totp: totp, notes: notes, uris: websiteValues, folderId: folderId, accountId: accountId, destinationVault: destinationVault,
+        Draft(name: name, username: username, password: password, totp: totp, notes: notes, uris: websiteValues, uriMatches: websiteMatches, folderId: folderId, accountId: accountId, destinationVault: destinationVault,
               destinationCollection: destinationCollection, chosenCollections: chosenCollections,
               props: props.filter { !$0.value.isEmpty }, customFields: customFields, reprompt: reprompt,
               attachments: attachmentRows)
@@ -810,13 +819,45 @@ struct EditItemSheet: View {
         let row = site.wrappedValue
         return VStack(alignment: .leading, spacing: 4) {
             websiteInput(site)
-            if savesSiteOnly, let trimmed = WebsiteSiteOnly.trimmed(row.text) {
+            if !row.website.isEmpty { matchMenu(site) }
+            if savesSiteOnly, row.match?.usesFullAddress != true, let trimmed = WebsiteSiteOnly.trimmed(row.text) {
                 Text("Will be saved as \(trimmed)")
                     .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .help(Text("Your setting saves new logins with the site address only. Change it in Settings › General."))
             }
         }
+    }
+
+    /// When this website offers the login. Quiet until it is changed from the default.
+    private func matchMenu(_ site: Binding<WebsiteRow>) -> some View {
+        let current = site.wrappedValue.match
+        func option(_ match: URIMatch?) -> some View {
+            Toggle(isOn: Binding(get: { current == match }, set: { if $0 { site.match.wrappedValue = match } })) {
+                Text(URIMatch.title(match))
+                Text(URIMatch.explanation(match))
+            }
+        }
+        return Menu {
+            option(nil)
+            ForEach([URIMatch.domain, .host, .exact, .never], id: \.self) { option($0) }
+            Section("Advanced") {
+                ForEach([URIMatch.startsWith, .regularExpression], id: \.self) { option($0) }
+            }
+        } label: {
+            HStack(spacing: 4) {
+                Text("Match detection")
+                Text(URIMatch.title(current)).foregroundStyle(current == nil ? .secondary : .primary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
+            }
+            .font(.caption).foregroundStyle(.secondary)
+            .contentShape(.rect)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+        .padding(.leading, 2)
+        .help(Text(URIMatch.explanation(current)))
+        .accessibilityLabel(Text("Match detection"))
+        .accessibilityValue(Text(URIMatch.title(current)))
     }
 
     private func websiteInput(_ site: Binding<WebsiteRow>) -> some View {
@@ -1354,7 +1395,7 @@ struct EditItemSheet: View {
         username = item.kind == .login ? item.username ?? "" : ""
         password = item.password ?? ""
         totp = item.totpSecret ?? ""
-        websites = item.websites.isEmpty ? [WebsiteRow()] : item.websites.map { WebsiteRow(text: $0) }
+        websites = item.websites.isEmpty ? [WebsiteRow()] : item.websites.map { WebsiteRow(text: $0, match: item.uriMatches[$0]) }
         notes = item.notes ?? ""
         folderId = item.folderId
         props = item.properties
@@ -1406,7 +1447,11 @@ struct EditItemSheet: View {
             if newKind == .login {
                 (edit.username, edit.password, edit.totp) = (username, password, totp)
                 // Opt-in (Settings › General): a brand-new login keeps only each website's site.
-                edit.uris = savesSiteOnly ? websiteValues.map(WebsiteSiteOnly.apply) : websiteValues
+                let rows = websites.filter { !$0.website.isEmpty }.map { row in
+                    (savesSiteOnly && row.match?.usesFullAddress != true ? WebsiteSiteOnly.apply(row.website) : row.website, row.match)
+                }
+                edit.uris = rows.map(\.0)
+                edit.uriMatches = Dictionary(rows.compactMap { site, match in match.map { (site, $0) } }, uniquingKeysWith: { first, _ in first })
             }
             edit.properties = props.filter { !$0.value.isEmpty }
             if !cleanFields.isEmpty { edit.customFields = cleanFields }
@@ -1431,7 +1476,10 @@ struct EditItemSheet: View {
                 if username != (item.username ?? "") { edit.username = username }
                 if password != (item.password ?? "") { edit.password = password }
                 if totp != (item.totpSecret ?? "") { edit.totp = totp }
-                if websiteValues != item.websites { edit.uris = websiteValues }
+                if websiteValues != item.websites || websiteMatches != item.uriMatches {
+                    edit.uris = websiteValues
+                    edit.uriMatches = websiteMatches
+                }
             }
             edit.properties = props.filter { item.properties[$0.key, default: ""] != $0.value }
             if cleanFields != item.customFields.filter({ $0.kind != .linked }) { edit.customFields = cleanFields }
