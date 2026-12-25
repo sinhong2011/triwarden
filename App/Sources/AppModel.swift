@@ -291,7 +291,7 @@ final class AppModel {
         didSet { frontTabMatches = nil; titleMatchCache = nil }
     }
     /// Only offsets into the current vault. Never keep a second copy of credentials after lock.
-    @ObservationIgnored var frontTabMatches: (host: String, groups: [Set<String>], indices: [Int])?
+    @ObservationIgnored var frontTabMatches: (host: String, page: URL?, groups: [Set<String>], indices: [Int])?
     /// The same for the window's title (see WindowTitleRules).
     @ObservationIgnored var titleMatchCache: (title: String, general: AutoTypeRule?, matches: [WindowTitleMatch])?
     /// Items picked together in the list (⌘-click, ⇧-click, ⌘A) for one action on all of them.
@@ -2337,6 +2337,38 @@ final class AppModel {
         } catch { revert(); _ = failed(error) }
     }
 
+    /// The file Send waiting for its password, or for a yes to spending one of its limited views.
+    var downloadingSend: SendItem?
+    var sendFileBusy: Set<String> = []
+
+    /// Saves a file Send's contents, asking first only when there's something to ask.
+    func downloadSendFile(_ send: SendItem) {
+        if send.hasPassword || send.maxAccessCount != nil {
+            downloadingSend = send
+        } else {
+            Task { await saveSendFile(send, password: nil) }
+        }
+    }
+
+    func saveSendFile(_ send: SendItem, password: String?) async {
+        guard !sendFileBusy.contains(send.id) else { return }
+        guard let session = session(for: send.accountId) else { _ = offline(); return }
+        let fileName = send.fileName ?? send.name
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = fileName
+        // Chosen before downloading, so cancelling here doesn't use up a view.
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        sendFileBusy.insert(send.id)
+        defer { sendFileBusy.remove(send.id) }
+        noteActivity()
+        do {
+            try await session.sendFileContents(send, password: password).write(to: url, options: .atomic)
+            flash(String(localized: "Saved “\(fileName)”"))
+        } catch { _ = failed(error); return }
+        // The view count just changed. The file is already saved, so a failed sync isn't worth an error.
+        try? await session.refresh()
+    }
+
     // MARK: Attachments
 
     /// Decrypted copy being previewed with Quick Look; deleted when the preview closes or on lock.
@@ -2858,6 +2890,7 @@ final class AppModel {
         // Send just made; both must not outlive the lock.
         closeSendComposer()
         createdSend = nil
+        downloadingSend = nil
     }
 
     func cancelChallenge() {

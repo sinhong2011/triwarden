@@ -1,13 +1,15 @@
 import AppKit
 import SwiftUI
+import VaultwardenAPI
 
 struct WebsiteDetailRow: View {
     let address: String
     let index: Int
+    var match: URIMatch?
     @State private var openHovered = false
 
     private var url: URL? {
-        URL(string: address.contains("://") ? address : "https://" + address)
+        VaultItem.link(address)
     }
 
     var body: some View {
@@ -24,6 +26,10 @@ struct WebsiteDetailRow: View {
                     addressText
                     actions
                 }
+            }
+            // Only when it was changed: it explains why a login isn't offered somewhere.
+            if let match, match != .domain {
+                Text(URIMatch.explanation(match)).font(.caption).foregroundStyle(.secondary)
             }
         }
         .padding(.horizontal, 16).padding(.vertical, 13)

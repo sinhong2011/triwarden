@@ -20,7 +20,7 @@
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
   <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a>
+  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -97,8 +97,8 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
 - A command palette from anywhere (⇧⌘Space in any app, Triwarden included, or a shortcut you choose) to find any item, jump to a setting, or run any
   command. Called over a browser or an app, it puts that page's (or app's) logins first, and ↵ types the username
   and password in, like KeePass auto-type (⌃↵ username, ⌥↵ password, ⇧ also submits). The menu bar panel shows the
-  page's logins too. It can also find the login by the window's title and answer `sudo` in a terminal. See
-  [Auto-type by window title](docs/auto-type.md).
+  page's logins too. A login whose first website is `ssh://root@web-1` is a server: ⌘O connects to it. It can also find
+  the login by the window's title and answer `sudo` in a terminal. See [Auto-type by window title](docs/auto-type.md).
 - Global shortcuts you set in Settings › Shortcuts: the palette, fill the page or app you're in (⌥⌘\\ types its
   only login), show the window, copy a new password, lock. Menu shortcuts change in System Settings like any app's.
 - A menu bar panel with the item you need, one-time codes and the generator.
@@ -117,6 +117,9 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   (connect them in Settings). On sign-up forms it suggests a strong password and your email or a private
   `you+tag@` address, then asks "Save this login?" in the page.
   Passkey sign-in uses macOS System AutoFill; it is not yet handled by the browser extension.
+- When a site has no login, search the whole vault from the page: fill once, or fill and remember the site
+- Logins match their whole base domain, as in Bitwarden (`www.example.com` fills on `login.example.com`), with match
+  detection per website: base domain, host, exact, starts with, regular expression or never
 - App Intents and Shortcuts; a `tw` command-line tool; in-app Reduce motion and Reduce transparency modes in Settings › General; and an option to hide Triwarden from screenshots, recordings and screen sharing.
 
 **Security tools**
@@ -301,7 +304,7 @@ technical reference and threat model, and explains how to report a vulnerability
 
 The app provides VoiceOver labels, keyboard shortcuts, Increase Contrast and Reduce Motion support.
 Validation limits and remaining gaps are documented in
-[ACCESSIBILITY.md](ACCESSIBILITY.md). The app speaks English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski and ไทย.
+[ACCESSIBILITY.md](ACCESSIBILITY.md). The app speaks English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська and ไทย.
 
 ## Support
 
