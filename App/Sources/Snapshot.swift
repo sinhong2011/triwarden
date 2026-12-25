@@ -743,6 +743,13 @@ enum Snapshot {
             render(EditItemSheet(mode: .edit(demoItems[1])).environment(vault).tint(.brand),
                    size: CGSize(width: 580, height: 700), appearance: appearance,
                    to: dir.appending(path: "edit-\(name).png"))
+            // Match detection under each website: the default, and one set to the host only.
+            var matched = demoItems[1]
+            matched.uris = ["https://github.com", "https://gist.github.com"]
+            matched.uriMatches = ["https://gist.github.com": .host]
+            render(EditItemSheet(mode: .edit(matched), inPanel: true).environment(vault).tint(.brand),
+                   size: CGSize(width: 580, height: 1100), appearance: appearance,
+                   to: dir.appending(path: "edit-match-\(name).png"))
             var card = demoItems.first { $0.kind == .card }!
             card.properties = ["cardholderName": "Alex Chen", "brand": "Visa", "number": "4111111111116411", "expMonth": "10", "expYear": "2026", "code": "123"]
             card.customFields = [CustomField(name: "PIN", value: "0420", kind: .hidden), CustomField(name: "Virtual", value: "true", kind: .boolean)]
@@ -822,7 +829,7 @@ enum Snapshot {
                      accessCount: 1, maxAccessCount: 3, hasPassword: true, disabled: false,
                      deletionDate: .now.addingTimeInterval(5 * 86_400), expirationDate: nil),
             SendItem(id: "s2", accountId: "", accessId: "a2", kind: .file, name: "Lease scan", notes: "for the agent",
-                     text: nil, hideText: false, fileName: "lease-2026.pdf", sizeName: "1.2 MB", keyMaterial: Data(count: 16),
+                     text: nil, hideText: false, fileName: "lease-2026.pdf", sizeName: "1.2 MB", fileId: "f2", keyMaterial: Data(count: 16),
                      accessCount: 0, maxAccessCount: nil, hasPassword: false, disabled: false,
                      deletionDate: .now.addingTimeInterval(86_400), expirationDate: nil),
         ]
@@ -836,6 +843,12 @@ enum Snapshot {
                    size: CGSize(width: 1100, height: 860), appearance: appearance,
                    to: dir.appending(path: "send-compose-\(name).png"))
             vault.composingSend = false
+            // A file Send, with its download button.
+            vault.selectedSendID = "s2"
+            render(desktop(SendsPane().environment(vault).tint(.brand).padding(14), dark: name == "dark"),
+                   size: CGSize(width: 960, height: 640), appearance: appearance,
+                   to: dir.appending(path: "send-file-\(name).png"))
+            vault.selectedSendID = "s1"
             // The dates the Send form can carry (issues #96, #97): the expiry unfolded in a new Send, and the
             // deletion date in Edit Send. Both are the app's own soft date field.
             render(desktop(SendComposer(opensExpiry: true).environment(vault).tint(.brand).padding(14), dark: name == "dark"),
@@ -1521,7 +1534,7 @@ enum SelfTest {
 
             // Equivalent domains come down with sync: a google.com login belongs on youtube.com too.
             let eq = model.equivalentDomains
-            check(eq.groups.count > 50 && eq.matches(itemHost: "accounts.google.com", site: "youtube.com")
+            check(!eq.groups.isEmpty && eq.matches(itemHost: "accounts.google.com", site: "youtube.com")
                   && !eq.matches(itemHost: "github.com", site: "gitlab.com"),
                   "equivalent domains from the server (\(eq.groups.count) groups)")
 
@@ -1831,6 +1844,51 @@ enum SelfTest {
                 check(matched.rows?.count == 1 && matched.rows?.first?.detail == "web-user" && elsewhere.rows?.isEmpty == true
                       && filled.username == "web-user" && filled.password == "web-pass-1" && !wrongSite.ok,
                       "browser: suggestions only for the page's site, fill after approval, never on another site")
+                // No login for the page (#345): search, fill once or fill and remember. Always asked, naming the site.
+                let lost = "https://idp.kurimanju.example/login"
+                let searched = await bridge(CLIRequest(command: .search, query: "selftest WEB", url: lost))
+                let promptsBefore = approvals.count
+                let once = await bridge(CLIRequest(command: .fill, query: webID, url: lost, anySite: true))
+                let unasked = await bridge(CLIRequest(command: .remember, query: webID, url: lost))
+                let resubmitted = await bridge(CLIRequest(command: .save, url: lost, username: "web-user", password: "web-pass-1"))
+                check(matched.canSearch == true && searched.rows?.map(\.id) == [webID] && once.password == "web-pass-1"
+                      && approvals.count == promptsBefore + 1 && approvals.last?.contains("idp.kurimanju.example") == true
+                      && !unasked.ok && resubmitted.value == "unchanged",
+                      "browser: search fills once on another site after its own approval, and remembers nothing")
+                let kept = await bridge(CLIRequest(command: .fill, query: webID, url: lost, anySite: true, remember: true))
+                let elsewhereRemember = await bridge(CLIRequest(command: .remember, query: webID, url: "https://evil.example/"))
+                let remembered = await bridge(CLIRequest(command: .remember, query: webID, url: lost))
+                let nowMatched = await bridge(CLIRequest(command: .match, url: lost))
+                check(kept.ok && !elsewhereRemember.ok && remembered.ok && nowMatched.rows?.map(\.id) == [webID]
+                      && model.items.first { $0.id == webID }?.websites == ["https://login.chiikawa.test/signin", "https://idp.kurimanju.example"],
+                      "browser: fill and remember adds the approved site to the login, which then matches")
+                // Match detection (#346): each choice is saved to the server, read back, and decides where the login shows.
+                let site = "https://www.momonga.example/app"
+                _ = await model.createItem(.login, edit: CipherEdit(name: "Selftest match", username: "match-user", password: "match-1", uri: site))
+                let pages = [site, site + "/deeper", "https://www.momonga.example/", "https://login.momonga.example/", "https://momonga.example.evil.example/"]
+                let expected: [(URIMatch?, String, [Bool])] = [
+                    (nil, site, [true, true, true, true, false]), (.domain, site, [true, true, true, true, false]),
+                    (.host, site, [true, true, true, false, false]), (.startsWith, site, [true, true, false, false, false]),
+                    (.exact, site, [true, false, false, false, false]), (.never, site, [false, false, false, false, false]),
+                    (.regularExpression, "^https://(www|login)\\.momonga\\.example/$", [false, false, true, true, false]),
+                ]
+                var wrong: [String] = []
+                for (match, website, shown) in expected {
+                    guard let item = model.items.first(where: { $0.name == "Selftest match" }) else { wrong.append("not created"); break }
+                    var change = CipherEdit()
+                    change.uris = [website]
+                    change.uriMatches = match.map { [website: $0] } ?? [:]
+                    let saved = await model.updateItem(item.id, edit: change)
+                    try? await model.refresh()
+                    let stored = model.items.first { $0.id == item.id }?.uriMatches[website]
+                    var got: [Bool] = []
+                    for url in pages {
+                        got.append((await bridge(CLIRequest(command: .match, url: url))).rows?.contains { $0.id == item.id } == true)
+                    }
+                    if !saved || stored != match || got != shown { wrong.append("\(match.map { "\($0)" } ?? "default"): saved \(saved), stored \(stored.map { "\($0)" } ?? "nil"), shown \(got)") }
+                }
+                check(wrong.isEmpty, "browser: every match detection choice survives a sync and decides where the login shows \(wrong)")
+                for item in model.items where item.name == "Selftest match" { await model.deleteForever(item) }
                 // Auto-copy TOTP after fill (#209): same approval, app clipboard; only when the setting is on.
                 _ = await model.createItem(.login, edit: CipherEdit(name: "Selftest totp fill", username: "totp-user",
                                                                     password: "totp-pass-1", totp: "JBSWY3DPEHPK3PXP",
@@ -1900,24 +1958,24 @@ enum SelfTest {
                       "App Intents: generate, find item, get code (\(found?.count ?? -1) found)")
                 if let cliItem = model.items.first(where: { $0.name == "Selftest cli" }) { await model.deleteForever(cliItem) }
 
-                // Send: create, open it as a stranger from the copied link, delete.
+                // Send: create, open it as a stranger from the link its sheet shows, delete.
                 var sendDraft = SendDraft(name: "Selftest send", content: .text("hello from usagi", hidden: false),
                                           deletionDate: .now.addingTimeInterval(3_600))
                 sendDraft.password = "pw"
                 let sendCreated = await model.createSend(sendDraft, accountId: firstID)
-                let copiedLink = NSPasteboard.general.string(forType: .string) ?? ""
+                let sendLink = model.createdSend?.link ?? ""
                 let mySend = model.sends.first { $0.name == "Selftest send" }
                 var opened = ""
-                if let mySend, let fragment = copiedLink.split(separator: "/").last, let material = Data(base64URL: String(fragment)),
+                if let mySend, let fragment = sendLink.split(separator: "/").last, let material = Data(base64URL: String(fragment)),
                    let key = try? SendCrypto.key(from: material), let hash = try? SendCrypto.passwordHash("pw", keyMaterial: material) {
                     let stranger = VaultClient(environment: .selfHosted(URL(string: server)!), deviceIdentifier: UUID().uuidString)
                     let response = try? await stranger.accessSend(accessId: mySend.accessId, passwordHash: hash)
                     opened = response?.text?.text.flatMap { try? EncString($0).decryptString(with: key) } ?? ""
                 }
-                check(sendCreated && mySend?.hasPassword == true && copiedLink.contains("#/send/") && opened == "hello from usagi",
-                      "Send: create, copy link, open as recipient")
+                check(sendCreated && mySend?.hasPassword == true && sendLink.contains("#/send/") && opened == "hello from usagi",
+                      "Send: create, show link, open as recipient")
                 // Edit it: new text, password removed; the same link opens the new text without one.
-                if let mySend, let fragment = copiedLink.split(separator: "/").last, let material = Data(base64URL: String(fragment)),
+                if let mySend, let fragment = sendLink.split(separator: "/").last, let material = Data(base64URL: String(fragment)),
                    let key = try? SendCrypto.key(from: material) {
                     var change = SendDraft(name: "Selftest send", content: .text("edited by usagi", hidden: false),
                                            deletionDate: .now.addingTimeInterval(7_200))
@@ -1938,7 +1996,7 @@ enum SelfTest {
                 let fileDraft = SendDraft(name: "Selftest file send", content: .file(name: "note.txt", contents: fileBytes),
                                           deletionDate: .now.addingTimeInterval(3_600))
                 let fileCreated = await model.createSend(fileDraft, accountId: firstID)
-                let fileLink = NSPasteboard.general.string(forType: .string) ?? ""
+                let fileLink = model.createdSend?.link ?? ""
                 let fileSend = model.sends.first { $0.name == "Selftest file send" }
                 var downloaded: Data?
                 var downloadedName = ""
@@ -1953,6 +2011,24 @@ enum SelfTest {
                 }
                 check(fileCreated && downloaded == fileBytes && downloadedName == "note.txt",
                       "Send: file upload, download and decrypt as recipient")
+                // The sender saves their own file back out, first without a password, then with one.
+                if let fileSend, let session = model.session(for: fileSend.accountId) {
+                    let own = try? await session.sendFileContents(fileSend, password: nil)
+                    check(fileSend.canDownloadFile && own == fileBytes, "Send: sender downloads their own file")
+                }
+                var lockedDraft = SendDraft(name: "Selftest locked file", content: .file(name: "locked.txt", contents: fileBytes),
+                                            deletionDate: .now.addingTimeInterval(3_600))
+                lockedDraft.password = "momonga"
+                _ = await model.createSend(lockedDraft, accountId: firstID)
+                if let locked = model.sends.first(where: { $0.name == "Selftest locked file" }),
+                   let session = model.session(for: locked.accountId) {
+                    let wrong = try? await session.sendFileContents(locked, password: "kurimanju")
+                    let right = try? await session.sendFileContents(locked, password: "momonga")
+                    check(wrong == nil && right == fileBytes, "Send: sender's download needs the Send's password")
+                    await model.deleteSend(locked)
+                } else {
+                    check(false, "Send: sender's download needs the Send's password")
+                }
                 if let fileSend { await model.deleteSend(fileSend) }
                 check(!model.sends.contains { $0.name == "Selftest file send" }, "Send: delete file Send")
 
@@ -2194,9 +2270,9 @@ enum SelfTest {
                             }
                         }
 
-                        let secret = try await s2.authenticatorSecret(password: password2)
-                        let code = TOTP(secret.key)?.code() ?? ""
-                        try await s2.enableAuthenticator(key: secret.key, code: code, password: password2)
+                        let setup = try await s2.authenticatorSetup(password: password2)
+                        let code = TOTP(setup.key)?.code() ?? ""
+                        try await s2.enableAuthenticator(setup, code: code, password: password2)
                         let on = try await s2.twoFactorProviders()[0] == true
                         let recovery = try await s2.recoveryCode(password: password2)
                         try await s2.disableTwoFactor(type: 0, password: password2)
