@@ -120,6 +120,36 @@ struct DevServerTests {
         #expect(restored.excludedBuiltInTypes == original.excludedBuiltInTypes)
     }
 
+    /// Two-step login by authenticator: on with a code, then off. Old and new servers confirm it's you differently.
+    @Test(arguments: DevServer.ports)
+    func authenticatorOnAndOff(port: Int) async throws {
+        let client = try DevServer.client(port: port)
+        let email = "hachiware@chiikawarden.test"
+        let login = try await client.loginDetailed(email: email, password: DevServer.password)
+        let hash = try KDF.masterPasswordHash(masterKey: KDF.masterKey(password: DevServer.password, email: email, config: login.kdf),
+                                              password: DevServer.password)
+        let setup = try await client.authenticatorSetup(masterPasswordHash: hash)
+        try #require(!setup.enabled)
+        let code = try #require(TOTP(setup.key)).code()
+        if setup.verificationToken != nil {
+            // An expired token fails the same way as one the server can't read.
+            let stale = try #require(AuthenticatorSetup(["key": setup.key, "userVerificationToken": "stale"]))
+            let refusal = await #expect(throws: APIError.self) {
+                try await client.enableAuthenticator(stale, code: code, masterPasswordHash: hash)
+            }
+            #expect(refusal?.isExpiredVerification == true)
+        }
+        do {
+            try await client.enableAuthenticator(setup, code: code, masterPasswordHash: hash)
+            #expect(try await client.twoFactorProviders()[0] == true)
+        } catch {
+            try? await client.disableTwoFactor(type: 0, masterPasswordHash: hash)
+            throw error
+        }
+        try await client.disableTwoFactor(type: 0, masterPasswordHash: hash)
+        #expect(try await client.twoFactorProviders()[0] != true)
+    }
+
     @Test(arguments: DevServer.ports)
     func pbkdf2LoginAndSync(port: Int) async throws {
         let client = try DevServer.client(port: port)
