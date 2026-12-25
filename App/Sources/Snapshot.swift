@@ -732,6 +732,13 @@ enum Snapshot {
             render(EditItemSheet(mode: .edit(demoItems[1])).environment(vault).tint(.brand),
                    size: CGSize(width: 580, height: 700), appearance: appearance,
                    to: dir.appending(path: "edit-\(name).png"))
+            // Match detection under each website: the default, and one set to the host only.
+            var matched = demoItems[1]
+            matched.uris = ["https://github.com", "https://gist.github.com"]
+            matched.uriMatches = ["https://gist.github.com": .host]
+            render(EditItemSheet(mode: .edit(matched), inPanel: true).environment(vault).tint(.brand),
+                   size: CGSize(width: 580, height: 1100), appearance: appearance,
+                   to: dir.appending(path: "edit-match-\(name).png"))
             var card = demoItems.first { $0.kind == .card }!
             card.properties = ["cardholderName": "Alex Chen", "brand": "Visa", "number": "4111111111116411", "expMonth": "10", "expYear": "2026", "code": "123"]
             card.customFields = [CustomField(name: "PIN", value: "0420", kind: .hidden), CustomField(name: "Virtual", value: "true", kind: .boolean)]

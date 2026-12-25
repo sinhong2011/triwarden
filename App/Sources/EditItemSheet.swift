@@ -819,7 +819,6 @@ struct EditItemSheet: View {
         let row = site.wrappedValue
         return VStack(alignment: .leading, spacing: 4) {
             websiteInput(site)
-            if !row.website.isEmpty { matchMenu(site) }
             if savesSiteOnly, row.match?.usesFullAddress != true, let trimmed = WebsiteSiteOnly.trimmed(row.text) {
                 Text("Will be saved as \(trimmed)")
                     .font(.caption).foregroundStyle(.secondary)
@@ -829,44 +828,25 @@ struct EditItemSheet: View {
         }
     }
 
-    /// When this website offers the login. Quiet until it is changed from the default.
-    private func matchMenu(_ site: Binding<WebsiteRow>) -> some View {
-        let current = site.wrappedValue.match
-        func option(_ match: URIMatch?) -> some View {
-            Toggle(isOn: Binding(get: { current == match }, set: { if $0 { site.match.wrappedValue = match } })) {
-                Text(URIMatch.title(match))
-                Text(URIMatch.explanation(match))
-            }
-        }
-        return Menu {
-            option(nil)
-            ForEach([URIMatch.domain, .host, .exact, .never], id: \.self) { option($0) }
-            Section("Advanced") {
-                ForEach([URIMatch.startsWith, .regularExpression], id: \.self) { option($0) }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Text("Match detection")
-                Text(URIMatch.title(current)).foregroundStyle(current == nil ? .secondary : .primary)
-                Image(systemName: "chevron.up.chevron.down").font(.system(size: 8, weight: .semibold))
-            }
-            .font(.caption).foregroundStyle(.secondary)
-            .contentShape(.rect)
-        }
-        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
-        .padding(.leading, 2)
-        .help(Text(URIMatch.explanation(current)))
-        .accessibilityLabel(Text("Match detection"))
-        .accessibilityValue(Text(URIMatch.title(current)))
-    }
-
     private func websiteInput(_ site: Binding<WebsiteRow>) -> some View {
         let row = site.wrappedValue
-        return HStack(spacing: 8) {
-            TextField("Website", text: site.text, prompt: Text(verbatim: "https://example.com"))
-                .textFieldStyle(SoftFieldStyle())
-                .textContentType(.URL)
-                .focused($focusedWebsite, equals: row.id)
+        return HStack(alignment: .top, spacing: 8) {
+            // One soft field: the address, and under a hairline when the login is offered there.
+            VStack(spacing: 0) {
+                TextField("Website", text: site.text, prompt: Text(verbatim: "https://example.com"))
+                    .textFieldStyle(.plain)
+                    .textContentType(.URL)
+                    .focused($focusedWebsite, equals: row.id)
+                    .padding(.horizontal, 12)
+                    .frame(height: 38)
+                if !row.website.isEmpty {
+                    WebsiteMatchRow(match: site.match).transition(.opacity)
+                }
+            }
+            .background(Color.formInputFill)
+            .clipShape(.rect(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
+            .animation(websiteAnimation, value: row.website.isEmpty)
             if let undo = siteOnlyUndo, undo.id == row.id, undo.trimmed == row.text {
                 Button {
                     withAnimation(websiteAnimation) { site.text.wrappedValue = undo.original; siteOnlyUndo = nil }
@@ -1621,6 +1601,54 @@ enum DocumentFormLayout {
                     Group(title: "Passport", rows: rows([["passportNumber", "passportType"], ["issuingCountry", "issuingAuthority"],
                                                         ["issueDate", "expirationDate"], ["nationalIdentificationNumber"]]))]
         default: return []
+        }
+    }
+}
+
+/// The lower half of a website's field: its match detection, as a full-width row that opens the choices. Quiet while
+/// it is the default.
+private struct WebsiteMatchRow: View {
+    @Binding var match: URIMatch?
+    @State private var hovering = false
+
+    var body: some View {
+        Menu {
+            option(nil)
+            ForEach([URIMatch.domain, .host, .exact, .never], id: \.self) { option($0) }
+            Section("Advanced") {
+                ForEach([URIMatch.startsWith, .regularExpression], id: \.self) { option($0) }
+            }
+        } label: {
+            HStack(spacing: 8) {
+                Text("Match detection").foregroundStyle(.secondary)
+                Spacer(minLength: 8)
+                Text(URIMatch.title(match))
+                    .fontWeight(match == nil ? .regular : .medium)
+                    .foregroundStyle(match == nil ? .secondary : .primary)
+                Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
+            }
+            .font(.system(size: 12))
+            .lineLimit(1)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(Color.primary.opacity(hovering ? 0.05 : 0))
+            .overlay(alignment: .top) { Rectangle().fill(Color(nsColor: .separatorColor)).frame(height: 1) }
+            .contentShape(.rect)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.15), value: hovering)
+        .help(Text(URIMatch.explanation(match)))
+        .accessibilityLabel(Text("Match detection"))
+        .accessibilityValue(Text(URIMatch.title(match)))
+    }
+
+    private func option(_ value: URIMatch?) -> some View {
+        Toggle(isOn: Binding(get: { match == value }, set: { if $0 { match = value } })) {
+            Text(URIMatch.title(value))
+            Text(URIMatch.explanation(value))
         }
     }
 }
