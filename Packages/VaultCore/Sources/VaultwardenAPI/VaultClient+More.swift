@@ -238,17 +238,23 @@ extension VaultClient {
         try await callJSON("POST", "two-factor/get-recover", json: ["masterPasswordHash": masterPasswordHash])["code"] as? String
     }
 
-    public func emailTwoFactor(masterPasswordHash: String) async throws(APIError) -> (email: String?, enabled: Bool) {
-        let answer = try await callJSON("POST", "two-factor/get-email", json: ["masterPasswordHash": masterPasswordHash])
-        return (answer["email"] as? String, answer["enabled"] as? Bool ?? false)
-    }
-
+    /// Emails a code to `email`, the first step of turning email codes on.
     public func sendTwoFactorEmail(to email: String, masterPasswordHash: String) async throws(APIError) {
-        try await call("POST", "two-factor/send-email", json: ["email": email, "masterPasswordHash": masterPasswordHash])
+        try await call("POST", "two-factor/send-email", json: emailSetupBody(["email": email], masterPasswordHash))
     }
 
     public func enableEmailTwoFactor(email: String, code: String, masterPasswordHash: String) async throws(APIError) {
-        try await call("PUT", "two-factor/email", json: ["email": email, "token": code, "masterPasswordHash": masterPasswordHash])
+        try await call("PUT", "two-factor/email", json: emailSetupBody(["email": email, "token": code], masterPasswordHash))
+    }
+
+    /// `fields` with the proof each server wants: older ones the password, newer ones a token from `get-email`. Asked for
+    /// at each step, because the token can run out while the email is on its way.
+    private func emailSetupBody(_ fields: [String: String], _ masterPasswordHash: String) async throws(APIError) -> [String: String] {
+        var body = fields
+        body["masterPasswordHash"] = masterPasswordHash
+        let answer = try await callJSON("POST", "two-factor/get-email", json: ["masterPasswordHash": masterPasswordHash])
+        body["userVerificationToken"] = answer["userVerificationToken"] as? String
+        return body
     }
 }
 

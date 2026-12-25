@@ -29,6 +29,7 @@ private final class TwoFactorStub: URLProtocol, @unchecked Sendable {
         case "POST get-authenticator": (200, #"{"Enabled":false,"Key":"OLDKEY","Object":"twoFactorAuthenticator"}"#)
         case "POST get-email" where nested:
             (200, #"{"email":{"enabled":true,"email":"usagi@example.com"},"userVerificationToken":"proof"}"#)
+        case "POST get-email": (200, #"{"Email":null,"Enabled":false,"Object":"twoFactorEmail"}"#)
         case "POST get-webauthn" where nested:
             (200, #"{"webAuthn":{"enabled":true,"keys":[]},"userVerificationToken":"proof"}"#)
         case "PUT disable" where nested: (404, #"{"error":{"code":404,"description":"The requested resource could not be found."}}"#)
@@ -73,6 +74,21 @@ private final class TwoFactorStub: URLProtocol, @unchecked Sendable {
         var expected = ["key": key, "token": "123456", "masterPasswordHash": "hash"]
         expected["userVerificationToken"] = token
         #expect(body as? [String: String] == expected)
+    }
+
+    @Test(arguments: [("flat-email.test", nil), ("nested-email.test", "proof")] as [(String, String?)])
+    func emailSetup(host: String, token: String?) async throws {
+        let client = client(host)
+        try await client.sendTwoFactorEmail(to: "usagi@example.com", masterPasswordHash: "hash")
+        try await client.enableEmailTwoFactor(email: "usagi@example.com", code: "123456", masterPasswordHash: "hash")
+        let sent = TwoFactorStub.requests(host)
+        // A fresh token for each step: the first can run out while the email is on its way.
+        #expect(sent.map(\.0) == ["POST get-email", "POST send-email", "POST get-email", "PUT email"])
+        var expected = ["email": "usagi@example.com", "masterPasswordHash": "hash"]
+        expected["userVerificationToken"] = token
+        #expect(sent[1].1 as? [String: String] == expected)
+        expected["token"] = "123456"
+        #expect(sent[3].1 as? [String: String] == expected)
     }
 
     /// Never an empty setup key on screen.
