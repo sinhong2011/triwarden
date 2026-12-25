@@ -20,6 +20,15 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         /// updates or empty for a new one, `detail` = username), shown in the page. With `query` (a row id) it answers
         /// that one: `field` "save" saves it, anything else is Not Now.
         case pending
+
+        /// Whether the browser extension may send it. The one list for the app, `tw` (Chrome, Firefox) and Safari's
+        /// handler, which each refuse anything else.
+        public var isForBrowser: Bool {
+            switch self {
+            case .match, .fill, .save, .search, .remember, .copy, .generate, .pending: true
+            case .status, .list, .get, .code, .lock: false
+            }
+        }
     }
     public var command: Command
     public var query: String?

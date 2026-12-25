@@ -1838,6 +1838,33 @@ enum SelfTest {
                 check(kept.ok && !elsewhereRemember.ok && remembered.ok && nowMatched.rows?.map(\.id) == [webID]
                       && model.items.first { $0.id == webID }?.websites == ["https://login.chiikawa.test/signin", "https://idp.kurimanju.example"],
                       "browser: fill and remember adds the approved site to the login, which then matches")
+                // Match detection (#346): each choice is saved to the server, read back, and decides where the login shows.
+                let site = "https://www.momonga.example/app"
+                _ = await model.createItem(.login, edit: CipherEdit(name: "Selftest match", username: "match-user", password: "match-1", uri: site))
+                let pages = [site, site + "/deeper", "https://www.momonga.example/", "https://login.momonga.example/", "https://momonga.example.evil.example/"]
+                let expected: [(URIMatch?, String, [Bool])] = [
+                    (nil, site, [true, true, true, true, false]), (.domain, site, [true, true, true, true, false]),
+                    (.host, site, [true, true, true, false, false]), (.startsWith, site, [true, true, false, false, false]),
+                    (.exact, site, [true, false, false, false, false]), (.never, site, [false, false, false, false, false]),
+                    (.regularExpression, "^https://(www|login)\\.momonga\\.example/$", [false, false, true, true, false]),
+                ]
+                var wrong: [String] = []
+                for (match, website, shown) in expected {
+                    guard let item = model.items.first(where: { $0.name == "Selftest match" }) else { wrong.append("not created"); break }
+                    var change = CipherEdit()
+                    change.uris = [website]
+                    change.uriMatches = match.map { [website: $0] } ?? [:]
+                    let saved = await model.updateItem(item.id, edit: change)
+                    try? await model.refresh()
+                    let stored = model.items.first { $0.id == item.id }?.uriMatches[website]
+                    var got: [Bool] = []
+                    for url in pages {
+                        got.append((await bridge(CLIRequest(command: .match, url: url))).rows?.contains { $0.id == item.id } == true)
+                    }
+                    if !saved || stored != match || got != shown { wrong.append("\(match.map { "\($0)" } ?? "default"): saved \(saved), stored \(stored.map { "\($0)" } ?? "nil"), shown \(got)") }
+                }
+                check(wrong.isEmpty, "browser: every match detection choice survives a sync and decides where the login shows \(wrong)")
+                for item in model.items where item.name == "Selftest match" { await model.deleteForever(item) }
                 // Auto-copy TOTP after fill (#209): same approval, app clipboard; only when the setting is on.
                 _ = await model.createItem(.login, edit: CipherEdit(name: "Selftest totp fill", username: "totp-user",
                                                                     password: "totp-pass-1", totp: "JBSWY3DPEHPK3PXP",
