@@ -28,6 +28,8 @@ struct VaultItem: Identifiable, Hashable {
     var uri: String?
     /// Every website on the login, in order.
     var uris: [String] = []
+    /// Match detection of the websites that have one set. The others use the default, the base domain.
+    var uriMatches: [String: URIMatch] = [:]
     var favorite: Bool
     var hasPasskey = false
     var folderId: String?
@@ -103,15 +105,16 @@ struct VaultItem: Identifiable, Hashable {
     /// has no place on a site with the same host.
     var hosts: [String] {
         var seen = Set<String>()
-        var out: [String] = []
-        for raw in websites {
-            let address = raw.contains("://") ? raw : "https://\(raw)"
-            guard let url = URL(string: address), ["http", "https"].contains(url.scheme?.lowercased()),
-                  let host = url.host()?.lowercased(), seen.insert(host).inserted else { continue }
-            out.append(host)
-        }
-        if websites.isEmpty, let host = host?.lowercased() { out.append(host) }
+        let out = websites.compactMap { Self.websiteURL($0)?.host()?.lowercased() }.filter { seen.insert($0).inserted }
+        if websites.isEmpty, let host = host?.lowercased() { return [host] }
         return out
+    }
+
+    /// A saved web page as a URL, adding https:// to a bare host. Non-web addresses such as `ssh://` return nil.
+    static func websiteURL(_ website: String) -> URL? {
+        guard let url = URL(string: website.contains("://") ? website : "https://" + website),
+              ["http", "https"].contains(url.scheme?.lowercased()) else { return nil }
+        return url
     }
 
     /// Extra fields for non-login kinds (card, identity, SSH key, documents), in display order.
@@ -142,7 +145,7 @@ struct VaultItem: Identifiable, Hashable {
     static func == (a: Self, b: Self) -> Bool {
         a.id == b.id && a.revised == b.revised && a.favorite == b.favorite && a.isDeleted == b.isDeleted
             && a.archived == b.archived && a.name == b.name && a.username == b.username && a.password == b.password
-            && a.notes == b.notes && a.totpSecret == b.totpSecret && a.uri == b.uri && a.uris == b.uris && a.folderId == b.folderId
+            && a.notes == b.notes && a.totpSecret == b.totpSecret && a.uri == b.uri && a.uris == b.uris && a.uriMatches == b.uriMatches && a.folderId == b.folderId
             && a.folderName == b.folderName && a.organizationId == b.organizationId && a.collectionIds == b.collectionIds
             && a.reprompt == b.reprompt && a.properties == b.properties && a.customFields == b.customFields
             && a.attachments == b.attachments && a.passwordHistory == b.passwordHistory && a.passwordRevised == b.passwordRevised && a.deleted == b.deleted && a.reuseCount == b.reuseCount
@@ -253,6 +256,8 @@ struct SendItem: Identifiable, Hashable, Sendable {
     var hideText: Bool
     var fileName: String?
     var sizeName: String?
+    /// The server's id for a file Send's contents, needed to download them.
+    var fileId: String?
     /// Decrypted fields for an Item Send (`type == 2`), unsealed from `send.data.data`.
     var itemFields: [ItemField] = []
     /// Goes in the link's fragment; derives the Send key.
@@ -269,4 +274,11 @@ struct SendItem: Identifiable, Hashable, Sendable {
 
     var isExpired: Bool { expirationDate.map { $0 < .now } ?? false }
     var isUsedUp: Bool { maxAccessCount.map { accessCount >= $0 } ?? false }
+
+    /// The server hands out a Send's file only the way a recipient gets it, so one that no longer opens can't be
+    /// downloaded by its owner either, nor can one that asks for an emailed code.
+    var canDownloadFile: Bool {
+        kind == .file && fileId != nil && !disabled && !isExpired && !isUsedUp
+            && (authType == SendAuthType.none || authType == SendAuthType.password)
+    }
 }
