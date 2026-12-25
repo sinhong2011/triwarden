@@ -3745,7 +3745,7 @@ struct ItemDetail: View {
 
                 VStack(spacing: 0) {
                     ForEach(Array(item.websites.enumerated()), id: \.offset) { index, address in
-                        WebsiteDetailRow(address: address, index: index)
+                        WebsiteDetailRow(address: address, index: index, match: item.uriMatches[address])
                             .overlay(alignment: .top) {
                                 if index > 0 { Divider().opacity(0.6).padding(.leading, 16) }
                             }
