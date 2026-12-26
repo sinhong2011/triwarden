@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="Icono de la aplicación Triwarden">
+  <img src="../images/icon.png" width="128" height="128" alt="Icono de la aplicación Triwarden">
 </p>
 
 <h1 align="center">Triwarden</h1>
@@ -10,13 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.zh-Hant.md">繁體中文</a> ·
-  <a href="README.zh-HK.md">粵語</a> · <a href="README.zh-Hans.md">简体中文</a> ·
-  <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> ·
-  <a href="README.fr.md">Français</a> · Español ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-Hant.md">繁體中文</a> ·
+  <a href="README.zh-HK.md">粵語</a> ·
+  <a href="README.zh-Hans.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  <a href="README.fr.md">Français</a> ·
+  Español ·
   <a href="README.de.md">Deutsch</a> ·
-  <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
+  <a href="README.tr.md">Türkçe</a> ·
+  <a href="README.pl.md">Polski</a> ·
+  <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -25,16 +30,16 @@
 
 <p align="center">
   <a href="https://github.com/sinhong2011/triwarden/actions/workflows/ci.yml"><img src="https://github.com/sinhong2011/triwarden/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Licencia: GPL-3.0"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Licencia: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26 o posterior">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&amp;logoColor=white" alt="Swift 6">
 </p>
 
 <p align="center">
-  <img src="promo/public/shots/vault-dark.png" width="820" alt="La bóveda de Triwarden en tema oscuro">
+  <img src="../../promo/public/shots/vault-dark.png" width="820" alt="La bóveda de Triwarden en tema oscuro">
 </p>
 
-> Esta traducción se sincronizó con el [README en inglés](README.md) el 22 de noviembre de 2026. La versión inglesa mantiene la lista completa de funciones y detalles técnicos.
+> Esta traducción se sincronizó con el [README en inglés](../../README.md) el 22 de noviembre de 2026. La versión inglesa mantiene la lista completa de funciones y detalles técnicos.
 
 > **Estado:** Triwarden aún está en sus primeras versiones (0.x). Funciona con cuentas reales de Vaultwarden y Bitwarden
 > y se prueba con ambos servicios, pero recomendamos mantener tu cliente habitual hasta la versión 1.0. Las capturas usan la bóveda de demostración incluida.
@@ -60,7 +65,7 @@ El botón superior descarga directamente el DMG más reciente, firmado y notariz
 
 **Sin conexión:** puedes desbloquear y consultar la bóveda cifrada guardada en este Mac. Crear, editar, importar y eliminar elementos requiere conexión con el servidor; los cambios no quedan en espera para enviarse después.
 
-**Compilaciones oficiales y licencia de pago:** para uso personal, todas las funciones siguen disponibles sin licencia de pago y sin límite de tiempo. Pasados unos 30 días, una compilación oficial sin registrar puede mostrar al abrirse un recordatorio de compra, como mucho una vez por semana; una licencia de pago único lo elimina y es válida para una persona en todos sus Mac. Usar una compilación oficial con cuentas de trabajo requiere una licencia de pago por persona. Consulta las [condiciones de la licencia de pago](docs/LICENSE-TERMS.md).
+**Compilaciones oficiales y licencia de pago:** para uso personal, todas las funciones siguen disponibles sin licencia de pago y sin límite de tiempo. Pasados unos 30 días, una compilación oficial sin registrar puede mostrar al abrirse un recordatorio de compra, como mucho una vez por semana; una licencia de pago único lo elimina y es válida para una persona en todos sus Mac. Usar una compilación oficial con cuentas de trabajo requiere una licencia de pago por persona. Consulta las [condiciones de la licencia de pago](../LICENSE-TERMS.md).
 
 ## Funciones
 
@@ -86,7 +91,7 @@ El botón superior descarga directamente el DMG más reciente, firmado y notariz
 - Watchtower detecta contraseñas débiles, reutilizadas, filtradas o inseguras, y sitios donde aún no has activado la verificación en dos pasos. Las contraseñas reutilizadas se resuelven con una limpieza guiada: eliges el inicio de sesión que conservas y cambias o eliminas los demás.
 - Verificación en dos pasos, gestión de dispositivos, acceso de emergencia, Send (texto, archivos y elementos de la bóveda), generadores de contraseñas y nombres de usuario, y numerosos formatos de importación y exportación, incluida una base de datos KeePass (.kdbx) protegida con contraseña que se abre en KeePassXC, KeePassium y Strongbox.
 
-Consulta el [README en inglés](README.md) y la [hoja de ruta](docs/ROADMAP.md) para ver todas las funciones y limitaciones.
+Consulta el [README en inglés](../../README.md) y la [hoja de ruta](../ROADMAP.md) para ver todas las funciones y limitaciones.
 
 ## Línea de comandos y claves API locales
 
@@ -102,7 +107,7 @@ tw generate --length 32
 tw lock
 ```
 
-Las claves API locales están ocultas de forma predeterminada. Activa «Ajustes › Desarrollador › Show Secrets» para seguir el recorrido guiado: guardar una clave → proporcionarla a una herramienta o proyecto → revisar la autorización → volver a usarla. Consulta la [guía de inicio](docs/local-api-keys-getting-started.md).
+Las claves API locales están ocultas de forma predeterminada. Activa «Ajustes › Desarrollador › Show Secrets» para seguir el recorrido guiado: guardar una clave → proporcionarla a una herramienta o proyecto → revisar la autorización → volver a usarla. Consulta la [guía de inicio](../local-api-keys-getting-started.md).
 Cada clave API muestra qué herramientas la utilizan. «Access › Permissions» y «Access › History» muestran los permisos activos y las decisiones anteriores.
 
 ## Compilar desde el código fuente
@@ -123,16 +128,16 @@ Ejecuta `make` para ver todos los comandos. Los más habituales son `make test`,
 
 ## Seguridad, accesibilidad e idiomas
 
-Tu contraseña maestra nunca sale del Mac. Triwarden cifra el contenido de la bóveda en tu Mac antes de subirlo. Consulta [SECURITY.md](SECURITY.md) para conocer los detalles y cómo informar de una vulnerabilidad de forma privada.
+Tu contraseña maestra nunca sale del Mac. Triwarden cifra el contenido de la bóveda en tu Mac antes de subirlo. Consulta [SECURITY.md](../../SECURITY.md) para conocer los detalles y cómo informar de una vulnerabilidad de forma privada.
 
 Al iniciar sesión con contraseña y al sincronizar cuentas V2, Triwarden verifica las firmas de la versión de seguridad de la cuenta y de la clave pública. Si la verificación falla, Triwarden interrumpe el inicio de sesión o la sincronización.
 
-Triwarden incluye etiquetas de VoiceOver, atajos de teclado y compatibilidad con Aumentar contraste y Reducir movimiento. La aplicación está disponible en English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська y ไทย. Las limitaciones conocidas están documentadas en [ACCESSIBILITY.md](ACCESSIBILITY.md).
+Triwarden incluye etiquetas de VoiceOver, atajos de teclado y compatibilidad con Aumentar contraste y Reducir movimiento. La aplicación está disponible en English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська y ไทย. Las limitaciones conocidas están documentadas en [ACCESSIBILITY.md](../../ACCESSIBILITY.md).
 
 ## Soporte y contribuciones
 
-Para preguntas sobre compras o el producto, escribe a [support@triwarden.cc](mailto:support@triwarden.cc). Para errores y sugerencias, abre una [incidencia en GitHub](https://github.com/sinhong2011/triwarden/issues). Aceptamos issues y pull requests; consulta [docs/RELEASING.md](docs/RELEASING.md) para conocer el proceso de publicación.
+Para preguntas sobre compras o el producto, escribe a [support@triwarden.cc](mailto:support@triwarden.cc). Para errores y sugerencias, abre una [incidencia en GitHub](https://github.com/sinhong2011/triwarden/issues). Aceptamos issues y pull requests; consulta [docs/RELEASING.md](../RELEASING.md) para conocer el proceso de publicación.
 
 ## Licencia
 
-Triwarden es software libre publicado bajo la [GNU General Public License v3.0](LICENSE). La licencia del código no incluye el nombre «Triwarden» ni el icono de la aplicación; las versiones modificadas deben usar su propio nombre e icono. Triwarden no está afiliado con Bitwarden, Inc. ni con el proyecto Vaultwarden.
+Triwarden es software libre publicado bajo la [GNU General Public License v3.0](../../LICENSE). La licencia del código no incluye el nombre «Triwarden» ni el icono de la aplicación; las versiones modificadas deben usar su propio nombre e icono. Triwarden no está afiliado con Bitwarden, Inc. ni con el proyecto Vaultwarden.
