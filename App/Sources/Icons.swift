@@ -7,10 +7,12 @@ import SwiftUI
 extension IconStore {
     static let shared: IconStore = {
         #if DEBUG
-        // Offline compatibility checks render the palette without accessing the user's icon cache or Keychain.
-        if CommandLine.arguments.contains("--selftest-compatibility") {
+        // Offline checks and demo launches stay off the user's icon cache and login Keychain.
+        let args = CommandLine.arguments
+        if args.contains("--selftest-compatibility") || args.contains("--demo") || args.contains("--demo-full") {
+            let allowIcons = !args.contains("--selftest-compatibility")
             return IconStore(cacheDir: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
-                             key: SymmetricKey(size: .bits256), iconsEnabled: { false })
+                             key: SymmetricKey(size: .bits256), iconsEnabled: { allowIcons && enabled })
         }
         #endif
         return IconStore(

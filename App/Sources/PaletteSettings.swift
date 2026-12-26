@@ -63,7 +63,7 @@ enum PaletteSettings {
             Entry(id: "auto-type", title: String(localized: "Type into other apps"), pane: .shortcuts,
                   keywords: ["auto-type", "accessibility"]),
             Entry(id: "window-title", title: String(localized: "Match the window's title"), pane: .shortcuts,
-                  keywords: ["auto-type", "autotype rule", "terminal", "ssh", "sudo"]),
+                  keywords: ["window title", "auto-type", "autotype rule", "terminal", "ssh", "sudo"]),
             // Browser
             Entry(id: "browser-extension", title: String(localized: "Allow the browser extension"), pane: .browser,
                   keywords: ["chrome", "firefox", "edge", "brave", "safari", "extension"]),
