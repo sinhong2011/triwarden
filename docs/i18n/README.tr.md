@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="Triwarden uygulama simgesi">
+  <img src="../images/icon.png" width="128" height="128" alt="Triwarden uygulama simgesi">
 </p>
 
 <h1 align="center">Triwarden</h1>
@@ -10,7 +10,7 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> ·
+  <a href="../../README.md">English</a> ·
   <a href="README.zh-Hant.md">繁體中文</a> ·
   <a href="README.zh-HK.md">粵語</a> ·
   <a href="README.zh-Hans.md">简体中文</a> ·
@@ -19,7 +19,9 @@
   <a href="README.fr.md">Français</a> ·
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
-  Türkçe
+  Türkçe ·
+  <a href="README.pl.md">Polski</a> ·
+  <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -28,13 +30,13 @@
 
 <p align="center">
   <a href="https://github.com/sinhong2011/triwarden/actions/workflows/ci.yml"><img src="https://github.com/sinhong2011/triwarden/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Lisans: GPL-3.0"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Lisans: GPL-3.0"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26+">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&logoColor=white" alt="Swift 6">
 </p>
 
 <p align="center">
-  <img src="promo/public/shots/vault-dark.png" width="820" alt="Koyu temada kasa: kenar çubuğu, öğe listesi ve parolası, canlı tek kullanımlık kodu ve ayrıntılarıyla bir oturum açma öğesi">
+  <img src="../../promo/public/shots/vault-dark.png" width="820" alt="Koyu temada kasa: kenar çubuğu, öğe listesi ve parolası, canlı tek kullanımlık kodu ve ayrıntılarıyla bir oturum açma öğesi">
 </p>
 
 > **Durum:** erken sürümler (0.x). Gerçek Vaultwarden ve Bitwarden hesaplarıyla çalışır ve her ikisine karşı test edilmiştir,
@@ -68,7 +70,7 @@ işlemleri hesabın sunucusuna bağlantı gerektirir; değişiklikler daha sonra
 **Resmî derlemeler ve ödeme:** Kişisel kullanım, tüm özellikler kullanılabilir ve süre sınırı olmadan ücretli bir anahtar olmaksızın devam edebilir.
 Yaklaşık 30 gün sonra, kayıtlı olmayan bir resmî derleme başlatma sırasında haftada en fazla bir kez satın alma hatırlatıcısı gösterebilir.
 Tek seferlik ücretli bir anahtar hatırlatıcıyı kaldırır ve bir kişiyi tüm Mac'lerinde kapsar. Resmî bir derlemeyi iş hesaplarıyla kullanmak
-kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşulları](docs/LICENSE-TERMS.md). Kaynak derlemeleri aşağıda açıklanan GPL haklarını korur.
+kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşulları](../LICENSE-TERMS.md). Kaynak derlemeleri aşağıda açıklanan GPL haklarını korur.
 
 ## Özellikler
 
@@ -90,7 +92,7 @@ kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşullar�
 **Hızlı erişim**
 - Başlatmalar arasında açık kalan filtrelerle tüm kasalarda tek arama (⌘F): tür, klasör, kasa, favoriler,
   tek kullanımlık kod, geçiş anahtarı ve Watchtower sorunu. Bunları filtre menüsünden seçin veya yazın — `type:card`, `has:otp`,
-  `#Work` — siz yazarken önerilerle; ⌫ sonuncusunu kaldırır. Bkz. [Arama](docs/search.md).
+  `#Work` — siz yazarken önerilerle; ⌫ sonuncusunu kaldırır. Bkz. [Arama](../search.md).
 - Tüm kısayollar tek sayfada: Yardım › Klavye Kısayolları (⌃⇧/).
 - Herhangi bir öğeyi bulmak, bir ayara gitmek veya herhangi bir komutu çalıştırmak için her yerden erişilebilen bir komut paleti (herhangi bir uygulamada, Triwarden dâhil ⇧⌘Space veya seçeceğiniz bir kısayol).
   Bir tarayıcı veya uygulama üzerinde çağrıldığında o sayfanın (veya uygulamanın) oturum açma bilgilerini en üste koyar ve ↵ tuşu kullanıcı adı ile parolayı
@@ -132,38 +134,38 @@ kişi başına bir ücretli anahtar gerektirir. Bkz. [ücretli lisans koşullar�
   veritabanı olarak dışa aktarma.
 
 <p align="center">
-  <img src="docs/images/search.jpg" width="820" alt="Filtre çipleriyle Kasam ve Northwind paylaşılan kasası üzerinde aynı anda tek arama ve kenar çubuğunda iç içe Northwind paylaşılan klasörleri">
+  <img src="../images/search.jpg" width="820" alt="Filtre çipleriyle Kasam ve Northwind paylaşılan kasası üzerinde aynı anda tek arama ve kenar çubuğunda iç içe Northwind paylaşılan klasörleri">
   <br><sub>Aynı anda birkaç kasa üzerinde tek arama, çip olarak filtreler, kendi klasörleriniz gibi iç içe paylaşılan klasörler</sub>
 </p>
 
 <table>
   <tr>
-    <td><img src="docs/images/palette.jpg" alt="Komut paleti"></td>
-    <td><img src="docs/images/palette-site.jpg" alt="Safari üzerinde palet, yazmak için sayfanın oturum açma bilgisini en üste koyuyor"></td>
+    <td><img src="../images/palette.jpg" alt="Komut paleti"></td>
+    <td><img src="../images/palette-site.jpg" alt="Safari üzerinde palet, yazmak için sayfanın oturum açma bilgisini en üste koyuyor"></td>
   </tr>
   <tr>
     <td align="center"><sub>Komut paleti</sub></td>
     <td align="center"><sub>Bir tarayıcı üzerinde: sayfanın oturum açma bilgileri en üstte, ↵ bunları yazar</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/codes.jpg" alt="Geri sayım halkalı tek kullanımlık kodlar"></td>
-    <td><img src="docs/images/generator.jpg" alt="Oluşturucu"></td>
+    <td><img src="../images/codes.jpg" alt="Geri sayım halkalı tek kullanımlık kodlar"></td>
+    <td><img src="../images/generator.jpg" alt="Oluşturucu"></td>
   </tr>
   <tr>
     <td align="center"><sub>Tek kullanımlık kodlar</sub></td>
     <td align="center"><sub>Oluşturucu</sub></td>
   </tr>
   <tr>
-    <td><img src="docs/images/watchtower.jpg" alt="Puanı, ihlale uğramış ve yeniden kullanılmış parolalarıyla Watchtower"></td>
-    <td><img src="docs/images/appearance.jpg" alt="Çapraz bölünmüş açık ve koyu modda aynı kasa"></td>
+    <td><img src="../images/watchtower.jpg" alt="Puanı, ihlale uğramış ve yeniden kullanılmış parolalarıyla Watchtower"></td>
+    <td><img src="../images/appearance.jpg" alt="Çapraz bölünmüş açık ve koyu modda aynı kasa"></td>
   </tr>
   <tr>
     <td align="center"><sub>Watchtower</sub></td>
     <td align="center"><sub>Açık ve koyu mod</sub></td>
   </tr>
   <tr>
-    <td align="center"><img src="docs/images/menubar.jpg" width="240" alt="Menü çubuğu paneli: sayfanın oturum açma bilgisi en üstte, canlı kodlarla favoriler, hızlı işlemler ve oluşturucu"></td>
-    <td><img src="docs/images/signin.jpg" alt="Kendi barındırdığınız Vaultwarden'da oturum açma"></td>
+    <td align="center"><img src="../images/menubar.jpg" width="240" alt="Menü çubuğu paneli: sayfanın oturum açma bilgisi en üstte, canlı kodlarla favoriler, hızlı işlemler ve oluşturucu"></td>
+    <td><img src="../images/signin.jpg" alt="Kendi barındırdığınız Vaultwarden'da oturum açma"></td>
   </tr>
   <tr>
     <td align="center"><sub>Menü çubuğu</sub></td>
@@ -176,8 +178,8 @@ rünlerinden birini yakar ve halkaları döndürür (silindir on iki burç işar
 çentik vardır. Kilit açıldığında, çentikler tek bir anahtar deliğinde hizalanana ve ışık buradan merkeze akana kadar dıştan içe doğru dönerler;
 ancak o zaman kapı parçalarına ayrılır ve ekran bir kasanın iç kapısı gibi aralanır:
 
-<p align="center"><img src="docs/images/door-sequence.jpg" width="820" alt="Kasa kapısı: yazma, halkaların dönmesi, çentiklerin tek bir anahtar deliğinde hizalanması, kilidin açılması, parçalarına ayrılması"></p>
-<p align="center"><img src="docs/images/gate.jpg" width="820" alt="Açık ve koyu temada kilit ekranı"></p>
+<p align="center"><img src="../images/door-sequence.jpg" width="820" alt="Kasa kapısı: yazma, halkaların dönmesi, çentiklerin tek bir anahtar deliğinde hizalanması, kilidin açılması, parçalarına ayrılması"></p>
+<p align="center"><img src="../images/gate.jpg" width="820" alt="Açık ve koyu temada kilit ekranı"></p>
 
 ## Kaynaktan derleme
 
@@ -229,38 +231,38 @@ Bir aracın geçici erişimi varken, ekranın üst kısmındaki bir durum çubu�
 Terminal'de kayıtlı bir araç seçmek için `tw run` ve tam başlatma komutlarını görmek için `tw tools list` kullanın.
 Her API anahtarı öğesi kendisini hangi araçların kullandığını gösterir; **Erişim › İzinler** ve **Erişim › Geçmiş** etkin izinleri ve önceki kararları gösterir.
 Program seçilen anahtarları alır ve bunları saklayabilir veya iletebilir.
-[Başlarken](docs/local-api-keys-getting-started.md) ile başlayın.
-Komutlar için [Terminal kılavuzuna](docs/local-secrets-dx.md) ve güvenlik sınırları için [Yerel API kimlik bilgileri](docs/local-secrets.md) belgesine bakın.
+[Başlarken](../local-api-keys-getting-started.md) ile başlayın.
+Komutlar için [Terminal kılavuzuna](../local-secrets-dx.md) ve güvenlik sınırları için [Yerel API kimlik bilgileri](../local-secrets.md) belgesine bakın.
 
 ## Güvenlik
 
 Ana parolanız ve şifresi çözülmüş kasa anahtarlarınız asla Mac'ten çıkmaz. Triwarden, kasa içeriğini sunucuya yüklemeden önce Mac’inizde şifreler.
 Touch ID, kasa anahtarının yerel şifreli bir kopyasını bir Secure Enclave anahtarıyla korurken, yenileme belirteçleri ve özel
-sunucu üstbilgileri Keychain'de saklanır. Ayrıntılar, tehdit modeli ve bir güvenlik açığının özel olarak nasıl bildirileceği için [SECURITY.md](SECURITY.md) dosyasına bakın.
+sunucu üstbilgileri Keychain'de saklanır. Ayrıntılar, tehdit modeli ve bir güvenlik açığının özel olarak nasıl bildirileceği için [SECURITY.md](../../SECURITY.md) dosyasına bakın.
 
 Triwarden, V2 hesaplarında parolayla oturum açarken ve eşzamanlama sırasında hesabın güvenlik sürümüne ve açık anahtarına ait imzaları doğrular. Doğrulama başarısız olursa ilgili işlemi durdurur.
 
 ## Erişilebilirlik ve diller
 
 Uygulama VoiceOver etiketleri, klavye kısayolları, Kontrastı Artır ve Hareketi Azalt desteği sunar.
-Doğrulama sınırları ve kalan eksiklikler [ACCESSIBILITY.md](ACCESSIBILITY.md) dosyasında belgelenmiştir. Uygulama English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español ve ไทย dillerini konuşur.
+Doğrulama sınırları ve kalan eksiklikler [ACCESSIBILITY.md](../../ACCESSIBILITY.md) dosyasında belgelenmiştir. Uygulama English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español ve ไทย dillerini konuşur.
 
 ## Destek
 
 Satın alma veya ürün soruları için [support@triwarden.cc](mailto:support@triwarden.cc) adresine e-posta gönderin. Hatalar için
-bir [GitHub issue](https://github.com/sinhong2011/triwarden/issues) açın; güvenlik bildirimleri için [SECURITY.md](SECURITY.md) dosyasına bakın.
+bir [GitHub issue](https://github.com/sinhong2011/triwarden/issues) açın; güvenlik bildirimleri için [SECURITY.md](../../SECURITY.md) dosyasına bakın.
 
 ## Katkıda bulunma
 
 Sorun bildirimleri (issue) ve pull request'ler memnuniyetle karşılanır. Commit'ler, değişiklik günlüğünü ve sürümleri yönlendiren [Conventional Commits](https://www.conventionalcommits.org)
-(`feat:`, `fix:`, …) standardını izler; bkz. [docs/RELEASING.md](docs/RELEASING.md).
-[Yol haritası](docs/ROADMAP.md) ve [açık sorunlar](https://github.com/sinhong2011/triwarden/issues) sırada ne olduğunu gösterir.
+(`feat:`, `fix:`, …) standardını izler; bkz. [docs/RELEASING.md](../RELEASING.md).
+[Yol haritası](../ROADMAP.md) ve [açık sorunlar](https://github.com/sinhong2011/triwarden/issues) sırada ne olduğunu gösterir.
 
 ## Lisans
 
-Triwarden, [GNU Genel Kamu Lisansı v3.0](LICENSE) altında özgür bir yazılımdır: kullanabilir, inceleyebilir, paylaşabilir ve
+Triwarden, [GNU Genel Kamu Lisansı v3.0](../../LICENSE) altında özgür bir yazılımdır: kullanabilir, inceleyebilir, paylaşabilir ve
 değiştirebilirsiniz; değiştirilmiş bir sürümü dağıtan herkes tam kaynak kodunu aynı lisans altında yayımlamak zorundadır.
-Üçüncü taraf bileşenler ve lisansları [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) dosyasında listelenmiştir; uygulama
+Üçüncü taraf bileşenler ve lisansları [THIRD_PARTY_NOTICES.md](../../THIRD_PARTY_NOTICES.md) dosyasında listelenmiştir; uygulama
 bunları Ayarlar › Hakkında › Teşekkürler bölümünde gösterir.
 
 **Ad ve simge.** Lisans kodu kapsar, adı değil. "Triwarden" ve uygulama simgesi izin olmadan

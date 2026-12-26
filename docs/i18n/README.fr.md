@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="docs/images/icon.png" width="128" height="128" alt="Icône de l’application Triwarden">
+  <img src="../images/icon.png" width="128" height="128" alt="Icône de l’application Triwarden">
 </p>
 
 <h1 align="center">Triwarden</h1>
@@ -10,13 +10,18 @@
 </p>
 
 <p align="center">
-  <a href="README.md">English</a> · <a href="README.zh-Hant.md">繁體中文</a> ·
-  <a href="README.zh-HK.md">粵語</a> · <a href="README.zh-Hans.md">简体中文</a> ·
-  <a href="README.ja.md">日本語</a> · <a href="README.ko.md">한국어</a> · Français ·
+  <a href="../../README.md">English</a> ·
+  <a href="README.zh-Hant.md">繁體中文</a> ·
+  <a href="README.zh-HK.md">粵語</a> ·
+  <a href="README.zh-Hans.md">简体中文</a> ·
+  <a href="README.ja.md">日本語</a> ·
+  <a href="README.ko.md">한국어</a> ·
+  Français ·
   <a href="README.es.md">Español</a> ·
   <a href="README.de.md">Deutsch</a> ·
-  <a href="README.tr.md">Türkçe</a>
-  <a href="README.de.md">Deutsch</a> · <a href="README.pl.md">Polski</a> · <a href="README.uk.md">Українська</a>
+  <a href="README.tr.md">Türkçe</a> ·
+  <a href="README.pl.md">Polski</a> ·
+  <a href="README.uk.md">Українська</a>
 </p>
 
 <p align="center">
@@ -25,16 +30,16 @@
 
 <p align="center">
   <a href="https://github.com/sinhong2011/triwarden/actions/workflows/ci.yml"><img src="https://github.com/sinhong2011/triwarden/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Licence : GPL-3.0"></a>
+  <a href="../../LICENSE"><img src="https://img.shields.io/badge/license-GPL--3.0-blue" alt="Licence : GPL-3.0"></a>
   <img src="https://img.shields.io/badge/macOS-26%2B-black?logo=apple" alt="macOS 26 ou version ultérieure">
   <img src="https://img.shields.io/badge/Swift-6-F05138?logo=swift&amp;logoColor=white" alt="Swift 6">
 </p>
 
 <p align="center">
-  <img src="promo/public/shots/vault-dark.png" width="820" alt="Le coffre de Triwarden en thème sombre">
+  <img src="../../promo/public/shots/vault-dark.png" width="820" alt="Le coffre de Triwarden en thème sombre">
 </p>
 
-> Cette traduction a été synchronisée avec le [README anglais](README.md) le 22 novembre 2026. La version anglaise conserve la liste complète des fonctions et détails techniques.
+> Cette traduction a été synchronisée avec le [README anglais](../../README.md) le 22 novembre 2026. La version anglaise conserve la liste complète des fonctions et détails techniques.
 
 > **État :** Triwarden est encore en version préliminaire (0.x). Il fonctionne avec de vrais comptes Vaultwarden et Bitwarden
 > et est testé avec les deux, mais nous vous conseillons de conserver votre client habituel jusqu’à la version 1.0. Les captures d’écran utilisent le coffre de démonstration intégré.
@@ -60,7 +65,7 @@ Le bouton ci-dessus télécharge directement le dernier DMG signé et notarié. 
 
 **Hors ligne :** vous pouvez déverrouiller et consulter le coffre chiffré enregistré sur ce Mac. La création, la modification, l’importation et la suppression d’éléments nécessitent une connexion au serveur ; les changements ne sont pas mis en attente.
 
-**Versions officielles et licence payante :** pour un usage personnel, toutes les fonctions restent disponibles sans licence payante et sans limite de durée. Après environ 30 jours, une version officielle non enregistrée peut afficher un rappel d’achat au lancement, au plus une fois par semaine ; une licence définitive le supprime et couvre une personne sur tous ses Mac. L’utilisation d’une version officielle avec des comptes professionnels nécessite une licence payante par personne. Consultez les [conditions de licence payante](docs/LICENSE-TERMS.md).
+**Versions officielles et licence payante :** pour un usage personnel, toutes les fonctions restent disponibles sans licence payante et sans limite de durée. Après environ 30 jours, une version officielle non enregistrée peut afficher un rappel d’achat au lancement, au plus une fois par semaine ; une licence définitive le supprime et couvre une personne sur tous ses Mac. L’utilisation d’une version officielle avec des comptes professionnels nécessite une licence payante par personne. Consultez les [conditions de licence payante](../LICENSE-TERMS.md).
 
 ## Fonctionnalités
 
@@ -86,7 +91,7 @@ Le bouton ci-dessus télécharge directement le dernier DMG signé et notarié. 
 - Watchtower détecte les mots de passe faibles, réutilisés, compromis ou non sécurisés, ainsi que les sites où la double authentification n’est pas activée. Les mots de passe réutilisés font l’objet d’un nettoyage guidé : choisissez l’identifiant à conserver, puis modifiez ou supprimez les autres.
 - Double authentification, gestion des appareils, accès d’urgence, Send (texte, fichiers et éléments du coffre), générateurs de mots de passe et de noms d’utilisateur, et nombreux formats d’importation et d’exportation, dont une base KeePass (.kdbx) protégée par mot de passe, qui s’ouvre dans KeePassXC, KeePassium et Strongbox.
 
-Consultez le [README anglais](README.md) et la [feuille de route](docs/ROADMAP.md) pour la liste exhaustive et les limitations.
+Consultez le [README anglais](../../README.md) et la [feuille de route](../ROADMAP.md) pour la liste exhaustive et les limitations.
 
 ## Ligne de commande et clés API locales
 
@@ -102,7 +107,7 @@ tw generate --length 32
 tw lock
 ```
 
-Les clés API locales sont masquées par défaut. Activez « Réglages › Développeur › Show Secrets » pour suivre le parcours guidé : enregistrer une clé → la fournir à un outil ou projet → vérifier l’autorisation → la réutiliser. Consultez le [guide de démarrage](docs/local-api-keys-getting-started.md).
+Les clés API locales sont masquées par défaut. Activez « Réglages › Développeur › Show Secrets » pour suivre le parcours guidé : enregistrer une clé → la fournir à un outil ou projet → vérifier l’autorisation → la réutiliser. Consultez le [guide de démarrage](../local-api-keys-getting-started.md).
 Chaque clé API indique les outils qui l’utilisent. « Access › Permissions » et « Access › History » présentent les autorisations actives et les décisions précédentes.
 
 ## Compiler depuis les sources
@@ -123,16 +128,16 @@ Exécutez `make` pour afficher toutes les commandes. Les plus courantes sont `ma
 
 ## Sécurité, accessibilité et langues
 
-Votre mot de passe principal ne quitte jamais votre Mac. Triwarden chiffre le contenu du coffre sur votre Mac avant de l’envoyer. Consultez [SECURITY.md](SECURITY.md) pour les détails et le signalement privé des vulnérabilités.
+Votre mot de passe principal ne quitte jamais votre Mac. Triwarden chiffre le contenu du coffre sur votre Mac avant de l’envoyer. Consultez [SECURITY.md](../../SECURITY.md) pour les détails et le signalement privé des vulnérabilités.
 
 Lors de la connexion par mot de passe et de la synchronisation des comptes V2, Triwarden vérifie les signatures de la version de sécurité du compte et de la clé publique. Si la vérification échoue, Triwarden interrompt la connexion ou la synchronisation.
 
-Triwarden fournit des libellés VoiceOver, des raccourcis clavier et prend en charge Augmenter le contraste et Réduire les animations. L’app est disponible en English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська et ไทย. Les limites connues sont documentées dans [ACCESSIBILITY.md](ACCESSIBILITY.md).
+Triwarden fournit des libellés VoiceOver, des raccourcis clavier et prend en charge Augmenter le contraste et Réduire les animations. L’app est disponible en English, Deutsch, 繁體中文, 粵語, 简体中文, 日本語, 한국어, Français, Español, Polski, Українська et ไทย. Les limites connues sont documentées dans [ACCESSIBILITY.md](../../ACCESSIBILITY.md).
 
 ## Assistance et contribution
 
-Pour les questions d’achat ou de produit, écrivez à [support@triwarden.cc](mailto:support@triwarden.cc). Pour les bugs et demandes de fonctionnalités, ouvrez une [issue GitHub](https://github.com/sinhong2011/triwarden/issues). Issues et pull requests sont les bienvenues ; consultez [docs/RELEASING.md](docs/RELEASING.md) pour le processus de publication.
+Pour les questions d’achat ou de produit, écrivez à [support@triwarden.cc](mailto:support@triwarden.cc). Pour les bugs et demandes de fonctionnalités, ouvrez une [issue GitHub](https://github.com/sinhong2011/triwarden/issues). Issues et pull requests sont les bienvenues ; consultez [docs/RELEASING.md](../RELEASING.md) pour le processus de publication.
 
 ## Licence
 
-Triwarden est un logiciel libre sous [GNU General Public License v3.0](LICENSE). La licence du code ne couvre ni le nom « Triwarden » ni l’icône de l’app ; toute version modifiée doit utiliser son propre nom et sa propre icône. Triwarden n’est affilié ni à Bitwarden, Inc. ni au projet Vaultwarden.
+Triwarden est un logiciel libre sous [GNU General Public License v3.0](../../LICENSE). La licence du code ne couvre ni le nom « Triwarden » ni l’icône de l’app ; toute version modifiée doit utiliser son propre nom et sa propre icône. Triwarden n’est affilié ni à Bitwarden, Inc. ni au projet Vaultwarden.
