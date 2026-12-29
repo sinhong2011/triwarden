@@ -118,7 +118,7 @@ export default function SavePrompt() {
   }
 
   /** A new login can go to another unlocked account; an update stays in the account that has the login. */
-  const canPick = (r: Row) => !r.name && accounts().length > 1;
+  const canPick = (r: Row) => !r.name && (accounts().length > 1 || accounts().some((a) => a.name !== r.account));
   const pick = (a: Row) => {
     if (picking() === 'folder') setFolder(a.id ? a : null);
     else if (!selected(a)) {

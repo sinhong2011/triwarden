@@ -126,7 +126,7 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         public var exact: Bool?
         /// `match`: the login also holds a passkey for the site.
         public var passkey: Bool?
-        /// `pending`: the account Save writes to, named only when more than one is unlocked.
+        /// `pending`: the account Save writes to, named only when more than one is configured.
         public var account: String?
         /// `match` / `pending`: a "Sign in with" login — the provider (`google`, `apple`, …) used instead of a password.
         public var provider: String?
@@ -159,7 +159,7 @@ public struct CLIResponse: Codable, Sendable, Equatable {
     public var canSearch: Bool?
     /// `pending`: with a new login's row id, "folders" lists personal folders without answering the offer.
     public var canChooseFolder: Bool?
-    /// `pending`: the unlocked accounts a new login can go to (`id`, `name` = email), only when there is more than one.
+    /// `pending`: the unlocked accounts a new login can go to (`id`, `name` = email).
     public var accounts: [Row]?
     /// `pending`: the app accepts "shown". Older apps treat unknown actions as Not Now.
     public var canReportShown: Bool?

@@ -104,6 +104,22 @@ it('requests folders only for the selected account and clears the choice on acco
   dispose();
 });
 
+it('lets you choose the remaining unlocked account if the original destination locked', async () => {
+  canChooseFolder = true;
+  waiting = [{ id: 'p5', name: '', detail: 'me@example.com', account: 'work@vault.example' }];
+  accounts = [{ id: 'a2', name: 'home@vault.example', detail: '' }];
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(SavePrompt, {}), host);
+  await tick();
+  host.querySelector<HTMLButtonElement>('.save-account')!.click();
+  host.querySelector<HTMLElement>('[role="menuitemradio"]')!.click();
+  host.querySelector<HTMLButtonElement>('.save-folder')!.click();
+  await tick();
+  expect(send).toHaveBeenLastCalledWith({ command: 'pending', query: 'p5', field: 'folders', account: 'a2' });
+  dispose();
+});
+
 it('with more than one unlocked account, the account menu sends a new login to the one picked', async () => {
   waiting = [{ id: 'p2', name: '', detail: 'me@example.com', account: 'work@vault.example' }];
   accounts = [

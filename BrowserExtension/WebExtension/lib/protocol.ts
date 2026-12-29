@@ -15,7 +15,7 @@ export type Row = {
   exact?: boolean;
   /** The login also holds a passkey. The extension still fills its password: passkey sign-in is the app's. */
   passkey?: boolean;
-  /** `pending`: the account Save writes to, named only when more than one is unlocked. */
+  /** `pending`: the account Save writes to, named only when more than one is configured. */
   account?: string;
   /** `match` / `pending`: the login is a "Sign in with <provider>" login, not a password (canonical id: `google`, `apple`, …). */
   provider?: string;
@@ -51,7 +51,7 @@ export type Reply = {
   canSearch?: boolean;
   /** `pending`: the app supports "folders" for this account and saving a new login to a folder. */
   canChooseFolder?: boolean;
-  /** `pending`: the unlocked accounts a new login can go to (`id`, `name` = email), only when there is more than one. */
+  /** `pending`: the unlocked accounts a new login can go to (`id`, `name` = email). */
   accounts?: Row[];
   /** `pending`: the app understands "shown" without treating it as Not Now. */
   canReportShown?: boolean;
