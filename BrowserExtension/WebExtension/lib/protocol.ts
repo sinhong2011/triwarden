@@ -53,6 +53,8 @@ export type Reply = {
   canChooseFolder?: boolean;
   /** `pending`: the unlocked accounts a new login can go to (`id`, `name` = email), only when there is more than one. */
   accounts?: Row[];
+  /** `pending`: the app understands "shown" without treating it as Not Now. */
+  canReportShown?: boolean;
   username?: string;
   password?: string;
   /** `fill` only: the current one-time code, how many seconds it has left, and its period. */
@@ -66,7 +68,7 @@ export type Reply = {
 } & GeneratorOptions;
 
 /** `pending`: logins waiting to be saved for this site (rows: `name` = login it updates, `detail` = username); with
- *  `query` (a row id) answers it, `field: 'save'` saves, anything else is Not Now. */
+ *  `query` (a row id) with "save" or "never" answers it. "shown" acknowledges the card when canReportShown is set. */
 // `search`: logins for any site, by `query`. `remember`: add this site to the login a `fill` + `remember` was approved for.
 export type Command = 'match' | 'fill' | 'save' | 'copy' | 'generate' | 'pending' | 'search' | 'remember';
 export const COMMANDS: ReadonlySet<string> = new Set<Command>([

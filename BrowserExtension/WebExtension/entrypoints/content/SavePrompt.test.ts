@@ -136,3 +136,20 @@ it('with more than one unlocked account, the account menu sends a new login to t
   expect(host.querySelector('.save-title')!.textContent).toBe('Saved to home@vault.example.');
   dispose();
 });
+
+it('waits for the tab to be visible before reporting a password update', async () => {
+  vi.mocked(send).mockResolvedValueOnce({
+    ok: true, canReportShown: true, rows: [{ id: 'p4', name: 'Example', detail: 'me@example.com' }],
+  });
+  const hidden = vi.spyOn(document, 'hidden', 'get').mockReturnValue(true);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const dispose = render(() => createComponent(SavePrompt, {}), host);
+  await tick();
+  expect(send).toHaveBeenLastCalledWith({ command: 'pending' });
+  hidden.mockReturnValue(false);
+  document.dispatchEvent(new Event('visibilitychange'));
+  expect(send).toHaveBeenLastCalledWith({ command: 'pending', query: 'p4', field: 'shown' });
+  hidden.mockRestore();
+  dispose();
+});

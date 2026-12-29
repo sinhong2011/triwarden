@@ -430,6 +430,7 @@ final class CLIBridge {
                     CLIResponse.Row(id: $0.id, name: $0.existingName ?? "", detail: $0.username, account: $0.accountEmail,
                                     provider: $0.provider?.rawValue)
                 })
+                reply.canReportShown = true
                 // More than one unlocked account: the card can send a new login to another one.
                 if model.sessions.count > 1 {
                     reply.accounts = model.sessions.map { CLIResponse.Row(id: $0.id, name: $0.account.email, detail: "") }
@@ -439,6 +440,10 @@ final class CLIBridge {
             }
             guard let pending = pendingSaves.first(where: { $0.id == id && $0.host == host }) else {
                 return .failure("Already answered in Triwarden.")
+            }
+            if request.field == "shown" {
+                LoginSaveNotifier.withdraw([id])
+                return .success("shown")
             }
             let save = request.field == "save"
             // Replacing a saved password from a page is approved like a fill: a page script could submit its own form.
@@ -806,6 +811,7 @@ struct PendingLoginSave: Identifiable, Equatable, Sendable {
 /// The banner for a login waiting to be saved. Save and Not Now answer it right there; a click on the banner opens
 /// the bell. It never carries the password.
 enum LoginSaveNotifier {
+    @MainActor private static var scheduled = Set<String>()
     static let saveCategory = "login-save"
     static let updateCategory = "login-update"
     static let saveAction = "login-save.save"
@@ -823,7 +829,7 @@ enum LoginSaveNotifier {
         ])
     }
 
-    static func post(_ pending: PendingLoginSave) {
+    @MainActor static func post(_ pending: PendingLoginSave) {
         // The self-tests answer saves directly; they shouldn't ask for notification permission or leave banners.
         guard !CommandLine.arguments.contains(where: { $0.hasPrefix("--selftest") || $0 == "--snapshot" }) else { return }
         let id = pending.id, title = pending.title, isUpdate = pending.isUpdate
@@ -832,18 +838,25 @@ enum LoginSaveNotifier {
             : String(localized: "\(pending.username) · from your browser")
         // The account name only when it's ambiguous which vault Save writes to.
         let bodyWithAccount = pending.accountEmail.map { body + " · " + $0 } ?? body
-        let center = UNUserNotificationCenter.current()
-        center.getNotificationSettings { settings in
+        // Let a redirect finish and the top frame confirm the card before asking for notification permission.
+        scheduled.insert(id)
+        Task {
+            try? await Task.sleep(for: .seconds(3))
+            guard scheduled.contains(id) else { return }
+            defer { scheduled.remove(id) }
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            guard scheduled.contains(id) else { return }
             switch settings.authorizationStatus {
             case .notDetermined:
-                center.requestAuthorization(options: [.alert, .sound]) { granted, _ in
-                    if granted { add(id: id, title: title, body: bodyWithAccount, isUpdate: isUpdate, center: center) }
-                }
+                guard (try? await center.requestAuthorization(options: [.alert, .sound])) == true else { return }
             case .authorized, .provisional:
-                add(id: id, title: title, body: bodyWithAccount, isUpdate: isUpdate, center: center)
+                break
             default:
-                break // The bell and the menu bar panel still show it.
+                return
             }
+            guard scheduled.contains(id) else { return }
+            add(id: id, title: title, body: bodyWithAccount, isUpdate: isUpdate, center: center)
         }
     }
 
@@ -856,8 +869,9 @@ enum LoginSaveNotifier {
         center.add(UNNotificationRequest(identifier: "login-save-" + id, content: content, trigger: nil))
     }
 
-    static func withdraw(_ ids: [String]) {
+    @MainActor static func withdraw(_ ids: [String]) {
         guard !ids.isEmpty else { return }
+        scheduled.subtract(ids)
         let identifiers = ids.map { "login-save-" + $0 }
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: identifiers)

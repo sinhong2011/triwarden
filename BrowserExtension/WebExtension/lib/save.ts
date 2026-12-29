@@ -10,7 +10,7 @@
 // the typed login on the attempt, then offer again when the password fields disappear or the history URL changes —
 // the same moment Apple's "Save Password" sheet typically appears. Deduped with the immediate offer so you are not
 // asked twice.
-// The app doesn't interrupt: it posts a notification and keeps the login in its bell until you answer.
+// The app keeps the login in its bell until you answer and only posts a notification if the card doesn't appear.
 import { send } from './send';
 import { textLike, usernameFor, visible } from './dom';
 

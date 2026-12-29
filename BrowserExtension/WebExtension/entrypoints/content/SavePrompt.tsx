@@ -43,6 +43,8 @@ export default function SavePrompt() {
   /** Closed with × or Escape on this page: stays in the app's bell, not shown again here until something new waits. */
   const hidden = new Set<string>();
   let asking = 0;
+  let canReportShown = false;
+  let shown: string | undefined;
   let promptEl: HTMLDivElement | undefined;
   let listEl: HTMLDivElement | undefined;
 
@@ -50,6 +52,13 @@ export default function SavePrompt() {
     setFolder(null);
     setFolders(null);
     setPicking(null);
+  }
+
+  function reportShown() {
+    const id = row()?.id;
+    if (!canReportShown || !id || id === shown || !promptEl?.isConnected || document.hidden) return;
+    shown = id;
+    void send({ command: 'pending', query: id, field: 'shown' });
   }
 
   async function check() {
@@ -73,6 +82,8 @@ export default function SavePrompt() {
     }
     if (url) setSite(new URL(url).hostname);
     setRow(next);
+    canReportShown = reply?.canReportShown === true;
+    reportShown();
   }
 
   async function answer(r: Row, save: boolean) {
@@ -180,10 +191,12 @@ export default function SavePrompt() {
       if (picking() && promptEl && !e.composedPath().includes((promptEl.getRootNode() as ShadowRoot).host)) setPicking(null);
     };
     browser.runtime.onMessage.addListener(asked);
+    document.addEventListener('visibilitychange', reportShown);
     document.addEventListener('keydown', keys, true);
     document.addEventListener('mousedown', outside, true);
     onCleanup(() => {
       browser.runtime.onMessage.removeListener(asked);
+      document.removeEventListener('visibilitychange', reportShown);
       document.removeEventListener('keydown', keys, true);
       document.removeEventListener('mousedown', outside, true);
     });

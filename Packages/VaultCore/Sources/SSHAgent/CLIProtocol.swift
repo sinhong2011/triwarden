@@ -18,7 +18,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         case copy
         /// Browser extension: the logins waiting to be saved for the page's site (rows: id, `name` = the login it
         /// updates or empty for a new one, `detail` = username), shown in the page. With `query` (a row id) it answers
-        /// that one: `field` "save" saves it, anything else is Not Now.
+        /// that one: `field` "save" saves it, "never" is Not Now. With `canReportShown`, "shown" confirms
+        /// the card appeared without answering the offer.
         case pending
 
         /// Whether the browser extension may send it. The one list for the app, `tw` (Chrome, Firefox) and Safari's
@@ -160,6 +161,8 @@ public struct CLIResponse: Codable, Sendable, Equatable {
     public var canChooseFolder: Bool?
     /// `pending`: the unlocked accounts a new login can go to (`id`, `name` = email), only when there is more than one.
     public var accounts: [Row]?
+    /// `pending`: the app accepts "shown". Older apps treat unknown actions as Not Now.
+    public var canReportShown: Bool?
     /// `generate`: echo of the options that produced `value` (length = characters or passphrase words).
     public var length: Int?
     public var uppercase: Bool?
