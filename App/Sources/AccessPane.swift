@@ -153,9 +153,15 @@ struct AccessPane: View {
                     Image(systemName: "checkmark.shield").font(.system(size: 30, weight: .light)).foregroundStyle(.secondary)
                     Text(query.isEmpty ? "Nothing has access right now" : "No matching permissions")
                         .font(.system(size: 15, weight: .semibold))
-                    Text(showsAPIKeys ? "When you approve a tool launch or an SSH signature for a while, it appears here so you can end it early. Saving a tool grants nothing."
-                                      : "When you approve an SSH signature for a while, it appears here so you can end it early.")
+                    if query.isEmpty {
+                        VStack(spacing: 6) {
+                            if showsAPIKeys {
+                                Text("Active tool permissions appear here until they expire or you end them. Allow Once leaves no active permission.")
+                            }
+                            Text("When you approve an SSH signature for a while, it appears here so you can end it early.")
+                        }
                         .font(.system(size: 12)).foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 380)
+                    }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity).padding(32)
             } else {
                 ScrollView {

@@ -213,7 +213,9 @@ extension AppModel {
             return "\(email) — \(vaults): \(groups[id, default: []].count)"
         }.joined(separator: "\n")
         confirm(delete ? String(localized: "Delete \(chosen.count) item(s) forever?") : String(localized: "Restore \(chosen.count) item(s)?"),
-            message: details + "\n\n" + (delete ? String(localized: "This can't be undone.") : String(localized: "Only the items counted above will be restored.")),
+            message: details + "\n\n" + (delete
+                ? removalMessage(String(localized: "This can't be undone."), items: chosen, permanent: true)
+                : String(localized: "Only the items counted above will be restored.")),
             action: delete ? String(localized: "Delete Forever") : String(localized: "Restore"), destructive: delete) {
                 var completed = 0
                 var errors: [String] = []

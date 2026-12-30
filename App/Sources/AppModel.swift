@@ -914,19 +914,24 @@ final class AppModel {
         confirming = ConfirmRequest(title: title, message: message, action: action, destructive: destructive, run: run)
     }
 
+    func removalMessage(_ message: String, items: [VaultItem], permanent: Bool = false) -> String {
+        ToolRemovalImpact.message(message, removing: items, profiles: secrets?.profiles ?? [], permanent: permanent)
+    }
+
     /// Asks, then moves the item to Trash (the toast and ⌘Z can still take it back). Every delete asks first.
     func confirmTrash(_ item: VaultItem) {
         guard allowMutation([item.id]) else { return }
         let message = isCloud(item.accountId) ? String(localized: "You can restore it from Trash for \(Self.cloudTrashDays) days.")
                                     : String(localized: "You can restore it from Trash later.")
-        confirm(String(localized: "Move “\(item.name)” to Trash?"), message: message,
+        confirm(String(localized: "Move “\(item.name)” to Trash?"), message: removalMessage(message, items: [item]),
                 action: String(localized: "Move to Trash")) { [weak self] in await self?.trash(item) }
     }
 
     /// Asks, then deletes a trashed item for good.
     func confirmDeleteForever(_ item: VaultItem) {
         guard allowMutation([item.id]) else { return }
-        confirm(String(localized: "Delete “\(item.name)” forever?"), message: String(localized: "This can't be undone."),
+        confirm(String(localized: "Delete “\(item.name)” forever?"),
+                message: removalMessage(String(localized: "This can't be undone."), items: [item], permanent: true),
                 action: String(localized: "Delete Forever")) { [weak self] in await self?.deleteForever(item) }
     }
 
@@ -1356,10 +1361,10 @@ final class AppModel {
 
     /// Copies a secret, hides it from clipboard managers, and clears it after the configured delay if unchanged.
     /// Copies non-secret text (config snippets, public keys) without the clipboard timer.
-    func copyPlain(_ value: String) {
+    func copyPlain(_ value: String, showConfirmation: Bool = true) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(value, forType: .string)
-        flash(String(localized: "Copied"))
+        if showConfirmation { flash(String(localized: "Copied")) }
     }
 
     /// Copies a secret, hides it from clipboard managers, and clears it after the configured delay if unchanged.
@@ -2227,12 +2232,18 @@ final class AppModel {
     func confirmBulk(_ action: AccountSession.Bulk, _ itemIDs: [String], then done: @escaping () -> Void = {}) {
         guard allowMutation(itemIDs) else { return }
         let n = itemIDs.count
+        func warning(_ text: String, permanent: Bool = false) -> String {
+            let ids = Set(itemIDs)
+            return removalMessage(text, items: items.filter { ids.contains($0.id) }, permanent: permanent)
+        }
         switch action {
         case .trash:
-            confirm(String(localized: "Move \(n) item(s) to Trash?"), message: String(localized: "You can restore them from Trash later."),
+            confirm(String(localized: "Move \(n) item(s) to Trash?"),
+                    message: warning(String(localized: "You can restore them from Trash later.")),
                     action: String(localized: "Move to Trash")) { [weak self] in await self?.bulk(.trash, itemIDs); done() }
         case .delete:
-            confirm(String(localized: "Delete \(n) item(s) forever?"), message: String(localized: "This can't be undone."),
+            confirm(String(localized: "Delete \(n) item(s) forever?"),
+                    message: warning(String(localized: "This can't be undone."), permanent: true),
                     action: String(localized: "Delete Forever")) { [weak self] in await self?.bulk(.delete, itemIDs); done() }
         default:
             Task { await bulk(action, itemIDs); done() }

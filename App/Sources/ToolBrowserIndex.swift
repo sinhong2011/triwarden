@@ -54,6 +54,10 @@ struct ToolBrowserIndex {
         let availability: Availability
         var id: String { profile.name }
         var folder: String { URL(fileURLWithPath: profile.directory).lastPathComponent }
+        func launchCommand(helper: TerminalHelperInstallation.State?) -> String? {
+            guard helper == .installed, availability == .ready else { return nil }
+            return try? SavedToolCommands.launch(profile)
+        }
         /// Choose recovery before launch. This guides the UI; it does not authorize a launch.
         var nextAction: Action {
             if !profile.enabled { return .resume }
@@ -153,5 +157,60 @@ struct ToolBrowserIndex {
         guard !results.isEmpty else { return nil }
         let current = results.firstIndex { $0.id == selected } ?? (delta > 0 ? -1 : results.count)
         return results[min(max(current + delta, 0), results.count - 1)].id
+    }
+}
+
+extension ToolBrowserIndex.Reference {
+    func savedKey(in items: [VaultItem]) -> VaultItem? {
+        items.first { $0.accountId == account && $0.id == item && $0.isAPIKey && !$0.isArchived && !$0.isDeleted }
+    }
+}
+
+/// Search and selection use only display metadata. A key's hidden value never enters picker state.
+struct ToolKeyChoice: Identifiable {
+    let id: ToolBrowserIndex.Reference
+    let title: String
+    let account: String
+    let variable: String
+    var label: String { title + " · " + account }
+
+    func matches(_ query: String) -> Bool {
+        let text = label + " " + variable
+        return query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains(String($0)) }
+    }
+
+    struct AccountGroup: Identifiable {
+        let id: String
+        let label: String
+        let keys: [ToolKeyChoice]
+    }
+
+    /// Preserve the key order inside each vault. Two servers can have the same email address.
+    static func groupedByAccount(_ keys: [Self]) -> [AccountGroup] {
+        Dictionary(grouping: keys, by: \.id.account).map { id, choices in
+            AccountGroup(id: id, label: choices[0].account, keys: choices)
+        }.sorted {
+            let order = $0.label.localizedStandardCompare($1.label)
+            return order == .orderedSame ? $0.id < $1.id : order == .orderedAscending
+        }
+    }
+
+    static func options(items: [VaultItem], accounts: [String: String]) -> [Self] {
+        let eligible = items.filter {
+            accounts[$0.accountId] != nil && $0.isAPIKey && !$0.isArchived && !$0.isDeleted && !$0.reprompt
+        }
+        let duplicates = Dictionary(grouping: eligible, by: { $0.accountId + "\u{0}" + $0.name.lowercased() })
+        return eligible.compactMap { key -> Self? in
+            guard let account = accounts[key.accountId] else { return nil }
+            let service = key.apiKeyService.trimmingCharacters(in: .whitespacesAndNewlines)
+            var parts = [key.name]
+            if !service.isEmpty && !key.name.localizedStandardContains(service) { parts.append(service) }
+            if (duplicates[key.accountId + "\u{0}" + key.name.lowercased()]?.count ?? 0) > 1 {
+                if let folder = key.folderName { parts.append(folder) }
+                parts.append(String(key.id.suffix(6)))
+            }
+            return Self(id: .init(account: key.accountId, item: key.id), title: parts.joined(separator: " · "),
+                        account: account, variable: key.apiKeyVariable)
+        }.sorted { $0.label.localizedStandardCompare($1.label) == .orderedAscending }
     }
 }

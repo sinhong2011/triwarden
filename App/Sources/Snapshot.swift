@@ -28,8 +28,25 @@ enum Snapshot {
         model.previewUnlocked = true; model.phase = .vault
         model.showsAPIKeyTools = true
         model.items = ToolsPreviewFixture.keys() + ToolsPreviewFixture.realKeys
+        // Same email and cipher ID on different servers. Keep the long, single-vault list too.
+        let multiple = AppModel()
+        multiple.previewUnlocked = true
+        multiple.setPreviewAccounts(model.accounts + [SavedAccount(id: "work", email: "alex@example.com",
+            serverKind: "selfHosted", serverURL: "https://work.example.org", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")])
+        multiple.items = Array(ToolsPreviewFixture.realKeys.prefix(2)) + ToolsPreviewFixture.realKeys.map { key in
+            var copy = key
+            copy.accountId = "work"
+            return copy
+        }
+        let selection = ToolBrowserIndex.Reference(account: "work", item: "real-anthropic")
         let profiles = ToolsPreviewFixture.profiles(64)
         let real = ToolsPreviewFixture.realTools
+        let reference = ToolLaunchReference(accountID: real[0].accountID, itemID: real[0].itemID)
+        let sharedKey = ToolBrowserIndex.Reference(account: reference.accountID, item: reference.itemID)
+        let programs: Set<ToolLaunchRecipe> = [.claudeCode, .aider, .opencode]
+        let batch = ToolSetupBatch(key: sharedKey, selection: programs, capacity: 64)
+        let picker = ToolRecipePicker(key: model.toolKeyChoices.first { $0.id == sharedKey },
+                                      capacity: 64, selection: programs, choose: { _ in })
         let envImport = try? EnvImportFile(data: Data("OPENAI_API_KEY=test-only-one\nSEARCH_API_KEY=test-only-two\nPORT=3000\nVITE_PUBLIC_KEY=test-only-public\nNODE_OPTIONS=--require=disabled\n".utf8))
         var long = profiles[0]
         long.displayName = "Documentation and research assistant for customer support projects across multiple development environments"
@@ -60,7 +77,30 @@ enum Snapshot {
                                   operation: [SSHOperationRecord(kind: "login", detail: "git"), SSHOperationRecord(kind: "git"), nil][n % 3])
         }
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            let views: [(String, AnyView, CGSize)] = [
+            // Type-check each group separately to keep Swift's type inference bounded.
+            var views: [(String, AnyView, CGSize)] = [
+                ("workflow-keys", AnyView(ToolKeyPicker(create: {}, choose: { _ in })), CGSize(width: 480, height: 500)),
+                ("workflow-keys-multiple", AnyView(ToolKeyPicker(selected: selection, choose: { _ in }).environment(multiple)), CGSize(width: 480, height: 500)),
+                ("workflow-review", AnyView(ToolLaunchSetup(reference: reference, previewReview: true, previewProfile: real[0])), CGSize(width: 640, height: 820)),
+                ("workflow-add", AnyView(ToolLaunchSetup(reference: reference)), CGSize(width: 640, height: 680)),
+                ("workflow-multiple", AnyView(picker), CGSize(width: 500, height: 584)),
+                ("workflow-multiple-step", AnyView(ToolLaunchSetup(reference: reference, batch: batch)), CGSize(width: 640, height: 720)),
+            ]
+            if var completed = batch, var skipped = batch {
+                completed.advance(saved: real[0].name)
+                completed.advance(saved: real[4].name)
+                completed.advance(saved: nil)
+                while !skipped.isComplete { skipped.advance(saved: nil) }
+                let size = CGSize(width: 640, height: 560)
+                let summary = ToolSetupSummary(batch: .constant(completed), guided: false, finish: { _ in },
+                                               previewProfiles: real)
+                let setup = ToolSetupSummary(batch: .constant(completed), guided: true, finish: { _ in },
+                                             previewProfiles: real, previewHelper: .missingLink)
+                views.append(("workflow-summary", AnyView(summary), size))
+                views.append(("workflow-summary-helper", AnyView(setup), size))
+                views.append(("workflow-summary-skipped", AnyView(ToolLaunchSetup(reference: reference, batch: skipped)), size))
+            }
+            views += [
                 ("guide-key", AnyView(ToolSetupGuide(previewStep: .key, previewProfiles: [])), CGSize(width: 640, height: 640)),
                 ("guide-tool", AnyView(ToolSetupGuide(previewStep: .tool, previewProfiles: real)), CGSize(width: 640, height: 640)),
                 ("guide-tool-selected", AnyView(ToolSetupGuide(previewStep: .tool, previewProfiles: [real[0]])), CGSize(width: 640, height: 640)),
@@ -71,6 +111,8 @@ enum Snapshot {
                 ("env-import", AnyView(EnvKeyImportSheet(previewFile: envImport)), CGSize(width: 600, height: 640)),
                 ("env-export", AnyView(EnvReferenceExport(profile: real[2])), CGSize(width: 520, height: 480)),
                 ("env-saved", AnyView(EnvReferenceExport(profile: real[2], previewSavedURL: URL(fileURLWithPath: "/Users/alex/Projects/storefront/.env.triwarden"))), CGSize(width: 520, height: 480)),
+            ]
+            views += [
                 ("ready-detail", AnyView(ToolLaunchesPane(previewProfiles: [real[2]], previewDetail: true)), CGSize(width: 440, height: 780)),
                 ("repair-key", AnyView(ToolLaunchesPane(previewProfiles: [ToolsPreviewFixture.profiles(4, keys: 1)[3]], previewDetail: true)), CGSize(width: 440, height: 900)),
                 ("repair-paused", AnyView(ToolLaunchesPane(previewProfiles: [real[6]], previewDetail: true)), CGSize(width: 440, height: 900)),
@@ -79,6 +121,8 @@ enum Snapshot {
                 ("repair-helper-detail", AnyView(ToolLaunchesPane(previewProfiles: [real[0]], previewDetail: true, previewHelperState: .wrongLink)), CGSize(width: 440, height: 780)),
                 ("helper-setup", AnyView(TerminalHelperSetup()), CGSize(width: 580, height: 600)),
                 ("launch-advanced", AnyView(ToolLaunchesPane(previewProfiles: Array(profiles.prefix(1)), previewDetail: true, previewAdvanced: true)), CGSize(width: 740, height: 1000)),
+            ]
+            views += [
                 ("empty", AnyView(ToolLaunchesPane(previewProfiles: [])), CGSize(width: 1040, height: 720)),
                 ("one", AnyView(ToolLaunchesPane(previewProfiles: [real[0]])), CGSize(width: 1040, height: 760)),
                 ("real", AnyView(ToolLaunchesPane(previewProfiles: real)), CGSize(width: 1040, height: 760)),
@@ -90,6 +134,8 @@ enum Snapshot {
                 ("attention", AnyView(ToolLaunchesPane(previewProfiles: profiles, previewFilter: .attention)), CGSize(width: 1040, height: 760)),
                 ("duplicates", AnyView(ToolLaunchesPane(previewProfiles: profiles, previewQuery: "Shared assistant")), CGSize(width: 1040, height: 760)),
                 ("long", AnyView(ToolLaunchesPane(previewProfiles: [long], previewDetail: true)), CGSize(width: 440, height: 820)),
+            ]
+            views += [
                 ("access", AnyView(AccessPane(previewProfiles: real, previewGrants: grants.activeGrants(), previewSSHTrusts: sshTrusts, previewAlways: always, previewHistory: history)), CGSize(width: 960, height: 850)),
                 ("access-compact", AnyView(AccessPane(previewProfiles: real, previewGrants: grants.activeGrants(), previewSSHTrusts: sshTrusts, previewAlways: always, previewHistory: history)), CGSize(width: 440, height: 800)),
                 ("history-200", AnyView(AccessPane(previewProfiles: [], previewGrants: [], previewSSHTrusts: [], previewAlways: [], previewHistory: history, previewShowsHistory: true)), CGSize(width: 960, height: 760)),
