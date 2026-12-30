@@ -2,6 +2,15 @@ import Testing
 @testable import SecretsAgent
 
 struct ToolGuideTests {
+    @Test func practiceRunsWithOnlyTheSampleAndTheStandardPath() throws {
+        let environment = try PracticeTool.environment()
+        #expect(Set(environment.keys) == ["PATH", PracticeTool.variable])
+        #expect(environment["PATH"] == LaunchPolicy.searchPath)
+        #expect(PracticeTool.validate(environment: environment))
+        #expect(!PracticeTool.validate(environment: [:]))
+        #expect(!PracticeTool.validate(environment: [PracticeTool.variable: "another-value"]))
+    }
+
     @Test func developerPagesAreOptionalAndExistingToolsKeepTheirEntry() {
         #expect(!ToolGuide.showsTools(saved: nil, hasTools: false))
         #expect(ToolGuide.showsTools(saved: nil, hasTools: true))

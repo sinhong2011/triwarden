@@ -6,7 +6,8 @@ import Observation
 import SecretsAgent
 import SwiftUI
 
-/// Owns approval, never launches the target. Only the authenticated bundled CLI receives the value.
+/// Owns approval. Only the authenticated bundled CLI receives vault values.
+/// The guide's local exercise runs that helper with a fixed sample and no vault lookup.
 @MainActor @Observable
 final class SecretsController: NSObject, NSWindowDelegate {
     static let approvalTimeout: Duration = .seconds(60)
@@ -26,11 +27,13 @@ final class SecretsController: NSObject, NSWindowDelegate {
         let deadline: ContinuousClock.Instant
         var caller: SecretsCallerIdentity? = nil
         var credentials: [Credential] = []
+        // Set only by the guide, never inferred from an incoming command or profile.
+        var isPractice = false
         // Only the device-owner check performed for this request can satisfy a one-time approval.
         var authenticatedOnUnlock = false
 
         func confirmedByUnlock(_ duration: SecretsGrantDuration) -> Bool {
-            authenticatedOnUnlock && duration == .once && caller != nil && request.profile.bindings.count == 1
+            authenticatedOnUnlock && duration == .once && !isPractice && caller != nil && request.profile.bindings.count == 1
         }
     }
     private(set) var profiles: [SecretsProfile] = []
@@ -45,6 +48,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
     @ObservationIgnored private var gate = RunGate()
     @ObservationIgnored private(set) var unlockingID: UUID?
     @ObservationIgnored private var panel: NSPanel?
+    @ObservationIgnored private var panelIsPractice = false
     @ObservationIgnored private var answer: CheckedContinuation<SecretsGrantDuration?, Never>?
     @ObservationIgnored private var authentication: LAContext?
     @ObservationIgnored private var refreshWork: Task<Void, any Error>?
@@ -318,7 +322,78 @@ final class SecretsController: NSObject, NSWindowDelegate {
         }
     }
 
-    func deny() { reset() }
+    /// This request is never saved or sent over the server. A practice run shares
+    /// the normal approval gate and macOS authentication, but never reads or grants access.
+    func runPractice() async throws {
+        let unavailable = SecretsFailure(String(localized: "The practice tool couldn't start. Reinstall the signed app and try again."))
+        let cancelled = SecretsFailure(String(localized: "Practice cancelled. You can try again."))
+        let request: SecretsRunRequest
+        do {
+            request = try await Task.detached(priority: .userInitiated) {
+                guard let helper = TerminalHelperInstallation.practiceHelper() else { throw unavailable }
+                let profile = SecretsProfile(name: "practice", accountID: "sample", itemID: "sample",
+                    field: .hidden("api-key"), variable: PracticeTool.variable, executable: helper.path,
+                    arguments: [PracticeTool.argument], directory: helper.deletingLastPathComponent().path,
+                    displayName: String(localized: "Practice tool"))
+                return try SecretsRunRequest(profile: profile, revision: profile.revision(), launch: .capture(profile))
+            }.value
+        } catch { throw unavailable }
+
+        guard !Task.isCancelled, model?.isUnlocked == true else { throw cancelled }
+        do { try gate.begin(request.nonce) }
+        catch {
+            throw SecretsFailure(gate.isCoolingDown ? String(localized: "Try again in 10 seconds.")
+                : String(localized: "Finish the current approval before starting a practice run."))
+        }
+        defer { gate.finish(request.nonce) }
+        let deadline = ContinuousClock.now.advanced(by: Self.approvalTimeout)
+        let prompt = Prompt(request: request, credential: String(localized: "Triwarden practice key"),
+                            account: String(localized: "Setup Guide"), helper: request.profile.executable,
+                            deadline: deadline, isPractice: true)
+        let timeout = Task {
+            try await Task.sleep(until: deadline, clock: .continuous)
+            cancelPractice(request.nonce)
+        }
+        defer { timeout.cancel() }
+        let choice = await withTaskCancellationHandler {
+            await requestApproval(prompt)
+        } onCancel: {
+            Task { @MainActor [weak self] in self?.cancelPractice(request.nonce) }
+        }
+        guard choice == .once, !Task.isCancelled, gate.allows(request.nonce),
+              ContinuousClock.now < deadline, model?.isUnlocked == true else { throw cancelled }
+
+        let check = Process()
+        check.executableURL = URL(fileURLWithPath: request.launch.executable.path)
+        check.currentDirectoryURL = URL(fileURLWithPath: request.launch.directory)
+        check.arguments = request.profile.arguments
+        check.environment = try PracticeTool.environment()
+        check.standardInput = FileHandle.nullDevice
+        check.standardOutput = FileHandle.nullDevice
+        check.standardError = FileHandle.nullDevice
+        do {
+            try request.launch.verify(request.profile)
+            try check.run()
+        } catch { throw unavailable }
+        defer { if check.isRunning { check.terminate() } }
+        let finishBy = ContinuousClock.now.advanced(by: .seconds(5))
+        while check.isRunning, ContinuousClock.now < finishBy {
+            try await Task.sleep(for: .milliseconds(40))
+        }
+        guard !check.isRunning, check.terminationReason == .exit, check.terminationStatus == 0 else {
+            throw SecretsFailure(String(localized: "The practice tool didn't receive the sample key. Try again."))
+        }
+    }
+
+    private func cancelPractice(_ nonce: UUID) {
+        guard pending?.isPractice == true, pending?.request.nonce == nonce else { return }
+        complete(nil)
+    }
+
+    func deny() {
+        if pending?.isPractice == true { complete(nil) }
+        else { reset() }
+    }
 
     func allow(_ duration: SecretsGrantDuration, for id: UUID) {
         guard let prompt = pending, prompt.request.nonce == id, !authenticating, gate.allows(id) else { return }
@@ -331,7 +406,9 @@ final class SecretsController: NSObject, NSWindowDelegate {
         context.localizedCancelTitle = String(localized: "Deny")
         let reason: String
         switch duration {
-        case .once: reason = String(localized: "provide the selected API credentials to the saved development command once")
+        case .once:
+            reason = prompt.isPractice ? String(localized: "let the built-in tool check a sample key once")
+                : String(localized: "provide the selected API credentials to the saved development command once")
         case .tenMinutes: reason = String(localized: "allow the saved development command to use the selected API credentials for 10 minutes")
         case .untilLock: reason = String(localized: "allow the saved development command to use the selected API credentials until Triwarden locks")
         }
@@ -340,7 +417,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
                 localizedReason: reason)) == true
             guard let self, self.pending?.request.nonce == prompt.request.nonce else { return }
             if allowed && self.gate.allows(prompt.request.nonce) { self.complete(duration) }
-            else { self.reset() }
+            else { self.deny() }
         }
     }
 
@@ -404,14 +481,16 @@ final class SecretsController: NSObject, NSWindowDelegate {
     }
 
     private func showPanel() {
-        if panel == nil {
-            let height = min(720, max(520, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
+        let practice = pending?.isPractice == true
+        if panel == nil || panelIsPractice != practice {
+            let minimum: CGFloat = practice ? SecretsApprovalView.practiceHeight : 520
+            let height = practice ? minimum : min(720, max(minimum, (NSScreen.main?.visibleFrame.height ?? 800) - 80))
             let panel = SecretsAccessPanel(contentRect: NSRect(x: 0, y: 0, width: 600, height: height),
                                 styleMask: [.titled, .closable, .resizable, .nonactivatingPanel], backing: .buffered, defer: false)
             panel.title = String(localized: "Approve credential access")
             panel.titleVisibility = .hidden
             panel.titlebarAppearsTransparent = true
-            panel.contentMinSize = NSSize(width: 540, height: 520)
+            panel.contentMinSize = NSSize(width: 540, height: minimum)
             panel.isReleasedWhenClosed = false
             panel.isFloatingPanel = true
             panel.level = .floating
@@ -421,12 +500,13 @@ final class SecretsController: NSObject, NSWindowDelegate {
             panel.delegate = self
             panel.contentView = NSHostingView(rootView: SecretsApprovalPanelContent(controller: self))
             self.panel = panel
+            panelIsPractice = practice
         }
         panel?.center()
         panel?.makeKeyAndOrderFront(nil)
     }
 
-    func windowWillClose(_ notification: Notification) { reset() }
+    func windowWillClose(_ notification: Notification) { deny() }
 
     static func display(_ value: String) -> String {
         String(value.unicodeScalars.filter { !CharacterSet.controlCharacters.contains($0) && $0.properties.generalCategory != .format }.prefix(512))

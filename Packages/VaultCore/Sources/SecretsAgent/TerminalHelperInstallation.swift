@@ -30,7 +30,18 @@ public struct TerminalHelperInstallation: Sendable {
     }
 
     public static func inspect(appURL: URL, destination: URL = Self.destination) -> Self {
-        inspect(appURL: appURL, destination: destination, signatureIsValid: validSignature)
+        inspect(appURL: appURL, destination: destination) { signature(of: $0) == .team }
+    }
+
+    /// The sample checker runs inside the app bundle, without the system-wide link.
+    /// A locally signed source build can exercise the sample only. Installation
+    /// still requires a matching development team, and vault IPC has its own verifier.
+    public static func practiceHelper() -> URL? {
+        let app = Bundle.main.bundleURL
+        let helper = app.appendingPathComponent("Contents/MacOS/tw")
+        guard helper.resolvingSymlinksInPath() == app.resolvingSymlinksInPath().appendingPathComponent("Contents/MacOS/tw"),
+              signature(of: app) != nil else { return nil }
+        return helper
     }
 
     static func inspect(appURL: URL, destination: URL, signatureIsValid: (URL) -> Bool) -> Self {
@@ -46,21 +57,28 @@ public struct TerminalHelperInstallation: Sendable {
         return Self(source: source, destination: destination, state: state)
     }
 
-    private static func validSignature(_ app: URL) -> Bool {
+    private enum Signature { case team, adHoc }
+
+    private static func signature(of app: URL) -> Signature? {
         var bundle: SecStaticCode?
         var helper: SecStaticCode?
         let strict = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckNestedCode)
         guard SecStaticCodeCreateWithPath(app as CFURL, [], &bundle) == errSecSuccess, let bundle,
               SecStaticCodeCheckValidity(bundle, strict, nil) == errSecSuccess,
               SecStaticCodeCreateWithPath(app.appendingPathComponent("Contents/MacOS/tw") as CFURL, [], &helper) == errSecSuccess,
-              let helper, SecStaticCodeCheckValidity(helper, [], nil) == errSecSuccess else { return false }
+              let helper, SecStaticCodeCheckValidity(helper, [], nil) == errSecSuccess else { return nil }
         var appInfo: CFDictionary?
         var helperInfo: CFDictionary?
         let flags = SecCSFlags(rawValue: kSecCSSigningInformation)
         guard SecCodeCopySigningInformation(bundle, flags, &appInfo) == errSecSuccess,
               SecCodeCopySigningInformation(helper, flags, &helperInfo) == errSecSuccess,
-              let appTeam = (appInfo as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String,
-              let helperTeam = (helperInfo as? [String: Any])?[kSecCodeInfoTeamIdentifier as String] as? String else { return false }
-        return appTeam == helperTeam
+              let appInfo = appInfo as? [String: Any], let helperInfo = helperInfo as? [String: Any] else { return nil }
+        if let team = appInfo[kSecCodeInfoTeamIdentifier as String] as? String,
+           team == helperInfo[kSecCodeInfoTeamIdentifier as String] as? String { return .team }
+        func adHoc(_ info: [String: Any]) -> Bool {
+            guard let flags = info[kSecCodeInfoFlags as String] as? UInt32 else { return false }
+            return SecCodeSignatureFlags(rawValue: flags).contains(.adhoc)
+        }
+        return adHoc(appInfo) && adHoc(helperInfo) ? .adHoc : nil
     }
 }

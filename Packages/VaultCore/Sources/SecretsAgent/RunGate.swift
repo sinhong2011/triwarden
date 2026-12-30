@@ -6,9 +6,10 @@ public struct RunGate {
     private var cancelled = false
     private var cooldown: ContinuousClock.Instant?
     public init() {}
+    public var isCoolingDown: Bool { cooldown.map { $0 > .now } ?? false }
     public mutating func begin(_ id: UUID) throws {
         guard pending == nil else { throw SecretsFailure("Another launch is awaiting approval. Finish it before trying again.") }
-        guard cooldown.map({ $0 <= .now }) ?? true else {
+        guard !isCoolingDown else {
             throw SecretsFailure("A launch was just denied or cancelled. Wait 10 seconds before requesting again.")
         }
         pending = id; cancelled = false

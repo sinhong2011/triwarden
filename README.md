@@ -276,7 +276,7 @@ Choose **I have an API key** to save it in your vault and go straight to tool se
 You can also import an .env file, choose an existing vault key, or select **Walk me through it**.
 To use a saved key with several programs, select **Choose Multiple…** in tool setup. Review the command and folder for each tool before saving it. The summary lets you copy each saved tool’s launch command or finish setting up a tool you skipped. Each tool needs its own launch approval.
 The guide covers key storage, tool setup, helper installation, first approval, and repeat use.
-It includes a dummy-key exercise that needs no provider account or API charges.
+Choose **Try a Practice Run** to approve a sample key locally before installing the Terminal helper or using your own key.
 
 Use the copied launch command or its `tw-` alias to start the saved tool. Once remains the default approval.
 While a tool has temporary access, a status at the top of the screen can show the time left and let you end it.

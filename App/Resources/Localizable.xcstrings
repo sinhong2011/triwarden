@@ -115565,76 +115565,6 @@
         }
       }
     },
-    "It checks the practice key without printing it.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "練習用キーを表示せずに確認します。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "它会检查练习密钥，但不会显示其内容。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "它會檢查練習金鑰，但不會顯示其內容。"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "佢會檢查練習密鑰，但唔會顯示內容。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "연습용 키를 출력하지 않고 확인합니다."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Il vérifie la clé d'entraînement sans l'afficher."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comprueba la clave de práctica sin mostrarla."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "สคริปต์จะตรวจสอบคีย์ฝึกใช้โดยไม่แสดงค่าออกมา"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Prüft den Testschlüssel, ohne ihn auszugeben."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sprawdza klucz testowy bez wyświetlania go."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Перевіряє тестовий ключ, не виводячи його."
-          }
-        }
-      }
-    },
     "It links /usr/local/bin/tw to the helper in this app. It replaces only an existing link, never a file.": {
       "localizations": {
         "ja": {
@@ -117735,76 +117665,6 @@
         }
       }
     },
-    "No provider account or charges. The form fills in a dummy value named TRIWARDEN_TEST_KEY.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "プロバイダのアカウントや料金は不要です。フォームには TRIWARDEN_TEST_KEY というダミー値が入力されます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "无需供应商账户，也不会产生费用。表单会填入名为 TRIWARDEN_TEST_KEY 的假值。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "無需供應商帳號，也不會產生費用。表單會填入名為 TRIWARDEN_TEST_KEY 的假值。"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "唔使供應商帳戶，亦唔會收費。表格會填入一個叫 TRIWARDEN_TEST_KEY 嘅假值。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "공급자 계정이나 요금이 필요 없습니다. 양식에 TRIWARDEN_TEST_KEY라는 더미 값이 채워집니다."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Aucun compte fournisseur ni frais. Le formulaire remplit une valeur factice nommée TRIWARDEN_TEST_KEY."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Sin cuenta de proveedor ni cargos. El formulario rellena un valor de prueba llamado TRIWARDEN_TEST_KEY."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ไม่ต้องใช้บัญชีผู้ให้บริการหรือเสียค่าใช้จ่าย แบบฟอร์มจะกรอกค่าจำลองชื่อ TRIWARDEN_TEST_KEY ให้"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Kein Anbieter-Konto und keine Kosten. Das Formular setzt einen Platzhalter namens TRIWARDEN_TEST_KEY ein."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Bez konta u dostawcy i bez opłat. Formularz wypełni fikcyjną wartość o nazwie TRIWARDEN_TEST_KEY."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Без облікового запису постачальника й без витрат. Форма заповнює фіктивне значення з назвою TRIWARDEN_TEST_KEY."
-          }
-        }
-      }
-    },
     "No saved API keys yet": {
       "localizations": {
         "ja": {
@@ -119693,76 +119553,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Спрямувати tw на цю програму"
-          }
-        }
-      }
-    },
-    "Practice with Python": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Python で練習"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Python 练习"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Python 練習"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用 Python 練習"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Python으로 연습"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "S'entraîner avec Python"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Practicar con Python"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ฝึกด้วย Python"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit Python üben"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Przećwicz z Pythonem"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Потренуватися з Python"
           }
         }
       }
@@ -123083,76 +122873,6 @@
         }
       }
     },
-    "Save a Practice Key…": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "練習用キーを保存…"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "保存练习密钥…"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "儲存練習金鑰…"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "儲存練習密鑰…"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "연습용 키 저장…"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistrer une clé d'entraînement…"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guardar una clave de práctica…"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "บันทึกคีย์ฝึกใช้…"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Testschlüssel speichern…"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zapisz klucz testowy…"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Зберегти тестовий ключ…"
-          }
-        }
-      }
-    },
     "Save a key in your vault": {
       "localizations": {
         "ja": {
@@ -123429,76 +123149,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Зберегти посилання на ключі цього інструмента. Значення ключів залишаються у вашому сховищі."
-          }
-        }
-      }
-    },
-    "Save this as check_key.py in a test folder. Choose Python script during setup and select the file.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "これをテスト用フォルダに check_key.py として保存します。設定中に「Python スクリプト」を選び、そのファイルを選択してください。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "将它另存为测试文件夹中的 check_key.py。设置时选择“Python 脚本”并选择该文件。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "將它另存為測試資料夾中的 check_key.py。設定時選擇「Python 腳本」並選擇該檔案。"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "將呢段儲存做測試資料夾入面嘅 check_key.py。設定時揀「Python 腳本」，再揀呢個檔案。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "이것을 테스트 폴더에 check_key.py로 저장하세요. 설정 중에 'Python 스크립트'를 선택하고 파일을 선택하세요."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Enregistrez ceci sous check_key.py dans un dossier de test. Choisissez Script Python pendant la configuration et sélectionnez le fichier."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Guarda esto como check_key.py en una carpeta de prueba. Elige Script de Python durante la configuración y selecciona el archivo."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "บันทึกเป็น check_key.py ในโฟลเดอร์ทดสอบ เลือก สคริปต์ Python ระหว่างการตั้งค่า แล้วเลือกไฟล์นั้น"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Speichere dies als check_key.py in einem Testordner. Wähle bei der Einrichtung „Python-Skript“ und dann die Datei aus."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Zapisz to jako check_key.py w folderze testowym. Podczas konfiguracji wybierz Skrypt Python i wskaż plik."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Збережіть це як check_key.py у тестовій теці. Під час налаштування виберіть «Скрипт Python» і вкажіть файл."
           }
         }
       }
@@ -128965,6 +128615,1056 @@
         }
       }
     },
+    "Try a Practice Run": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習してみる"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試用一次"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "試用一次"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습 실행해 보기"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Faire un essai"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hacer una prueba"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลองฝึกใช้งาน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testlauf starten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uruchom test"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пробний запуск"
+          }
+        }
+      }
+    },
+    "Approve a sample key once. Nothing is saved or sent online.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サンプルキーの使用を 1 回だけ許可します。保存やオンライン送信は行いません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许使用一次示例密钥。不会保存或联网发送任何内容。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許使用一次範例金鑰。不會儲存或透過網路傳送任何資料。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "批准用一次示範密鑰。唔會儲存任何資料，亦唔會經網絡傳送。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "샘플 키 사용을 한 번만 승인하세요. 아무것도 저장하거나 온라인으로 전송하지 않습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autorisez une seule utilisation d’une clé d’exemple. Rien ne sera enregistré ni envoyé en ligne."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriza el uso de una clave de ejemplo una sola vez. No se guardará ni se enviará nada por internet."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อนุมัติให้ใช้คีย์ตัวอย่างครั้งเดียว ระบบจะไม่บันทึกหรือส่งข้อมูลใด ๆ ผ่านอินเทอร์เน็ต"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Erlaube einmalig die Verwendung eines Testschlüssels. Es wird nichts gespeichert oder über das Internet gesendet."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zezwól na jednorazowe użycie klucza testowego. Żadne dane nie zostaną zapisane ani wysłane przez internet."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозвольте одноразове використання тестового ключа. Жодні дані не зберігатимуться й не надсилатимуться через інтернет."
+          }
+        }
+      }
+    },
+    "Review the practice request…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習用のリクエストを確認してください…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请检查试运行请求…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請檢查練習工具的請求…"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請檢查練習工具嘅要求…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습 요청을 검토하세요…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vérifiez la demande d’essai…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Revisa la solicitud de prueba…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตรวจสอบคำขอฝึกใช้งาน…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prüfe die Anfrage für den Testlauf…"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przejrzyj prośbę o uruchomienie testowe…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перегляньте запит на тестовий запуск…"
+          }
+        }
+      }
+    },
+    "Practice complete": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習完了"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "试运行完成"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習完成"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習完成"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습 완료"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai terminé"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba finalizada"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ฝึกใช้งานเสร็จแล้ว"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testlauf abgeschlossen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Test zakończony"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тестовий запуск завершено"
+          }
+        }
+      }
+    },
+    "The built-in tool received the sample key. You can now set up a tool with your own key.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵ツールがサンプルキーを受け取りました。これで自分のキーを使うツールを設定できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内置工具已收到示例密钥。现在可以用自己的密钥设置工具了。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內建工具已收到範例金鑰。現在可以用自己的金鑰設定工具了。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "內置工具已收到示範密鑰。你而家可以用自己嘅密鑰設定工具。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 도구가 샘플 키를 받았습니다. 이제 내 키로 도구를 설정할 수 있습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’outil intégré a reçu la clé d’exemple. Vous pouvez maintenant configurer un outil avec votre propre clé."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La herramienta integrada ha recibido la clave de ejemplo. Ya puedes configurar una herramienta con tu propia clave."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องมือในตัวได้รับคีย์ตัวอย่างแล้ว ตอนนี้คุณตั้งค่าเครื่องมือด้วยคีย์ของตัวเองได้แล้ว"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das integrierte Tool hat den Testschlüssel erhalten. Jetzt kannst du ein Tool mit deinem eigenen Schlüssel einrichten."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wbudowane narzędzie otrzymało klucz testowy. Teraz możesz skonfigurować narzędzie z własnym kluczem."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вбудований інструмент отримав тестовий ключ. Тепер можна налаштувати інструмент із власним ключем."
+          }
+        }
+      }
+    },
+    "Set Up My Tool": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "自分のツールを設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置我的工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定我的工具"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定我嘅工具"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내 도구 설정"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurer mon outil"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar mi herramienta"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตั้งค่าเครื่องมือของฉัน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mein Tool einrichten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skonfiguruj własne narzędzie"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштувати свій інструмент"
+          }
+        }
+      }
+    },
+    "Practice cancelled. You can try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習をキャンセルしました。もう一度試せます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消试运行。你可以再试一次。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消練習。你可以再試一次。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已取消練習。你可以再試一次。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습이 취소되었습니다. 다시 시도할 수 있습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essai annulé. Vous pouvez réessayer."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prueba cancelada. Puedes volver a intentarlo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยกเลิกการฝึกใช้งานแล้ว คุณลองอีกครั้งได้"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testlauf abgebrochen. Du kannst es erneut versuchen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anulowano test. Możesz spróbować ponownie."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тестовий запуск скасовано. Можна спробувати ще раз."
+          }
+        }
+      }
+    },
+    "The practice tool couldn't start. Reinstall the signed app and try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習用ツールを起動できませんでした。署名済みのアプリを再インストールしてから、もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法启动练习工具。请重新安装已签名的应用后再试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "無法啟動練習工具。請重新安裝已簽署的 App 後再試。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "啟動唔到練習工具。請重新安裝已簽署嘅 App，再試一次。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습용 도구를 시작할 수 없습니다. 서명된 앱을 다시 설치한 후 재시도하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Impossible de démarrer l’outil d’essai. Réinstallez l’app signée et réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se pudo iniciar la herramienta de prueba. Vuelve a instalar la app firmada e inténtalo de nuevo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดเครื่องมือฝึกใช้งานไม่ได้ ติดตั้งแอปที่ลงนามแล้วอีกครั้งแล้วลองใหม่"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Testtool konnte nicht gestartet werden. Installiere die signierte App neu und versuche es erneut."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie udało się uruchomić narzędzia testowego. Zainstaluj ponownie podpisaną aplikację i spróbuj jeszcze raz."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не вдалося запустити тестовий інструмент. Перевстановіть підписану програму й спробуйте ще раз."
+          }
+        }
+      }
+    },
+    "The practice tool didn't receive the sample key. Try again.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習用ツールがサンプルキーを受け取れませんでした。もう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "练习工具未收到示例密钥。请重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習工具未收到範例金鑰。請再試一次。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習工具收唔到示範密鑰。請再試一次。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습용 도구가 샘플 키를 받지 못했습니다. 다시 시도하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L’outil d’essai n’a pas reçu la clé d’exemple. Réessayez."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La herramienta de prueba no recibió la clave de ejemplo. Inténtalo de nuevo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องมือฝึกใช้งานไม่ได้รับคีย์ตัวอย่าง ลองอีกครั้ง"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Testtool hat den Testschlüssel nicht erhalten. Versuche es erneut."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narzędzie testowe nie otrzymało klucza testowego. Spróbuj ponownie."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тестовий інструмент не отримав тестового ключа. Спробуйте ще раз."
+          }
+        }
+      }
+    },
+    "Practice tool": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習用ツール"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "练习工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習工具"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習工具"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습용 도구"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outil d’essai"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramienta de prueba"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องมือฝึกใช้งาน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Testtool"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narzędzie testowe"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тестовий інструмент"
+          }
+        }
+      }
+    },
+    "Allow the practice tool to use a sample key?": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "練習用ツールにサンプルキーの使用を許可しますか？"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许练习工具使用示例密钥吗？"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許練習工具使用範例金鑰嗎？"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許練習工具用示範密鑰？"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "연습용 도구가 샘플 키를 사용하도록 허용할까요?"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Autoriser l’outil d’essai à utiliser une clé d’exemple ?"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "¿Permitir que la herramienta de prueba use una clave de ejemplo?"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อนุญาตให้เครื่องมือฝึกใช้งานใช้คีย์ตัวอย่างไหม"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Darf das Testtool einen Testschlüssel verwenden?"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zezwolić narzędziu testowemu na użycie klucza testowego?"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозволити тестовому інструменту скористатися тестовим ключем?"
+          }
+        }
+      }
+    },
+    "Only the built-in tool receives this sample key. Your vault and permissions stay unchanged.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このサンプルキーを受け取るのは内蔵ツールだけです。保管庫や権限は変更されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有内置工具会收到此示例密钥。你的保险库和权限保持不变。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有內建工具會收到此範例金鑰。你的保險庫和權限不會變更。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "只有內置工具會收到呢條示範密鑰。你嘅保險庫同權限都唔會改變。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 도구만 이 샘플 키를 받습니다. 보관함과 권한은 변경되지 않습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Seul l’outil intégré reçoit cette clé d’exemple. Votre coffre et vos autorisations restent inchangés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Solo la herramienta integrada recibe esta clave de ejemplo. Tu caja fuerte y tus permisos no cambian."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เฉพาะเครื่องมือในตัวเท่านั้นที่จะได้รับคีย์ตัวอย่างนี้ ห้องนิรภัยและสิทธิ์ของคุณจะไม่เปลี่ยนแปลง"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nur das integrierte Tool erhält diesen Testschlüssel. Dein Tresor und deine Berechtigungen bleiben unverändert."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tylko wbudowane narzędzie otrzyma ten klucz testowy. Twój sejf i uprawnienia pozostaną bez zmian."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей тестовий ключ отримає лише вбудований інструмент. Ваше сховище й дозволи залишаться без змін."
+          }
+        }
+      }
+    },
+    "let the built-in tool check a sample key once": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "内蔵ツールにサンプルキーの確認を 1 回だけ許可する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许内置工具检查一次示例密钥"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許內建工具檢查一次範例金鑰"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允許內置工具檢查一次示範密鑰"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "내장 도구가 샘플 키를 한 번만 확인하도록 허용"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "autoriser l’outil intégré à vérifier une clé d’exemple une seule fois"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "permitir que la herramienta integrada compruebe una clave de ejemplo una sola vez"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อนุญาตให้เครื่องมือในตัวตรวจสอบคีย์ตัวอย่างหนึ่งครั้ง"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "das integrierte Tool einmalig einen Testschlüssel prüfen lassen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "zezwolić wbudowanemu narzędziu na jednorazowe sprawdzenie klucza testowego"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "дозволити вбудованому інструменту один раз перевірити тестовий ключ"
+          }
+        }
+      }
+    },
+    "Finish the current approval before starting a practice run.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の承認手続きを完了してから練習を始めてください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请先处理当前的授权请求，再开始试运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先處理目前的授權請求，再開始練習。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請先處理而家嘅授權要求，再開始練習。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 승인 요청을 처리한 후 연습을 시작하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Répondez à la demande d’autorisation en cours avant de lancer un essai."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Responde a la solicitud de autorización actual antes de iniciar una prueba."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "จัดการคำขออนุมัติปัจจุบันให้เสร็จก่อนเริ่มฝึกใช้งาน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schließe die aktuelle Genehmigungsanfrage ab, bevor du einen Testlauf startest."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przed rozpoczęciem testu odpowiedz na bieżącą prośbę o zatwierdzenie."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перш ніж почати тестовий запуск, дайте відповідь на поточний запит на схвалення."
+          }
+        }
+      }
+    },
+    "Try again in 10 seconds.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10 秒後にもう一度お試しください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 10 秒后重试。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在 10 秒後再試一次。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請等 10 秒再試。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "10초 후에 다시 시도하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Réessayez dans 10 secondes."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Vuelve a intentarlo en 10 segundos."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลองอีกครั้งในอีก 10 วินาที"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versuche es in 10 Sekunden erneut."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Spróbuj ponownie za 10 sekund."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Спробуйте ще раз за 10 секунд."
+          }
+        }
+      }
+    },
     "Triwarden practice key": {
       "localizations": {
         "ja": {
@@ -129311,76 +130011,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Спробуйте в новому вікні термінала"
-          }
-        }
-      }
-    },
-    "Try it with a practice key": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "練習用キーで試す"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用练习密钥试试看"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用練習金鑰試試看"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "用練習密鑰試吓"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "연습용 키로 시도"
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Essayer avec une clé d'entraînement"
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Probar con una clave de práctica"
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ลองด้วยคีย์ฝึกใช้"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mit einem Testschlüssel ausprobieren"
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Wypróbuj z kluczem testowym"
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Спробуйте з тестовим ключем"
           }
         }
       }

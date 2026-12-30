@@ -40,7 +40,6 @@ struct EditItemSheet: View {
         var openGenerator = false
         var importSSH = false
         var apiKey = false
-        var practiceAPIKey = false
         /// Card / identity / SSH-key properties to start with (the Generator's "Save as SSH Key").
         var properties: [String: String] = [:]
     }
@@ -1357,15 +1356,7 @@ struct EditItemSheet: View {
                 if !prefill.properties.isEmpty { props = prefill.properties }
                 if !prefill.uri.isEmpty { websites = [WebsiteRow(text: prefill.uri)] }
                 if prefill.importSSH { DispatchQueue.main.async { choosingSSHKey = true } }
-                if prefill.apiKey {
-                    customFields = APIKeyTemplate.fields
-                    if prefill.practiceAPIKey {
-                        for index in customFields.indices {
-                            if customFields[index].name == APIKeyTemplate.keyField { customFields[index].value = "triwarden-preview-only" }
-                            if customFields[index].name == APIKeyTemplate.environmentField { customFields[index].value = "TRIWARDEN_TEST_KEY" }
-                        }
-                    }
-                }
+                if prefill.apiKey { customFields = APIKeyTemplate.fields }
             }
             return
         case .edit(let item): source = item

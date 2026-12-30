@@ -14,7 +14,8 @@ struct ToolSetupGuide: View {
     @State private var launchConfirmed = false
     @State private var helper: TerminalHelperInstallation.State?
     @State private var helperCheck = 0
-    @State private var practice = false
+    @State private var practicing = false
+    @State private var practiceComplete = false
     @State private var setupAfterPicker = false
     @State private var createAfterPicker = false
     @State private var copied = false
@@ -67,7 +68,7 @@ struct ToolSetupGuide: View {
                 }
                 StepTrack(titles: ToolGuide.Step.allCases.map(\.guideLabel), current: step.rawValue) { index in
                     step = .init(restoring: index)
-                }.accessibilityIdentifier("toolGuideSteps")
+                }.disabled(practicing).accessibilityIdentifier("toolGuideSteps")
             }.padding(.horizontal, 24).padding(.top, 24).padding(.bottom, 18)
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
@@ -79,7 +80,7 @@ struct ToolSetupGuide: View {
                     case .daily: dailyStep
                     }
                     if let error { Text(verbatim: error).font(.system(size: 12)).foregroundStyle(.red) }
-                }.font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                }.disabled(practicing).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
                     .padding(.horizontal, 24).padding(.bottom, 24).frame(maxWidth: .infinity, alignment: .leading)
             }.thinScroller()
             Divider().opacity(0.5)
@@ -92,7 +93,7 @@ struct ToolSetupGuide: View {
                 Button(step == .daily ? "Finish Guide" : "Continue") {
                     if step == .daily { dismiss() }
                     else { step = .init(restoring: step.rawValue + 1) }
-                }.buttonStyle(.appPrimary).disabled(!canContinue).accessibilityIdentifier("toolGuideContinue")
+                }.buttonStyle(.appPrimary).disabled(!canContinue || practicing).accessibilityIdentifier("toolGuideContinue")
             }.padding(20)
         }.frame(width: 640, height: 640).background { WindowBackdrop() }
             .onAppear {
@@ -111,6 +112,32 @@ struct ToolSetupGuide: View {
             }
             .onChange(of: revision) { _, _ in copied = false; launchConfirmed = false }
             .onChange(of: model.sessions.map(\.id)) { _, _ in launchConfirmed = false }
+            .task(id: practicing) {
+                guard practicing else { return }
+                defer { practicing = false }
+                do {
+                    try await model.secrets.runPractice()
+                    if !Task.isCancelled { practiceComplete = true }
+                } catch {
+                    if !Task.isCancelled { self.error = error.localizedDescription }
+                }
+            }
+            .alert("Practice complete", isPresented: $practiceComplete) {
+                Button("Set Up My Tool") {
+                    if keyReady {
+                        step = .tool
+                    } else if model.items.contains(where: {
+                        $0.isAPIKey && !$0.isDeleted && !$0.isArchived && !$0.reprompt && model.session(for: $0.accountId) != nil
+                    }) {
+                        sheet = .keyPicker
+                    } else {
+                        sheet = .newKey
+                    }
+                }
+                Button("Close", role: .cancel) { dismiss() }
+            } message: {
+                Text("The built-in tool received the sample key. You can now set up a tool with your own key.")
+            }
             .task(id: helperCheck) {
                 #if DEBUG
                 if model.previewUnlocked { helper = .installed; return }
@@ -143,15 +170,21 @@ struct ToolSetupGuide: View {
                     StartChoiceCard(symbol: "doc.text", title: "My project has an .env file",
                                     note: "Pick keys from a masked list. Your file isn't changed.", badge: "Quickest") { sheet = .importFile }
                     StartChoiceCard(symbol: "plus.circle", title: "I have an API key",
-                                    note: "Paste it once, with the variable name your tool reads, such as OPENAI_API_KEY.") {
-                        practice = false; sheet = .newKey
-                    }
+                                    note: "Paste it once, with the variable name your tool reads, such as OPENAI_API_KEY.") { sheet = .newKey }
                     StartChoiceCard(symbol: "key.horizontal", title: "My key is already in the vault",
                                     note: "Choose an API key from an unlocked account.") { sheet = .keyPicker }
                 }
-                disclosure("Try it with a practice key") {
-                    Text("No provider account or charges. The form fills in a dummy value named TRIWARDEN_TEST_KEY.")
-                    Button("Save a Practice Key…") { practice = true; sheet = .newKey }.buttonStyle(.appSecondarySmall)
+                HStack(spacing: 12) {
+                    if practicing {
+                        ProgressView().controlSize(.small)
+                        Text("Review the practice request…")
+                    } else {
+                        Button("Try a Practice Run") { error = nil; practicing = true }
+                            .buttonStyle(.appSecondarySmall).accessibilityIdentifier("practiceToolRun")
+                        Text("Approve a sample key once. Nothing is saved or sent online.")
+                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
         }
@@ -171,13 +204,6 @@ struct ToolSetupGuide: View {
             toolSelection
             disclosure("What can I set up?") {
                 Text("Claude Code, Codex CLI, Gemini CLI, Aider, a web app, or a script can all be saved as tools. Triwarden provides the key using the variable name that program expects.")
-            }
-            disclosure("Practice with Python") {
-                Text("Save this as check_key.py in a test folder. Choose Python script during setup and select the file.")
-                CommandWell(command: Self.practiceScript.trimmingCharacters(in: .newlines), copyLabel: "Copy") {
-                    model.copyPlain(Self.practiceScript)
-                }
-                Text("It checks the practice key without printing it.")
             }
             footnote("Triwarden checks the program, not the project's scripts or plugins, so choose a folder you trust. A tool that's already running doesn't get new keys; start it again through Triwarden.")
         }
@@ -421,7 +447,7 @@ struct ToolSetupGuide: View {
     @ViewBuilder private func childSheet(_ child: Sheet) -> some View {
         switch child {
         case .newKey:
-            EditItemSheet(mode: .create(.secureNote), prefill: newKeyPrefill, onSaved: { accountID, itemID in
+            EditItemSheet(mode: .create(.secureNote), prefill: .init(apiKey: true), onSaved: { accountID, itemID in
                 guard let item = model.savedToolKey(.init(account: accountID, item: itemID)) else {
                     error = String(localized: "This key is unavailable")
                     return
@@ -448,22 +474,16 @@ struct ToolSetupGuide: View {
             if let target { EnvReferenceExport(profile: target.profile) }
         }
     }
-    private var newKeyPrefill: EditItemSheet.Prefill {
-        var value = EditItemSheet.Prefill(); value.apiKey = true
-        if practice { value.name = String(localized: "Triwarden practice key"); value.practiceAPIKey = true }
-        return value
-    }
     private func saved(_ profile: SecretsProfile) { selectedTool = profile.name; launchConfirmed = false; step = .helper }
     private func childClosed() {
         helperCheck += 1
-        if createAfterPicker { createAfterPicker = false; practice = false; sheet = .newKey; return }
+        if createAfterPicker { createAfterPicker = false; sheet = .newKey; return }
         if setupAfterPicker { setupAfterPicker = false; if keyReady { sheet = .setup } }
     }
     private func copyLaunch(_ profile: SecretsProfile) {
         do { model.copyPlain(try SavedToolCommands.launch(profile)); copied = true }
         catch { self.error = error.localizedDescription }
     }
-    private static let practiceScript = "import os\nassert os.environ.get(\"TRIWARDEN_TEST_KEY\") == \"triwarden-preview-only\"\nprint(\"Key available\")\n"
 }
 
 private extension ToolGuide.Step {

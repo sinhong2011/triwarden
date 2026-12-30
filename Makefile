@@ -81,6 +81,10 @@ selftest-ssh-locked: build ## Offline: git signing while the vault is locked (re
 selftest-secrets: build ## Signed-app Keychain and Secrets profile checks (isolated records, no real vault)
 	@"$(BIN)" --selftest-secrets
 
+.PHONY: selftest-practice
+selftest-practice: build ## Check the sample helper, denial and cancellation without a vault or Touch ID
+	@"$(BIN)" --selftest-practice
+
 .PHONY: selftest-tools-browser selftest-tools-preview
 selftest-tools-browser: build ## Isolated tool search, selection and access-persistence checks
 	@"$(BIN)" --selftest-tools-browser
