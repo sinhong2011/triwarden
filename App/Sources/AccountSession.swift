@@ -46,6 +46,9 @@ final class AccountSession {
     private var debounce: Task<Void, Never>?
     /// The full sync in progress, shared by every caller that asks for one meanwhile.
     private let fullSync = SingleFlight()
+    /// A launch can require an online refresh immediately after unlocking from the cached vault.
+    /// Join that first sync, including its token restoration, before using any credentials.
+    @ObservationIgnored private var resumeTask: Task<Void, any Error>?
     private var periodic: Timer?
     private let makeClient: (ServerEnvironment) -> VaultClient
     private let makeSession: () -> URLSession
@@ -84,6 +87,11 @@ final class AccountSession {
     /// While a full sync is already downloading, a new call waits for that one instead of starting a second
     /// download (on a slow connection they would otherwise overlap and repeat the whole vault).
     func refresh() async throws {
+        if let resumeTask { return try await resumeTask.value }
+        try await refreshOnline()
+    }
+
+    private func refreshOnline() async throws {
         guard let client else {
             lastSyncError = String(localized: "Offline · saved vault")
             throw WriteError.offline
@@ -158,18 +166,27 @@ final class AccountSession {
         await startLiveSync()
     }
 
-    /// Reconnects with the stored refresh token, then syncs. Failures keep the cached vault.
-    func resume() async {
-        guard let environment, let token = AccountStore.refreshToken(account.id) else { return }
-        let client = self.client ?? makeClient(environment)
-        self.client = client
-        do {
-            await client.restore(refreshToken: token)
-            AccountStore.setRefreshToken(try await client.refreshAccessToken(), account.id)
-            try await refresh()
-        } catch {
-            // Offline or session expired: keep the cache.
-            lastSyncError = syncMessage(for: error)
+    /// Register the work synchronously with opening the account, before a waiting tool can ask to refresh.
+    func startResume() {
+        guard resumeTask == nil else { return }
+        resumeTask = Task { [weak self] in
+            guard let self else { throw CancellationError() }
+            defer { resumeTask = nil }
+            try Task.checkCancellation()
+            guard let environment, let token = AccountStore.refreshToken(account.id) else { throw WriteError.offline }
+            let client = self.client ?? makeClient(environment)
+            self.client = client
+            do {
+                await client.restore(refreshToken: token)
+                let refreshed = try await client.refreshAccessToken()
+                try Task.checkCancellation()
+                AccountStore.setRefreshToken(refreshed, account.id)
+                try await refreshOnline()
+            } catch {
+                // Keep the cached vault usable, but never report an offline unlock as a successful refresh.
+                lastSyncError = syncMessage(for: error)
+                throw error
+            }
         }
     }
 
@@ -263,6 +280,7 @@ final class AccountSession {
     /// Stops background work; the session object is then discarded.
     func close() {
         debounce?.cancel()
+        resumeTask?.cancel()
         fullSync.cancel()
         periodic?.invalidate()
         let live = self.live

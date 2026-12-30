@@ -165,11 +165,13 @@ It still requires vault access approval.
 
 ## Approval limits
 
-Once remains the initial approval choice.
-The user can select 10 minutes or Until lock.
-Touch ID or the Mac password confirms every choice to allow.
-With **Show approval requests** set to **In the notch**, a tool with one key from a verified launcher asks at the top of the screen.
-Several keys, an unverified launcher, or a full-screen app use the approval window.
+If a saved tool needs a locked account, unlock it in the prompt, then review the request. Escape cancels the launch.
+The 60-second limit includes unlocking, online refresh, approval and authentication.
+Under **Settings → Developer → Access status → Unlock and approval prompts**, choose **In the notch** to review single-key requests from verified launchers at the top of the screen.
+Several keys, an unverified launcher or a full-screen app require a window.
+
+**Allow Once** is the default. For one key from a verified launcher, the device check you completed to unlock for this request also covers **Allow Once**.
+Otherwise, confirm your choice with Touch ID or your Mac password. Choosing **10 minutes** or **Until lock** always requires a separate device check.
 There is no permanent API-key permission or API-key history.
 Lock and revoke stop future delivery. They cannot recover keys that a program already received.
 

@@ -145,8 +145,12 @@ struct SecretsApprovalView: View {
                 DeadlineCountdown(deadline: prompt.deadline, duration: SecretsController.approvalTimeout)
                 // Drops out rather than wrapping when the card is narrow; the button's help keeps it.
                 ViewThatFits(in: .horizontal) {
-                    Label(authenticationMessage, systemImage: "touchid")
+                    Label(authenticationMessage, systemImage: prompt.confirmedByUnlock(duration) ? "lock.open" : "touchid")
                         .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    if prompt.confirmedByUnlock(duration) {
+                        Label("Unlocked", systemImage: "lock.open")
+                            .font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1).fixedSize()
+                    }
                     Color.clear.frame(width: 0, height: 0)
                 }
                 Spacer(minLength: 8)
@@ -155,8 +159,12 @@ struct SecretsApprovalView: View {
                     HStack(spacing: 6) {
                         if authenticating { ProgressView().controlSize(.small).tint(.white) }
                         Text(allowTitle)
+                        if prompt.confirmedByUnlock(duration) {
+                            Image(systemName: "return").font(.system(size: 11, weight: .semibold)).accessibilityHidden(true)
+                        }
                     }
                 }.buttonStyle(.appPrimary).disabled(authenticating).help(Text(authenticationMessage))
+                    .keyboardShortcut(prompt.confirmedByUnlock(duration) ? .defaultAction : nil)
             }
         }
         .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 16)
@@ -186,12 +194,13 @@ struct SecretsApprovalView: View {
     }
 
     private var authenticationMessage: LocalizedStringKey {
-        authenticating ? "Waiting for macOS…" : "Touch ID or your Mac password"
+        if prompt.confirmedByUnlock(duration) { return "You just unlocked Triwarden for this, so macOS won't ask again." }
+        return authenticating ? "Waiting for macOS…" : "Touch ID or your Mac password"
     }
 
     private var allowTitle: LocalizedStringKey {
         switch prompt.caller == nil ? .once : duration {
-        case .once: "Allow Once…"
+        case .once: prompt.confirmedByUnlock(.once) ? "Allow Once" : "Allow Once…"
         case .tenMinutes: "Allow for 10 Minutes…"
         case .untilLock: "Allow Until Lock…"
         }
@@ -225,7 +234,8 @@ struct SecretsApprovalPanelContent: View {
         Group {
             if let prompt = controller.pending {
                 SecretsApprovalView(prompt: prompt, authenticating: controller.authenticating,
-                                    deny: controller.deny, allow: { controller.allow($0) }, initialDuration: initialDuration)
+                                    deny: controller.deny, allow: { controller.allow($0, for: prompt.request.nonce) }, initialDuration: initialDuration)
+                    .id(prompt.request.nonce)
             } else {
                 Color.clear
             }

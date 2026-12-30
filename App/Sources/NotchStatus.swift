@@ -148,7 +148,7 @@ final class NotchOccupancy {
 
 /// An approval waiting for an answer, shown in the notch instead of a window. References and names only.
 struct NotchRequest: Identifiable {
-    enum Kind { case ssh, tool }
+    enum Kind { case ssh, tool, unlock }
     enum Choice { case deny, once, tenMinutes, untilLock, review }
     let id: UUID
     let kind: Kind
@@ -160,6 +160,7 @@ struct NotchRequest: Identifiable {
     var waiting = 1
     var leadsWithUntilLock = false
     var busy = false
+    var unlock: AccessUnlockPrompt? = nil
     let choose: (Choice) -> Void
 }
 
@@ -175,6 +176,12 @@ final class NotchStatusState {
     var present = false
     /// Shown in place of the list until answered.
     var request: NotchRequest?
+    var requestSize: CGSize {
+        if request?.unlock != nil {
+            return CGSize(width: NotchGeometry.expandedWidth, height: geometry.height + 212)
+        }
+        return geometry.request
+    }
 }
 
 /// Shows active temporary access at the notch while there is any. Hovering opens the list, where each approval
@@ -312,6 +319,7 @@ final class NotchStatusController {
         if let request = state.request, fullScreen || !Self.hostsApprovals {
             // Somewhere the notch can't be seen: answer in a window instead.
             state.request = nil
+            releaseKeyboard()
             request.choose(.review)
         }
         guard !items.isEmpty || state.request != nil, !fullScreen else { hide(); return }
@@ -461,7 +469,7 @@ final class NotchStatusController {
     /// instead of the window jumping. Clicks outside the visible shape pass through to whatever is underneath.
     private var canvas: CGSize {
         let g = state.geometry
-        let largest = [g.collapsed(state.wings), g.expanded(rows: state.items.count), state.request != nil ? g.request : .zero]
+        let largest = [g.collapsed(state.wings), g.expanded(rows: state.items.count), state.request != nil ? state.requestSize : .zero]
         return CGSize(width: largest.map(\.width).max() ?? 0, height: (largest.map(\.height).max() ?? 0) + 30)
     }
 
@@ -504,7 +512,7 @@ final class NotchStatusController {
     /// Moving the status anywhere switches to the dragged position and remembers it. Closed while moving, so the
     /// list doesn't sweep across the screen.
     private func drag(_ phase: NotchDragPhase) {
-        guard let panel else { return }
+        guard state.request == nil, let panel else { return }
         let mouse = NSEvent.mouseLocation
         switch phase {
         case .changed:
@@ -587,6 +595,11 @@ final class NotchStatusController {
 
     /// Shows or updates a waiting request. The same request refreshing (a new waiting count) keeps its state.
     func present(_ request: NotchRequest) {
+        // A second client must never replace a live password field or answer another client's request.
+        if let current = state.request, current.kind != request.kind || (current.kind == .unlock && current.id != request.id) {
+            request.choose(.review)
+            return
+        }
         var request = request
         if let current = state.request, current.id == request.id { request.busy = current.busy }
         let fresh = state.request?.id != request.id
@@ -605,12 +618,22 @@ final class NotchStatusController {
         if state.request?.id == id { state.request?.busy = true }
     }
 
-    func clearRequest(_ kind: NotchRequest.Kind) {
-        guard state.request?.kind == kind else { return }
-        state.request = nil
+    func revealUnlock(id: UUID) -> Bool {
+        guard state.request?.kind == .unlock, state.request?.id == id else { return false }
+        panel?.makeKeyAndOrderFront(nil)
+        return true
+    }
+
+    private func releaseKeyboard() {
         (panel as? NotchPanel)?.acceptsKey = false
         panel?.resignKey()
         state.expanded = false
+    }
+
+    func clearRequest(_ kind: NotchRequest.Kind) {
+        guard state.request?.kind == kind else { return }
+        state.request = nil
+        releaseKeyboard()
         refresh()
         resize(animated: false)
     }
@@ -642,7 +665,7 @@ final class NotchStatusController {
     /// The visible shape, in the hosting view's coordinates (origin bottom-left).
     private func hitRect() -> CGRect {
         let g = state.geometry
-        let size = state.request != nil ? g.request : state.expanded ? g.expanded(rows: state.items.count) : g.collapsed(state.wings)
+        let size = state.request != nil ? state.requestSize : state.expanded ? g.expanded(rows: state.items.count) : g.collapsed(state.wings)
         let canvas = canvas
         let x: CGFloat = switch state.alignment {
         case .leading: 0
@@ -715,7 +738,7 @@ struct NotchStatusView: View {
             return geometry.hasNotch ? CGSize(width: geometry.notchWidth + NotchGeometry.shoulder * 2, height: geometry.height)
                                      : CGSize(width: 44, height: 10)
         }
-        if state.request != nil { return geometry.request }
+        if state.request != nil { return state.requestSize }
         return state.expanded ? geometry.expanded(rows: state.items.count) : geometry.collapsed(state.wings)
     }
     private var bottomRadius: CGFloat { state.expanded ? 36 : geometry.hasNotch ? 10 : geometry.height / 2 }
@@ -738,7 +761,13 @@ struct NotchStatusView: View {
                     .gesture(DragGesture(minimumDistance: 12, coordinateSpace: .global)
                         .onChanged { _ in drag(.changed) }.onEnded { _ in drag(.ended) })
                 if let request = state.request {
-                    NotchRequestCard(request: request)
+                    Group {
+                        if let unlock = request.unlock {
+                            AccessUnlockCard(prompt: unlock).id(ObjectIdentifier(unlock))
+                        } else {
+                            NotchRequestCard(request: request)
+                        }
+                    }
                         .transition(.asymmetric(insertion: contentIn.animation(spring.delay(0.05)),
                                                 removal: contentIn.animation(.easeIn(duration: 0.1))))
                 } else if state.expanded {

@@ -26,7 +26,7 @@ enum SecretsSelfTest {
             let base = FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: AccountStore.appGroup)
                 ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             let accounts = base.appendingPathComponent(AccountStore.namespace)
-            var failures = runChecks(root: root, accounts: accounts, confirmation: confirmation)
+            var failures = await runChecks(root: root, accounts: accounts, confirmation: confirmation)
             // runChecks must return normally so its cleanup runs before process termination.
             if !FileManager.default.fileExists(atPath: root.path),
                !FileManager.default.fileExists(atPath: accounts.path), confirmation.read() == nil {
@@ -40,7 +40,78 @@ enum SecretsSelfTest {
         }
     }
 
-    private static func runChecks(root: URL, accounts: URL, confirmation: SecretsProfileConfirmation) -> Int {
+    /// Run these approval rules on ad-hoc builds too, with no Keychain access.
+    static func checkUnlockPolicy(_ check: (Bool, String) -> Void) throws {
+        let scope = UUID().uuidString
+        let profile = SecretsProfile(name: "canary", accountID: scope, itemID: "sample", field: .hidden("api-key"),
+                                     variable: "API_KEY", executable: "/usr/bin/true", arguments: [], directory: "/tmp")
+        let caller = SecretsCallerIdentity(pid: 42, uid: 501, startedSeconds: 1, startedMicros: 2,
+                                           codeHash: Data([3]), path: "/bin/zsh")
+        func approval(_ profile: SecretsProfile) throws -> SecretsController.Prompt {
+            let request = try SecretsRunRequest(profile: profile, revision: profile.revision(), launch: .capture(profile))
+            return .init(request: request, credential: "sample", account: "test", helper: "tw",
+                         deadline: .now.advanced(by: .seconds(15)), caller: caller)
+        }
+        var prompt = try approval(profile)
+        check(!prompt.confirmedByUnlock(.once), "an ordinary unlock still requires the macOS owner check")
+        prompt.authenticatedOnUnlock = true
+        check(prompt.confirmedByUnlock(.once) && !prompt.confirmedByUnlock(.tenMinutes) && !prompt.confirmedByUnlock(.untilLock),
+              "an owner check for this launch applies only to Allow Once")
+        prompt.caller = nil
+        var multiple = profile
+        multiple.additionalBindings = [.init(accountID: scope, itemID: "other", field: .password, variable: "OTHER_KEY")]
+        var multi = try approval(multiple)
+        multi.authenticatedOnUnlock = true
+        check(!prompt.confirmedByUnlock(.once) && !multi.confirmedByUnlock(.once),
+              "unknown launchers and multi-key requests still require a separate owner check")
+    }
+
+    /// Real bundled CLI and socket, with an intentionally empty account and no stored credential or biometrics.
+    private static func checkLockedRun(confirmation: SecretsProfileConfirmation, check: (Bool, String) -> Void) async throws {
+        let scope = UUID().uuidString
+        let root = SecretsProfileStore.shared.directory.deletingLastPathComponent().appending(path: "S" + scope.prefix(8))
+        guard mkdir(root.path, 0o700) == 0 else { throw SecretsFailure("Couldn't create an isolated tool folder.") }
+        defer { try? FileManager.default.removeItem(at: root) }
+        try Data(scope.utf8).write(to: root.appending(path: "test-id"))
+        let store = SecretsProfileStore(directory: root.appending(path: "p"))
+        let model = AppModel(secretsFactory: { SecretsController(model: $0, store: store, confirmation: confirmation) })
+        model.setPreviewAccounts([SavedAccount(id: scope, email: "test@example.com", serverKind: "selfHosted",
+            serverURL: "https://vault.example.com", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")])
+        model.phase = .locked
+        var mainWindowOpens = 0
+        model.openMainWindowAction = { mainWindowOpens += 1 }
+        let controller = model.secrets!
+        let profile = SecretsProfile(name: "canary", accountID: scope, itemID: "sample", field: .hidden("api-key"),
+                                     variable: "API_KEY", executable: "/usr/bin/true", arguments: [], directory: root.path)
+        try controller.save(profile)
+        defer { try? controller.remove(profile.name) }
+        if let error = controller.lastError { throw SecretsFailure(error) }
+
+        let child = Process()
+        child.executableURL = Bundle.main.bundleURL.appending(path: "Contents/MacOS/tw")
+        child.arguments = ["--selftest-secrets-run", scope]
+        child.standardOutput = FileHandle.nullDevice
+        try child.run()
+        defer { if child.isRunning { child.terminate() } }
+        let startBy = ContinuousClock.now.advanced(by: .seconds(15))
+        while child.isRunning, model.accessUnlock.pendingID == nil, .now < startBy {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        guard let id = model.accessUnlock.pendingID else { throw SecretsFailure("The locked launch did not request unlock.") }
+        controller.allow(.once, for: id)
+        check(controller.pending == nil && !controller.authenticating && mainWindowOpens == 0 && child.isRunning,
+              "locked launch waits for unlock without opening the main window or offering approval")
+        child.terminate()
+        let finishBy = ContinuousClock.now.advanced(by: .seconds(5))
+        while (child.isRunning || controller.unlockingID != nil), .now < finishBy {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        check(!child.isRunning && child.terminationStatus != 0 && model.accessUnlock.pendingID == nil &&
+              controller.unlockingID == nil && controller.pending == nil && controller.activeGrantCount == 0 &&
+              !model.isUnlocked && mainWindowOpens == 0, "disconnect dismisses tool unlock without granting access")
+    }
+
+    private static func runChecks(root: URL, accounts: URL, confirmation: SecretsProfileConfirmation) async -> Int {
         var failures = 0
         func check(_ value: Bool, _ label: String) {
             print(value ? "PASS" : "FAIL", label)
@@ -129,6 +200,8 @@ enum SecretsSelfTest {
             check(confirmation.read() == nil, "isolated Keychain record is deleted")
             do { try changed.requireApprovedRevision(confirmation.read()); check(false, "missing pin rejected") }
             catch { check(true, "missing confirmation fails closed") }
+            try checkUnlockPolicy(check)
+            try await checkLockedRun(confirmation: confirmation, check: check)
         } catch {
             check(false, "native secrets self-test: \(error.localizedDescription)")
         }

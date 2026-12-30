@@ -61,8 +61,8 @@ Builds without the App Group entitlement keep separate account files under
   commit or tag, or another `ssh-keygen` namespace. Anything else is shown as not recognized. The person
   allows it once, for 10 minutes, until the vault locks, or always for that app. macOS then asks for Touch ID
   or the Mac login password, which Triwarden never receives. Short grants live in memory and are cleared on
-  lock. Requests appear in a standalone panel without opening the vault or menu-bar window. Its countdown
-  uses the queue's monotonic 60-second decision deadline; close or Escape denies the displayed request.
+  lock. Requests appear in the notch or a standalone panel without opening the vault or menu-bar window.
+  The approval countdown uses the queue's monotonic 60-second decision deadline. Close or Escape denies the displayed request.
   Decisions are bound to that request's ID. Device authentication is cancelled on reset or agent stop.
   Allowing once also covers the same request (app, key, username, server key when present, and kind of signature) for
   15 seconds; requests that differ get their own card. Without a server key in the request, logins with the same
@@ -73,12 +73,12 @@ Builds without the App Group entitlement keep separate account files under
   Private keys are only available while their account is unlocked. So that `ssh` and `git` can still ask
   while the vault is locked, the agent remembers each key's public key, name and account in
   `agent-public-keys.json` in the App Group container (public keys only; removed when the agent is turned off or the
-  account signs out). A signature for a locked account brings the vault window forward with a line naming
-  the app and key, and posts a notification; the request waits up to 60 seconds for unlock, and Cancel or the
-  deadline refuses it (logged as denied or "Vault locked"). After unlock the usual approval still appears.
-  Because unlocking for that request already proved the owner, allowing it within 90 seconds of the unlock
-  skips the second Touch ID / password prompt; Always still asks, since it outlives the unlock. A key that
-  changed or was removed while waiting does not sign: the agent only signs with the exact public key asked for.
+  account signs out). For a locked account, the unlock prompt names the app and key. Triwarden also posts a
+  notification. The agent waits up to 60 seconds for that account to unlock. Cancel or Escape denies the
+  request, and a timeout records “Vault locked”. Only requests for the same account can share the unlock.
+  Each signature still goes through the usual permission checks. Unlocking for that request counts as proof
+  of ownership for 90 seconds, so a temporary approval in that period skips the second authentication prompt.
+  **Always Allow** still requires authentication. The agent signs only with the exact public key requested.
 - **`tw` command line** (off by default) talks to the app over a `0600` socket in a private `/tmp` directory, with the path published in the App Group so the app, `tw` and the Safari appex agree even when the account name is long.
   Status, generate and lock work without approval. Listing or reading anything needs the vault unlocked and
   Touch ID or the Mac password, with a prompt that names the calling program. Secrets go to stdout only,
@@ -204,9 +204,20 @@ strings, TOTP (RFC 6238) and passkey signatures. Integration tests run against V
 
 ## Local Secrets Agent
 
+**Settings → Developer → Access status → Unlock and approval prompts** controls where SSH signing and saved
+tool launches ask to unlock a required account. The notch or a small window offers the account's configured
+unlock methods, including device authentication, PIN or master password. **Open Triwarden** opens the vault
+window explicitly. The browser extension has its own unlock setting.
+
 `tw run --profile NAME` has its own one-shot socket and native authorization scope, separate from generic CLI read grants. Credential values remain ordinary Bitwarden/Vaultwarden fields. Local profile files contain references only, are written with mode 0600, and are reloaded and revision-checked before delivery. The exact revision reviewed in the native settings page is pinned separately in the App's Data Protection Keychain access group. The CLI has no entitlement for that group; external profile-file edits invalidate the pin and require another native save. Keychain failures have no legacy fallback for this pin. Profiles remain configuration, not a sandbox against compromise of the App or user-approved UI automation.
 
 Both ends obtain `LOCAL_PEERTOKEN` from the socket, resolve the audit token with `SecCodeCopyGuestWithAttributes`, validate the running code, compare its canonical path and signing identity/code hash with the counterpart in the same bundle, and validate the sealed app bundle including nested code. Official signed peers must share the running process's Team ID. No PID-only, filename-only, or unsigned fallback is provided. Ad-hoc source builds rely on valid bundle seals and exact counterpart matching; they do not have a developer-team trust anchor.
+
+Each tool request has one 60-second deadline for unlocking the required accounts, refreshing them online,
+reviewing the request and authenticating. Cancelling or pressing Escape denies the launch. After an unlock,
+the user must still approve the request. Only **Allow Once** for one key from a verified launcher can reuse
+successful device authentication performed to unlock for that same request. A PIN or master password cannot
+replace the device check. New temporary grants always require a separate device check.
 
 The implementation permits up to 64 saved tools with 16 credential bindings each. Every selected account must be unlocked and successfully refresh online for every request. Every binding is validated before one atomic response; a missing/ambiguous field, reprompt policy, invalid/duplicate variable or total value size above 32 KiB prevents exec. The CLI requires exactly the approved response variables and rejects partial delivery. Native approval and device-owner authentication can authorize exactly one launch (the default), ten minutes, or until lock. Temporary grants are memory-only and bound to the exact tool name, authenticated bundled helper, kernel-observed immediate calling process (PID, start time and valid running code signature), complete profile revision, independently checked executable/directory identity, and an ephemeral-key HMAC fingerprint of all selected credentials/revisions. Names alone confer no authority; an uninspectable caller permits once only. Refreshing one tool does not evict another tool's grants. Changed credentials or targets discard that tool's previous grants on the next refreshed request. Timed reuse does not extend expiry. Lock, logout, configuration save/pause/removal, denial/cancellation, Revoke All and App exit clear grants; individual Revoke removes only that entry. No permanent Always Allow is offered for API credentials. Project scripts/plugins remain unverified even when the interpreter and calling process signatures match.
 

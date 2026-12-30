@@ -79,14 +79,16 @@ If Terminal finds another `tw`, use `command -v tw` to check its path.
 
 1. Select the saved tool in the guide.
 2. Copy the command under **Run this in Terminal**. Paste it into Terminal and run it.
-3. Keep Triwarden open and the selected accounts unlocked.
+3. Keep Triwarden running. If a required account is locked, unlock it in the prompt. Choose **Open Triwarden** if you prefer the main window.
 4. Review the approval request. Check the tool, project folder, and keys.
-5. Keep **Once** for this first test. Select **Allow Once** and confirm with Touch ID or your Mac password.
+5. Keep **Once** for this first test. Select **Allow Once** and confirm with Touch ID or your Mac password if asked.
 6. Check the program's output.
 
-On a Mac with a notch, a tool with one key asks at the top of the screen by default.
+On a Mac with a notch, a verified launcher requesting one key normally asks at the top of the screen.
 Select **Details…** there to see the full approval window with the command and folder.
-A tool with several keys always asks in the window.
+Change where prompts appear in **Settings → Developer → Access status → Unlock and approval prompts**.
+If you used Touch ID or your Mac password in this request’s unlock prompt, **Allow Once** can skip a second check for one key from a verified launcher.
+Press Escape to cancel. The 60-second limit includes unlocking, online refresh and approval.
 
 The practice script must print **Key available**, without the key value.
 Select **The tool started as expected** only after this check succeeds.
@@ -95,7 +97,7 @@ The guide uses your confirmation for navigation. It does not verify the program 
 Each launch refreshes the required vault accounts online. If sync fails, restore the connection before you try again.
 
 If no card appears, check helper setup and keep Triwarden open.
-If an account locks, unlock it.
+If the request expires or an account locks during approval, run the saved command again.
 If a key is missing, use **Edit Setup…** in Secrets to select it again.
 If the provider rejects a real key, check the provider account and key.
 Remove credentials from logs and screenshots before reporting a problem.

@@ -1012,12 +1012,14 @@ private struct DeveloperSettings: View {
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Picker("Show approval requests", selection: $approvalStyle) {
+                Picker("Unlock and approval prompts", selection: $approvalStyle) {
                     Text("In a window").tag("window")
                     Text("In the notch").tag("notch")
                 }.accessibilityIdentifier("approvalStyle")
+                Text("Applies only to SSH signing and tools that use API keys. After unlocking, you may still need Touch ID or your Mac password to approve a request.")
+                    .font(.caption).foregroundStyle(.secondary)
                 if approvalStyle == "notch" {
-                    Text("SSH signing, and tools that use one key, ask in the notch. Tools with several keys, unverified launchers and full-screen apps still use the window. Touch ID or your password is still required.")
+                    Text("Triwarden uses a window in full-screen apps and for requests with warnings, multiple keys or unverified launchers.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } header: { Text("Access status") } footer: {

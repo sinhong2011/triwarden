@@ -61,6 +61,28 @@ enum SSHApprovalSelfTest {
         check(decisions == [.deny] && panel.window?.isVisible == false, "closing the panel denies exactly its displayed request")
         panel.hide()
         check(decisions == [.deny], "programmatic dismissal does not answer another queued request")
+        // Exercise Return through the real panel. The fixture only records choices, never signs.
+        for (unlocked, warning) in [(false, false), (true, false), (true, true)] {
+            var request = prompt
+            request.id = UUID()
+            request.confirmedByUnlock = unlocked
+            if warning { request.signature = .invalid }
+            decisions.removeAll()
+            panel.show(request, deadline: deadline, pendingCount: 1, leadsWithUntilLock: false) { decisions.append($0) }
+            try? await Task.sleep(for: .milliseconds(350))
+            if let window = panel.window, window.isKeyWindow,
+               let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
+                    context: nil, characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) {
+                NSApp.sendEvent(event)
+                try? await Task.sleep(for: .milliseconds(150))
+                let expected: [SSHChoice] = unlocked && !warning ? [.allow(.once)] : []
+                check(decisions == expected && !witness.isVisible, "panel Return after unlock \(unlocked), warning \(warning): \(decisions)")
+            } else {
+                check(false, "could not send Return to the approval panel")
+            }
+            panel.hide()
+        }
         await checkNotchKeys(check)
         print("SSH presentation self-test: \(failures) failure(s)")
         exit(failures == 0 ? 0 : 1)

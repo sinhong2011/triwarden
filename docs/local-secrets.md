@@ -2,7 +2,7 @@
 
 Triwarden can launch saved tools with the explicitly selected API keys from your Bitwarden or Vaultwarden vault. Keys stay out of your shell startup file, launch arguments, project configuration and normal clipboard workflow.
 
-You can save **up to 64 tools**, each with **up to 16 credential bindings**. Each launch needs all selected accounts unlocked and a successful online refresh of each account. The first launch asks for approval and Touch ID or your Mac login password; you can choose one launch, 10 minutes, or until the vault locks. It does not use Bitwarden Secrets Manager. This is a credential-manager and launch feature; it does not run an API proxy.
+You can save **up to 64 tools**, each with **up to 16 credential bindings**. Each launch prompts you to unlock any required accounts that are locked, then refreshes every selected account online. On the first launch, choose whether to allow access once, for 10 minutes, or until the vault locks. Triwarden uses your existing vault without Bitwarden Secrets Manager or an API proxy.
 
 ## Save a key and provide it to a tool
 
@@ -18,7 +18,7 @@ You can save **up to 64 tools**, each with **up to 16 credential bindings**. Eac
    ```
 
    Use the exact command displayed in your app. `profile` is the CLI's internal identifier; the app shows your chosen tool name. A ready tool also shows a short alias name, `tw-` followed by the tool name in lowercase words, for example `tw-documentation-assistant`. **Copy Alias** copies the `alias` line for your shell startup file.
-7. Review every requested key, account and environment variable, plus the executable, every argument and working directory in the approval card. When all keys come from one account, the card shows “From <account>” once above the keys; otherwise each key shows its account. Under **Allow for**, select **Once**, **10 minutes**, or **Until lock**, confirm the matching button and authenticate with Touch ID or your Mac password. The default is once. The duration stays above the buttons while command details scroll. If the calling process cannot be verified, only once is available.
+7. Unlock the requested account if prompted. Review every requested key, account and environment variable, plus the executable, arguments and working directory in the approval card. When all keys come from one account, the card shows “From <account>” once above the keys. Otherwise each key shows its account. Under **Allow for**, select **Once**, **10 minutes**, or **Until lock**, confirm the matching button and authenticate with Touch ID or your Mac password if asked. The default is once. The duration stays above the buttons while command details scroll. If the calling process cannot be verified, only once is available.
 
 For subsequent use, run the saved command or alias from your terminal. Update keys in the vault when they change; you do not need to copy them into tool configuration.
 
@@ -32,15 +32,19 @@ Temporary access belongs to the same **calling process**, exact saved setting, c
 
 An environment variable name is not a unique key identifier. Different projects may all expect `API_KEY` while using different vault items. Triwarden uses the explicitly saved tool binding to select the item and variable; it does not infer access from a process name or intercept arbitrary programs asking for environment variables. Start a tool with its saved `tw run` command to receive the approved key. Changing a key's default variable later does not rewrite an already saved tool binding; edit that tool setup and review its actual name separately.
 
-The approval window uses the same forms and buttons as the rest of Triwarden. Resize it or scroll to inspect long commands; each argument is shown separately without truncation. Expand **Requested by** to inspect the helper's full path. The actions stay at the bottom, and Return does not approve a launch in the window. Escape or **Deny** cancels it.
+The approval window uses the same forms and buttons as the rest of Triwarden. Resize it or scroll to inspect long commands; each argument is shown separately without truncation. Expand **Requested by** to inspect the helper's full path. The actions stay at the bottom. In the window, Return approves **Allow Once** only when the button shows the Return symbol after device authentication for this request. Escape or **Deny** cancels it.
 
 ## Access status and notch approvals
 
-Settings → Developer → **Access status** has two options. Both are on by default on a Mac with a notch and off otherwise, until you change them.
+Settings → Developer → **Access status** has two options. On a Mac with a notch, Triwarden shows active access and asks for approval there by default. On other Macs, the status is off and prompts appear in a window by default.
 
 **Show active access at the top of the screen** shows a small status while a tool or SSH app holds temporary access. It shows the time left. Point at it for a moment, or click it, to open a list. Each row has **End**, and **Open Access** opens the Access page. **Position** offers **At the notch**, **Top left**, **Top right** and **Where I drag it**; dragging the status selects the last one. On a Mac without a notch, the status sits below the menu bar. The status hides while another app is full screen. If another app's window covers the notch, the status moves to the top right. While access is active, the menu bar menu also has a **Show Active Access** button. The status needs no extra macOS permission. It shows tool, app and key names, never key values.
 
-**Show approval requests** offers **In a window** and **In the notch**. In the notch, SSH signing requests and tool launches with one key from a verified launcher ask at the top of the screen. The request offers **Deny**, **Details…**, **10 min**, **Until Lock** and **Allow Once**. Return chooses the highlighted option and Esc denies. A repeated SSH request in the same unlock highlights **Until Lock** instead of **Allow Once**. **Details…** opens the full approval window. Tools with several keys, unverified launchers, and requests while another app is full screen still use the window. Touch ID or your Mac password is still required after every choice to allow.
+**Unlock and approval prompts** offers **In a window** and **In the notch** for SSH signing and saved tool launches. If a required account is locked, unlock it in the prompt using Touch ID, your Mac password, PIN or master password, depending on your account settings. Choose **Open Triwarden** to use the main window. Browser unlock settings are separate.
+
+In the notch, review SSH signing requests and single-key requests from verified launchers at the top of the screen. **Details…** opens the full approval window. Return chooses the highlighted option and Escape denies the request. A repeated SSH request in the same unlock highlights **Until Lock** instead of **Allow Once**. Requests with warnings, multiple keys or unverified launchers and requests in full-screen apps use a window.
+
+After unlocking for a tool, you still need to approve the launch. If you used Touch ID or your Mac password to unlock for this request, **Allow Once** can reuse that check for one key from a verified launcher. Unlocking with a PIN or master password still requires a device check at approval. **10 minutes** and **Until lock** always require a separate device check.
 
 ## Existing or advanced bindings
 
@@ -70,7 +74,7 @@ Locking Triwarden cancels pending approvals and stops new deliveries. Delivery c
 
 - Commands are saved through guided tool setup or Advanced Launch Settings. `tw run --profile NAME -- arbitrary-command` is intentionally rejected, regardless of whether the caller has a terminal. A TTY does not prove a request came from a human.
 - A launch asks again unless the same calling process has a current temporary approval for exactly this key and command. One request can wait at a time. Denying, closing or timing out a request clears temporary access and introduces a short cooldown to reduce repeated prompts.
-- Requests expire after 60 seconds, including refresh time. The footer's countdown ring shows the actual seconds remaining and turns orange for the last five seconds. It continues during macOS authentication and uses the same monotonic deadline as authorization. Closing the terminal or disconnecting cancels the request.
+- Requests expire after 60 seconds, including unlock, online refresh, approval and authentication. The footer's countdown ring shows the actual seconds remaining and turns orange for the last five seconds. It continues during macOS authentication and uses the same monotonic deadline as authorization. Closing the terminal or disconnecting cancels the request.
 - For an API-key preset, repair an empty key or duplicate field in its vault editor before opening **Provide to Tool…** again. The warning points to **Additional fields**, where duplicates remain editable. For a legacy binding, select the exact field again under **Settings → Secrets → Advanced Launch Settings…**. There is no fuzzy fallback to another field.
 - Trashed, archived, unsupported and inaccessible items cannot be used. Items requiring an additional master-password re-prompt are unsupported by `tw run` in this release; their protection is not bypassed.
 - If the vault cannot refresh online, nothing starts. There is no silent cache fallback in this version.

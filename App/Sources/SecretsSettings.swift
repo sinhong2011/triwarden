@@ -163,7 +163,7 @@ private struct AdvancedSecretsSettings: View {
                             .font(.system(.body, design: .monospaced))
                     }
                 }
-                Text("Install tw through Secrets › Terminal Helper Setup. Keep Triwarden open and the required accounts unlocked. Each launch requires an online refresh. Command overrides are disabled.")
+                Text("Install tw through Secrets › Terminal Helper Setup. Keep Triwarden running and unlock any required accounts when prompted. Each launch requires an online refresh. Command overrides are disabled.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }

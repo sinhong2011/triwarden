@@ -568,6 +568,7 @@ final class AppModel {
     @ObservationIgnored private(set) var sshAgent: SSHAgentService!
     @ObservationIgnored private(set) var cli: CLIBridge!
     @ObservationIgnored private(set) var secrets: SecretsController!
+    @ObservationIgnored let accessUnlock = AccessUnlockController()
     @ObservationIgnored private var notchStatus: NotchStatusController?
     /// The notch, when it is set to take approval requests and can be seen now.
     var notchForApprovals: NotchStatusController? { notchStatus?.canPresentRequest() == true ? notchStatus : nil }
@@ -991,18 +992,16 @@ final class AppModel {
     #if DEBUG
     /// Self-tests run the agent with isolated history and permissions.
     func useSSHAgentForSelfTest(_ agent: SSHAgentService) { sshAgent = agent }
+    func enableNotchForSelfTest() { notchStatus = NotchStatusController(model: self) }
     #endif
 
-    /// An SSH signature is waiting for this account. The vault window comes forward on that account's lock screen,
-    /// where a line names the app and key that are waiting.
-    func offerUnlockForSSH(accountID: String) {
-        if accounts.contains(where: { $0.id == accountID }) {
-            if phase.id == Phase.locked.id {
-                unlockTargetID = accountID
-            } else if phase.id == Phase.vault.id, !isUnlocked(accountID) {
-                // Another account is open: show this account's own door, where the waiting line appears.
-                accountFocus = accountID
-            }
+    /// Only the explicit “Open Triwarden” action should bring the main window forward.
+    func openVaultForAccess(accountID: String) {
+        guard accounts.contains(where: { $0.id == accountID }) else { return }
+        if phase.id == Phase.locked.id {
+            unlockTargetID = accountID
+        } else if phase.id == Phase.vault.id, !isUnlocked(accountID) {
+            accountFocus = accountID
         }
         reopenForUnlock()
     }
@@ -1216,6 +1215,8 @@ final class AppModel {
     func logOut(_ accountId: String? = nil) {
         secrets?.reset()
         guard let id = accountId ?? unlockTarget?.id else { return }
+        accessUnlock.cancel(accountID: id)
+        sshAgent?.accountWillLock(id)
         sshAgent?.forgetPublicKeys(accountID: id)
         if let session = session(for: id) { session.close() }
         sessions.removeAll { $0.id == id }
@@ -1720,11 +1721,26 @@ final class AppModel {
 
     enum TouchIDUnlockResult { case unlocked, retryWhenInteractive, stopped }
 
+    /// A background request opens just its account. Keep the user's current selection in an open vault.
+    func finishAccessUnlock(_ key: SymmetricKeyPair, accountID: String) {
+        guard let account = accounts.first(where: { $0.id == accountID }), !isUnlocked(accountID) else { return }
+        let alreadyOpen = !sessions.isEmpty
+        open(account, key: key).startResume()
+        if !alreadyOpen {
+            _ = beginGateTransition()
+            unlockTargetID = accountID
+            if let focusedAccountID, focusedAccountID != accountID { accountFocus = accountID }
+            phase = .vault
+        }
+        updateAccountDoor()
+        noteActivity()
+    }
+
     private func finishUnlock(_ keys: [String: SymmetricKeyPair], preferredAccountID: String? = nil) {
         for (id, key) in keys {
             guard let account = accounts.first(where: { $0.id == id }) else { continue }
             let session = open(account, key: key)
-            Task { await session.resume() }
+            session.startResume()
         }
         // A successful explicit unlock opens that account, regardless of a persisted focus on a locked account.
         // Touch ID can open several accounts: retain an already-open focus or prefer the displayed target.
@@ -1902,17 +1918,24 @@ final class AppModel {
         isBusy = true
         errorMessage = nil
         defer { isBusy = false }
-        let result = await Task.detached(priority: .userInitiated) { AccountStore.unlockWithPIN(id, pin: pin) }.value
+        let result = await checkPIN(pin, accountID: id)
+        if let key = result.key { finishUnlock([id: key], preferredAccountID: id) }
+        else { errorMessage = result.message }
+    }
+
+    /// Both the vault and compact unlock prompt use the same attempt counter and recovery messages.
+    func checkPIN(_ pin: String, accountID: String) async -> (key: SymmetricKeyPair?, message: String?) {
+        let result = await Task.detached(priority: .userInitiated) { AccountStore.unlockWithPIN(accountID, pin: pin) }.value
         switch result {
-        case .unlocked(let key)?: finishUnlock([id: key], preferredAccountID: id)
+        case .unlocked(let key)?: return (key, nil)
         case .wrong(let left)?:
-            errorMessage = String(localized: "Wrong PIN. ^[\(left) try](inflect: true) left.")
+            return (nil, String(localized: "Wrong PIN. ^[\(left) try](inflect: true) left."))
         case .erased?:
             pinRevision += 1
-            errorMessage = String(localized: "Too many wrong PINs, so the PIN is off. Use your master password.")
+            return (nil, String(localized: "Too many wrong PINs, so the PIN is off. Use your master password."))
         case nil:
             pinRevision += 1
-            errorMessage = String(localized: "PIN unlock isn't set up any more. Use your master password.")
+            return (nil, String(localized: "PIN unlock isn't set up any more. Use your master password."))
         }
     }
 
@@ -1935,6 +1958,8 @@ final class AppModel {
 
     /// Locks one account; the others stay open.
     func lock(_ accountId: String) {
+        accessUnlock.cancel(accountID: accountId)
+        sshAgent?.accountWillLock(accountId)
         secrets?.reset()
         IconStore.shared.clearMemory()
         ItemSort.forgetLetters()
@@ -2765,6 +2790,9 @@ final class AppModel {
     /// While an account is open here, AutoFill uses it without asking again; once it locks, AutoFill asks as before.
     /// Called whenever sessions open or close, and on the auto-lock tick to keep the backstop expiry moving.
     func syncAutoFillSessions() {
+        #if DEBUG
+        if AccountStore.namespace.hasPrefix("SSHLockedSelfTest-") { return }
+        #endif
         let open = Set(sessions.map(\.id))
         let closed = autoFillCleaned ? Array(autoFillSharedUntil.keys) : accounts.map(\.id)
         autoFillCleaned = true
@@ -2790,12 +2818,16 @@ final class AppModel {
     }
 
     private func lockIfConfiguredOnSleep() {
-        if isUnlocked, UserDefaults.standard.bool(forKey: Pref.lockOnSleep) { lock() }
+        guard UserDefaults.standard.bool(forKey: Pref.lockOnSleep) else { return }
+        // Even with no open sessions a password derivation may be in flight.
+        accessUnlock.cancel()
+        if isUnlocked { lock() }
     }
 
     /// Locks every account. `animated` (a lock the user asked for): the keys go at once, but the vault's contents stay
     /// on screen a moment longer, so the door can close over them before they're cleared.
     func lock(animated: Bool = false) {
+        accessUnlock.cancel()
         IconStore.shared.clearMemory()
         let transition = beginGateTransition()
         accountDoor = nil

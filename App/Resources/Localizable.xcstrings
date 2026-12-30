@@ -133339,72 +133339,72 @@
         }
       }
     },
-    "Show approval requests": {
+    "Unlock and approval prompts": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "承認リクエストの表示場所"
+            "value": "ロック解除と承認の表示場所"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "显示批准请求"
+            "value": "解锁与批准提示"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "顯示批准請求"
+            "value": "解鎖與批准提示"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "批准請求顯示喺"
+            "value": "解鎖同批准提示"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "승인 요청 표시"
+            "value": "잠금 해제 및 승인 요청"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Afficher les demandes d'approbation"
+            "value": "Demandes de déverrouillage et d’approbation"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostrar solicitudes de aprobación"
+            "value": "Solicitudes de desbloqueo y aprobación"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แสดงคำขออนุมัติ"
+            "value": "คำขอปลดล็อกและอนุมัติ"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Freigabeanfragen anzeigen"
+            "value": "Anfragen zum Entsperren und Freigeben"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pokazuj prośby o zatwierdzenie"
+            "value": "Prośby o odblokowanie i zatwierdzenie"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показувати запити на схвалення"
+            "value": "Запити на розблокування та схвалення"
           }
         }
       }
@@ -133549,72 +133549,72 @@
         }
       }
     },
-    "SSH signing, and tools that use one key, ask in the notch. Tools with several keys, unverified launchers and full-screen apps still use the window. Touch ID or your password is still required.": {
+    "Applies only to SSH signing and tools that use API keys. After unlocking, you may still need Touch ID or your Mac password to approve a request.": {
       "localizations": {
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "SSH 署名と、キーを 1 つ使うツールはノッチで確認します。複数のキーを使うツール、未確認の起動元、フルスクリーンの App ではウインドウを使います。Touch ID またはパスワードは引き続き必要です。"
+            "value": "SSH 署名と API キーを使うツールにのみ適用されます。ロック解除後も、リクエストの承認に Touch ID または Mac のパスワードが必要な場合があります。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "SSH 签名和只使用一个密钥的工具会在刘海中请求批准。使用多个密钥的工具、未验证的启动器以及全屏 App 仍使用窗口。仍需要 Touch ID 或密码。"
+            "value": "仅适用于 SSH 签名和使用 API 密钥的工具。解锁后，批准请求时可能仍需使用 Touch ID 或 Mac 密码。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "SSH 簽署和只使用一個金鑰的工具會在瀏海中請求批准。使用多個金鑰的工具、未驗證的啟動器以及全螢幕 App 仍使用視窗。仍需要 Touch ID 或密碼。"
+            "value": "僅適用於 SSH 簽署和使用 API 金鑰的工具。解鎖後，批准請求時可能仍需使用 Touch ID 或 Mac 密碼。"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "SSH 簽署同淨係用一條密鑰嘅工具，會喺瀏海問你批唔批准。用幾條密鑰嘅工具、未驗證嘅啟動程式同全螢幕 App 仍然用視窗。一樣要 Touch ID 或者密碼。"
+            "value": "只適用於 SSH 簽署同用 API 密鑰嘅工具。解鎖之後，批准請求時可能仲要用 Touch ID 或者 Mac 密碼。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "SSH 서명과 키를 하나만 쓰는 도구는 노치에서 승인을 요청합니다. 여러 키를 쓰는 도구, 확인되지 않은 실행기, 전체 화면 앱은 계속 윈도우를 사용합니다. Touch ID 또는 암호는 여전히 필요합니다."
+            "value": "SSH 서명과 API 키를 사용하는 도구에만 적용됩니다. 잠금을 해제한 후에도 요청을 승인하려면 Touch ID 또는 Mac 암호가 필요할 수 있습니다."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "La signature SSH et les outils qui utilisent une seule clé demandent dans l'encoche. Les outils à plusieurs clés, les lanceurs non vérifiés et les apps en plein écran utilisent toujours la fenêtre. Touch ID ou votre mot de passe reste requis."
+            "value": "Ce réglage s’applique uniquement aux signatures SSH et aux outils qui utilisent des clés API. Après le déverrouillage, Touch ID ou le mot de passe de votre Mac peut encore être nécessaire pour approuver une demande."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "La firma SSH y las herramientas que usan una sola clave preguntan en la muesca. Las herramientas con varias claves, los lanzadores no verificados y las apps a pantalla completa siguen usando la ventana. Se sigue pidiendo Touch ID o tu contraseña."
+            "value": "Solo se aplica a la firma SSH y a las herramientas que usan claves de API. Tras el desbloqueo, es posible que aún necesites Touch ID o la contraseña del Mac para aprobar una solicitud."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "การเซ็น SSH และเครื่องมือที่ใช้คีย์เดียวจะขออนุมัติในรอยบาก เครื่องมือที่ใช้หลายคีย์ ตัวเรียกใช้ที่ยังไม่ยืนยัน และแอปเต็มหน้าจอยังคงใช้หน้าต่าง ยังต้องใช้ Touch ID หรือรหัสผ่าน"
+            "value": "ใช้กับการเซ็น SSH และเครื่องมือที่ใช้คีย์ API เท่านั้น หลังจากปลดล็อกแล้ว คุณอาจยังต้องใช้ Touch ID หรือรหัสผ่าน Mac เพื่ออนุมัติคำขอ"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "SSH-Signaturen und Tools mit einem Schlüssel fragen in der Notch nach. Tools mit mehreren Schlüsseln, nicht verifizierte Startprogramme und Vollbild-Apps verwenden weiterhin das Fenster. Touch ID oder dein Passwort bleibt erforderlich."
+            "value": "Gilt nur für SSH-Signaturen und Tools, die API-Schlüssel verwenden. Auch nach dem Entsperren brauchst du zum Freigeben einer Anfrage eventuell Touch ID oder dein Mac-Passwort."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Podpisywanie SSH i narzędzia używające jednego klucza pytają w notchu. Narzędzia z kilkoma kluczami, niezweryfikowane programy uruchamiające i aplikacje pełnoekranowe nadal używają okna. Touch ID lub hasło są nadal wymagane."
+            "value": "To ustawienie dotyczy tylko podpisywania SSH i narzędzi korzystających z kluczy API. Po odblokowaniu zatwierdzenie prośby może nadal wymagać użycia Touch ID lub podania hasła do Maca."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Підписування SSH й інструменти з одним ключем запитують у вирізі. Інструменти з кількома ключами, неперевірені засоби запуску й повноекранні програми досі використовують вікно. Touch ID або ваш пароль усе одно потрібні."
+            "value": "Діє лише для підписування SSH та інструментів, що використовують ключі API. Після розблокування для схвалення запиту може все ще знадобитися Touch ID або пароль Mac."
           }
         }
       }
@@ -155409,72 +155409,72 @@
         }
       }
     },
-    "Install tw through Secrets › Terminal Helper Setup. Keep Triwarden open and the required accounts unlocked. Each launch requires an online refresh. Command overrides are disabled.": {
+    "Install tw through Secrets › Terminal Helper Setup. Keep Triwarden running and unlock any required accounts when prompted. Each launch requires an online refresh. Command overrides are disabled.": {
       "localizations": {
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installiere tw über Zugangsdaten › Terminal-Helfer einrichten. Lass Triwarden geöffnet und die benötigten Konten entsperrt. Jeder Start erfordert eine Online-Aktualisierung. Befehlsüberschreibungen sind deaktiviert."
+            "value": "Installiere tw über Zugangsdaten › Terminal-Helfer einrichten. Lass Triwarden laufen und entsperre die benötigten Konten, wenn du dazu aufgefordert wirst. Jeder Start erfordert eine Online-Aktualisierung. Befehlsüberschreibungen sind deaktiviert."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Instala tw desde Secretos › Configuración del asistente de terminal. Mantén Triwarden abierto y las cuentas necesarias desbloqueadas. Cada ejecución requiere una actualización en línea. Las sustituciones de comandos están desactivadas."
+            "value": "Instala tw desde Secretos › Configuración del asistente de terminal. Mantén Triwarden en ejecución y desbloquea las cuentas necesarias cuando se te solicite. Cada ejecución requiere una actualización en línea. Las sustituciones de comandos están desactivadas."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Installez tw via Secrets › Configuration de l’assistant de terminal. Laissez Triwarden ouvert et les comptes nécessaires déverrouillés. Chaque lancement nécessite une actualisation en ligne. Les remplacements de commande sont désactivés."
+            "value": "Installez tw via Secrets › Configuration de l’assistant de terminal. Laissez Triwarden en cours d’exécution et déverrouillez les comptes nécessaires à la demande. Chaque lancement nécessite une actualisation en ligne. Les remplacements de commande sont désactivés."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "シークレット › ターミナルヘルパーの設定から tw をインストールしてください。Triwarden を開いたまま、必要なアカウントのロックを解除しておいてください。起動のたびにオンラインでの更新が必要です。コマンドの上書きは無効です。"
+            "value": "シークレット › ターミナルヘルパーの設定から tw をインストールしてください。Triwarden を起動したままにして、求められたら必要なアカウントのロックを解除してください。起動のたびにオンラインでの更新が必要です。コマンドの上書きは無効です。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "보안 정보 › 터미널 도우미 설정에서 tw를 설치하세요. Triwarden을 열어 두고 필요한 계정의 잠금을 해제해 두세요. 실행할 때마다 온라인 새로 고침이 필요합니다. 명령 재정의는 비활성화되어 있습니다."
+            "value": "보안 정보 › 터미널 도우미 설정에서 tw를 설치하세요. Triwarden을 실행한 상태로 두고 메시지가 표시되면 필요한 계정의 잠금을 해제하세요. 실행할 때마다 온라인 새로 고침이 필요합니다. 명령 재정의는 비활성화되어 있습니다."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zainstaluj tw przez Sekrety › Konfiguracja pomocnika terminala. Pozostaw Triwarden otwarty, a wymagane konta odblokowane. Każde uruchomienie wymaga odświeżenia online. Nadpisywanie poleceń jest wyłączone."
+            "value": "Zainstaluj tw przez Sekrety › Konfiguracja pomocnika terminala. Pozostaw Triwarden uruchomiony i odblokuj wymagane konta po wyświetleniu monitu. Każde uruchomienie wymaga odświeżenia online. Nadpisywanie poleceń jest wyłączone."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "ติดตั้ง tw ผ่าน ข้อมูลลับ › การตั้งค่าตัวช่วยเทอร์มินัล เปิด Triwarden ไว้และปลดล็อกบัญชีที่จำเป็น การเรียกใช้แต่ละครั้งต้องรีเฟรชออนไลน์ การแทนที่คำสั่งถูกปิดใช้งาน"
+            "value": "ติดตั้ง tw ผ่าน ข้อมูลลับ › การตั้งค่าตัวช่วยเทอร์มินัล เปิด Triwarden ไว้และปลดล็อกบัญชีที่จำเป็นเมื่อมีข้อความแจ้ง การเรียกใช้แต่ละครั้งต้องรีเฟรชออนไลน์ การแทนที่คำสั่งถูกปิดใช้งาน"
           }
         },
         "zh-HK": {
           "stringUnit": {
             "state": "translated",
-            "value": "經「機密資料 › 終端機輔助程式設定」安裝 tw。請保持 Triwarden 開住，並解鎖需要嘅帳戶。每次啟動都要網上重新整理。指令覆寫已停用。"
+            "value": "經「機密資料 › 終端機輔助程式設定」安裝 tw。請保持 Triwarden 運行，見到提示時再解鎖需要嘅帳戶。每次啟動都要網上重新整理。指令覆寫已停用。"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "通过“机密 › 终端辅助程序设置”安装 tw。请保持 Triwarden 打开，并解锁所需账户。每次启动都需要在线刷新。命令覆盖已停用。"
+            "value": "通过“机密 › 终端辅助程序设置”安装 tw。请保持 Triwarden 运行，并在收到提示时解锁所需账户。每次启动都需要在线刷新。命令覆盖已停用。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "透過「機密資料 › 終端機輔助程式設定」安裝 tw。請讓 Triwarden 保持開啟，並解鎖所需的帳號。每次啟動都需要線上重新整理。指令覆寫已停用。"
+            "value": "透過「機密資料 › 終端機輔助程式設定」安裝 tw。請讓 Triwarden 持續執行，並在收到提示時解鎖所需的帳號。每次啟動都需要線上重新整理。指令覆寫已停用。"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Установіть tw через «Секрети» › «Налаштування помічника термінала». Не закривайте Triwarden, а потрібні облікові записи залишайте розблокованими. Кожен запуск потребує оновлення онлайн. Перевизначення команд вимкнено."
+            "value": "Установіть tw через «Секрети» › «Налаштування помічника термінала». Залиште Triwarden запущеним і розблокуйте потрібні облікові записи, коли з’явиться запит. Кожен запуск потребує оновлення онлайн. Перевизначення команд вимкнено."
           }
         }
       }
@@ -171991,6 +171991,216 @@
           "stringUnit": {
             "state": "translated",
             "value": "дозволити «%1$@» підписати коміт або тег Git за допомогою ключа SSH «%2$@»"
+          }
+        }
+      }
+    },
+    "Triwarden uses a window in full-screen apps and for requests with warnings, multiple keys or unverified launchers.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "フルスクリーンの App を使用中の場合や、警告があるリクエスト、複数のキーを使うリクエスト、起動元が未確認のリクエストには、Triwarden がウインドウを表示します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用全屏 App 时，或请求包含警告、涉及多个密钥或来自未验证的启动器时，Triwarden 会使用窗口显示提示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用全螢幕 App 時，或請求有警告、涉及多個金鑰或來自未驗證的啟動器時，Triwarden 會在視窗中顯示提示。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用緊全螢幕 App，或者請求有警告、涉及幾條密鑰、來自未驗證嘅啟動程式時，Triwarden 會用視窗顯示提示。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "전체 화면 앱을 사용하거나 요청에 경고가 있거나 여러 키가 필요하거나 확인되지 않은 실행기에서 요청한 경우 Triwarden은 윈도우에 표시합니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden ouvre une fenêtre dans les apps en plein écran et pour les demandes qui comportent un avertissement, utilisent plusieurs clés ou proviennent d’un lanceur non vérifié."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden usa una ventana en las apps a pantalla completa y para las solicitudes que incluyen advertencias, usan varias claves o provienen de lanzadores sin verificar."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden จะแสดงหน้าต่างเมื่อใช้แอปแบบเต็มหน้าจอ หรือเมื่อคำขอมีคำเตือน ใช้หลายคีย์ หรือมาจากตัวเรียกใช้ที่ยังไม่ผ่านการยืนยัน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden öffnet ein Fenster bei Vollbild-Apps und bei Anfragen mit Warnungen, mehreren Schlüsseln oder nicht verifizierten Startprogrammen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden wyświetla okno w aplikacjach pełnoekranowych oraz w przypadku próśb z ostrzeżeniami, dotyczących wielu kluczy lub pochodzących z niezweryfikowanych programów uruchamiających."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Triwarden відкриває вікно в повноекранних програмах, а також для запитів із попередженнями, запитів на кілька ключів або запитів від неперевірених засобів запуску."
+          }
+        }
+      }
+    },
+    "Unlock to review": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロックを解除して確認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解锁以查看请求"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解鎖以檢視請求"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解鎖以查看請求"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "잠금 해제 후 요청 확인"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déverrouiller pour examiner la demande"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desbloquear para revisar"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปลดล็อกเพื่อตรวจสอบคำขอ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Prüfen entsperren"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odblokuj, aby sprawdzić prośbę"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розблокуйте, щоб переглянути запит"
+          }
+        }
+      }
+    },
+    "Unlock to review a request from %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ロックを解除して %@ からのリクエストを確認"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解锁以查看来自 %@ 的请求"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解鎖以檢視來自 %@ 的請求"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "解鎖以查看來自 %@ 嘅請求"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "잠금을 해제하여 %@의 요청 확인"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Déverrouiller pour examiner la demande de %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desbloquear para revisar una solicitud de %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ปลดล็อกเพื่อตรวจสอบคำขอจาก %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entsperren, um eine Anfrage von %@ zu prüfen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Odblokuj, aby sprawdzić prośbę od %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Розблокуйте, щоб переглянути запит від %@"
           }
         }
       }
