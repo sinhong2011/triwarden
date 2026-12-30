@@ -539,7 +539,7 @@ struct FolderCascader: View {
                     breadcrumb(path, last: Text(verbatim: leaf(path)).foregroundStyle(.primary))
                         .lineLimit(1).truncationMode(.head)
                 } else {
-                    Text("No Folder").foregroundStyle(.primary)
+                    Text(selection == nil ? "No Folder" : "Unavailable").foregroundStyle(.primary)
                 }
                 Spacer(minLength: 4)
                 Image(systemName: "chevron.up.chevron.down").font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
@@ -551,7 +551,7 @@ struct FolderCascader: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .accessibilityLabel(Text("Folder"))
-        .accessibilityValue(Text(verbatim: path ?? String(localized: "No Folder")))
+        .accessibilityValue(Text(verbatim: path ?? (selection == nil ? String(localized: "No Folder") : String(localized: "Unavailable"))))
     }
 
     private func nameField(in parent: String) -> some View {

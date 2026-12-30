@@ -97,7 +97,12 @@ Builds without the App Group entitlement keep separate account files under
 - **Browser extension** (off by default; Safari, and Chrome/Edge/Brave and Firefox through `tw` as the native host)
   stores nothing and holds no keys. The page URL comes from the browser, not the page. Suggestions are names
   and usernames for that site only, and only our own bundled binaries may ask for them. Filling needs Touch ID
-  and only fills a login on its own site. Saving or updating a login always asks you in the app first.
+  and only fills a login on its own site. Confirm saves in the browser card or in Triwarden. Updating a password
+  through the card requires app approval. If more than one login matches, the card uses a choice scoped to that
+  pending offer. Triwarden checks the account, item and revision again before writing. Folder names are requested
+  only when you open the folder picker and require browser access approval.
+  Triwarden keeps pending logins and retry destinations in memory until answered
+  or the vault locks.
   To remember a "Sign in with Google/Apple/…", it notes which provider button you clicked and, on the provider's own
   sign-in page, reads only that page's address (to learn which site asked) and the email of the Google account row you
   click — never a field's value. That note stays in the browser's session storage for at most 10 minutes; only when you
