@@ -204,6 +204,10 @@ strings, TOTP (RFC 6238) and passkey signatures. Integration tests run against V
 
 ## Local Secrets Agent
 
+The setup guide's practice run uses a fixed sample and a built-in checker. It asks for one-time approval and macOS
+authentication, then starts the bundled helper with only the sample and the standard search path. It never resolves
+a vault item, saves a setup, or grants access to a real tool. The checker reports success through its exit status.
+
 `tw run --profile NAME` has its own one-shot socket and native authorization scope, separate from generic CLI read grants. Credential values remain ordinary Bitwarden/Vaultwarden fields. Local profile files contain references only, are written with mode 0600, and are reloaded and revision-checked before delivery. The exact revision reviewed in the native settings page is pinned separately in the App's Data Protection Keychain access group. The CLI has no entitlement for that group; external profile-file edits invalidate the pin and require another native save. Keychain failures have no legacy fallback for this pin. Profiles remain configuration, not a sandbox against compromise of the App or user-approved UI automation.
 
 Both ends obtain `LOCAL_PEERTOKEN` from the socket, resolve the audit token with `SecCodeCopyGuestWithAttributes`, validate the running code, compare its canonical path and signing identity/code hash with the counterpart in the same bundle, and validate the sealed app bundle including nested code. Official signed peers must share the running process's Team ID. No PID-only, filename-only, or unsigned fallback is provided. Ad-hoc source builds rely on valid bundle seals and exact counterpart matching; they do not have a developer-team trust anchor.

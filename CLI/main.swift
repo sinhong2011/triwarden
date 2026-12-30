@@ -145,10 +145,15 @@ func installFirefoxHost() -> Never {
     exit(0)
 }
 
-if startedByBrowser(Array(CommandLine.arguments.dropFirst())) { nativeMessagingLoop(launchedWith: Array(CommandLine.arguments.dropFirst())) }
-
 var args = Array(CommandLine.arguments.dropFirst())
 guard let first = args.first else { print(usage); exit(64) }
+// The setup guide runs this as the receiving tool. Return only an exit status,
+// before opening a socket, reading the catalog, or starting another command.
+if first == PracticeTool.argument {
+    guard args.count == 1 else { exit(64) }
+    exit(PracticeTool.validate(environment: ProcessInfo.processInfo.environment) ? 0 : 1)
+}
+if startedByBrowser(args) { nativeMessagingLoop(launchedWith: args) }
 if first == "-h" || first == "--help" || first == "help" { print(usage); exit(0) }
 if first == "install-chrome" {
     guard args.count == 2 else { fail("usage: tw install-chrome <extension-id>", code: 64) }

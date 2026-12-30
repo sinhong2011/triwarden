@@ -15,7 +15,13 @@ You can reopen the guide from the question-mark button, **Secrets options > Setu
 The Help topic **Secrets** also opens it.
 You can close the guide at any time. It remembers the page, not a key value or an approval.
 
-The guide opens the real forms. You can use a provider key or complete the practice below with a dummy key.
+### Try the approval first
+
+On the **Key** step, select **Try a Practice Run**. Review the built-in tool and the sample key named `TRIWARDEN_TEST_KEY`, then choose **Allow Once** and confirm with Touch ID or your Mac password.
+
+The tool checks the sample on your Mac. You don't need Python, a Terminal installation, or a provider account. Practice leaves your vault, saved tools, and permissions unchanged. You can deny the request and try again.
+
+When you see **Practice complete**, choose **Set Up My Tool**. The guide offers your saved keys or opens a blank key form if you have none. If you've already chosen a key, you'll go straight to choosing a tool. You can return to the **Key** step to import an `.env` file instead. You'll review and approve your real tool separately.
 
 ## 1. Save a key
 
@@ -24,10 +30,6 @@ Choose the path that matches your current setup:
 - **My project has an .env file** shows a masked preview of one file. Select the keys and confirm the destination account. The file is only read.
 - **I have an API key** saves an existing provider key to your vault.
 - **My key is already in the vault** selects an API key from an unlocked account.
-
-For practice, expand **Try it with a practice key** and select **Save a Practice Key…**.
-The form contains a dummy value and the variable name `TRIWARDEN_TEST_KEY`.
-Review and save this item. This test needs no provider account and makes no provider API call.
 
 The value and its variable name have different roles.
 For example, `OPENAI_API_KEY` is the name an application reads. The hidden API-key field contains the value.
@@ -53,20 +55,7 @@ If you stop partway through, your saved tools stay in Secrets. To add another la
 
 Each tool needs its own approval. Wait for one launch request to finish before starting the next. Once launched, the tools can run together.
 
-For practice, expand **Practice with Python** and copy the script.
-Save it as `check_key.py` in a test folder:
-
-```python
-import os
-assert os.environ.get("TRIWARDEN_TEST_KEY") == "triwarden-preview-only"
-print("Key available")
-```
-
-Choose **Python script** in the setup form. Select this file and its folder.
-Keep `TRIWARDEN_TEST_KEY` as the variable name. Review and save.
-The script checks the value without printing it.
-
-For a real tool, use the variable name that its provider requires.
+Use the variable name that its provider requires.
 The Claude Code recipe uses an Anthropic API key. API use can charge that account instead of a subscription.
 Confirm the intended provider account before you start it.
 
@@ -97,8 +86,7 @@ On a Mac with a notch, a tool with one key asks at the top of the screen by defa
 Select **Details…** there to see the full approval window with the command and folder.
 A tool with several keys always asks in the window.
 
-The practice script must print **Key available**, without the key value.
-Select **The tool started as expected** only after this check succeeds.
+Select **The tool started as expected** only after your tool starts successfully.
 Copying a command or saving a setup does not confirm a successful launch.
 The guide uses your confirmation for navigation. It does not verify the program or grant access.
 Each launch refreshes the required vault accounts online. If sync fails, restore the connection before you try again.

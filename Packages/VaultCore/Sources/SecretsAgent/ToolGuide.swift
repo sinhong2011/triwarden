@@ -17,3 +17,19 @@ public enum ToolGuide {
         }
     }
 }
+
+/// A local exercise shared by the guide and its bundled checker. There is no
+/// vault lookup, user-supplied value, or inherited shell environment here.
+public enum PracticeTool {
+    public static let argument = "--check-practice-key"
+    public static let variable = "TRIWARDEN_TEST_KEY"
+    private static let sample = "triwarden-preview-only"
+
+    public static func environment() throws -> [String: String] {
+        try LaunchPolicy.environment(parent: [:], variable: variable, value: sample)
+    }
+
+    public static func validate(environment: [String: String]) -> Bool {
+        environment[variable] == sample
+    }
+}

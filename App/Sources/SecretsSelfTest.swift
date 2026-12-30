@@ -2,24 +2,28 @@
 import AppKit
 import Foundation
 import SecretsAgent
+import SwiftUI
 
 /// Actual Data Protection Keychain and native controller configuration checks.
 /// Every file and Keychain service is isolated; this never opens or migrates a real credential.
 @MainActor
 enum SecretsSelfTest {
+    private static var practice: Bool { CommandLine.arguments.contains("--selftest-practice") }
+
     static func prepareModelIfRequested() {
-        guard CommandLine.arguments.contains("--selftest-secrets") || SecretsOnlineSelfTest.requested else { return }
+        guard practice || CommandLine.arguments.contains("--selftest-secrets") || SecretsOnlineSelfTest.requested else { return }
         AccountStore.namespace = "SecretsSelfTest-" + UUID().uuidString
         AutoFillIdentities.isEnabled = false
     }
 
     static func runIfRequested() {
-        guard CommandLine.arguments.contains("--selftest-secrets") else { return }
+        guard practice || CommandLine.arguments.contains("--selftest-secrets") else { return }
         guard AccountStore.namespace.hasPrefix("SecretsSelfTest-") else {
             print("FAIL account storage must be isolated before AppModel construction")
             exit(1)
         }
         Task {
+            if practice { exit(await checkPractice()) }
             let identifier = UUID().uuidString
             let root = FileManager.default.temporaryDirectory.appendingPathComponent("SecretsSelfTest-" + identifier)
             let confirmation = SecretsProfileConfirmation(service: "io.github.sinhong2011.triwarden.secrets.selftest." + identifier)
@@ -38,6 +42,76 @@ enum SecretsSelfTest {
             print("Secrets native self-test: \(failures) failure(s)")
             exit(failures == 0 ? 0 : 1)
         }
+    }
+
+    /// No real account, server, or authentication. Verify the bundled recipient separately,
+    /// then exercise the guide through its actual approval window up to denial and cancellation.
+    private static func checkPractice() async -> Int32 {
+        var failures = 0
+        func check(_ value: Bool, _ label: String) {
+            print(value ? "PASS" : "FAIL", label)
+            if !value { failures += 1 }
+        }
+        do {
+            guard let helper = TerminalHelperInstallation.practiceHelper() else {
+                throw SecretsFailure("Could not verify the bundled practice helper.")
+            }
+            let practice = try PracticeTool.environment()
+            let cases: [(String, [String: String], [String], Int32)] = [
+                ("dummy key", practice, [], 0),
+                ("missing key", [:], [], 1),
+                ("incorrect key", [PracticeTool.variable: "wrong-test-value"], [], 1),
+                ("extra argument", practice, ["status"], 64)
+            ]
+            for (scenario, environment, extra, expected) in cases {
+                let probe = Process(), output = Pipe()
+                probe.executableURL = helper
+                probe.arguments = [PracticeTool.argument] + extra
+                probe.environment = environment
+                probe.standardOutput = output
+                probe.standardError = output
+                try probe.run()
+                let printed = output.fileHandleForReading.readDataToEndOfFile()
+                probe.waitUntilExit()
+                check(probe.terminationReason == .exit && probe.terminationStatus == expected && printed.isEmpty,
+                      "practice helper returns only the expected exit status for \(scenario)")
+            }
+
+            let model = AppModel()
+            model.previewUnlocked = true
+            model.phase = .vault
+            let controller = model.secrets!
+            for cancel in [false, true] {
+                let trial = Task { try await controller.runPractice() }
+                let deadline = ContinuousClock.now.advanced(by: .seconds(15))
+                while controller.pending == nil && .now < deadline {
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                guard let prompt = controller.pending else {
+                    trial.cancel()
+                    throw SecretsFailure("Practice never reached approval.")
+                }
+                check(prompt.isPractice && prompt.caller == nil && prompt.request.profile.variable == PracticeTool.variable
+                      && prompt.request.profile.arguments == [PracticeTool.argument] && prompt.request.profile.executable == helper.path,
+                      "only the built-in tool can receive the sample once")
+                if !cancel, let path = ProcessInfo.processInfo.environment["TRIWARDEN_SNAPSHOT_DIR"] {
+                    for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+                        Snapshot.render(SecretsApprovalView(prompt: prompt, deny: {}, allow: { _ in })
+                            .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light),
+                            size: CGSize(width: 600, height: SecretsApprovalView.practiceHeight), appearance: appearance,
+                            to: URL(fileURLWithPath: path).appendingPathComponent("practice-" + name + ".png"))
+                    }
+                }
+                if cancel { trial.cancel() } else { controller.deny() }
+                do { try await trial.value; check(false, "practice unexpectedly succeeded") }
+                catch {
+                    check(controller.pending == nil && !controller.authenticating && controller.activeGrantCount == 0
+                          && controller.profiles.isEmpty && model.items.isEmpty,
+                          cancel ? "closing the guide cancels only the exercise" : "denying practice leaves no access or saved data")
+                }
+            }
+        } catch { check(false, error.localizedDescription) }
+        return failures == 0 ? 0 : 1
     }
 
     private static func runChecks(root: URL, accounts: URL, confirmation: SecretsProfileConfirmation) -> Int {

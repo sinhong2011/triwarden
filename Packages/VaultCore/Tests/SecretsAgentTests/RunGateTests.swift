@@ -6,10 +6,12 @@ struct RunGateTests {
     @Test func onlyOnePendingRequestAndNoReplay() throws {
         var gate = RunGate()
         let id = UUID()
+        #expect(!gate.isCoolingDown)
         try gate.begin(id)
         #expect(throws: (any Error).self) { try gate.begin(UUID()) }
         #expect(gate.allows(id))
         gate.cancel()
+        #expect(gate.isCoolingDown)
         #expect(!gate.allows(id))
         gate.finish(id)
         #expect(!gate.allows(id))
