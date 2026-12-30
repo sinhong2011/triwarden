@@ -57,8 +57,39 @@ final class CLIBridge {
 
     /// Logins the browser extension saw you submit, newest last. They wait in the bell and the menu bar panel.
     /// The browser card gets first chance to ask. Kept in memory only and dropped on lock.
-    private(set) var pendingSaves: [PendingLoginSave] = []
-    /// Attempts (site + username + password) you said Not Now to. They stay quiet until the vault locks; a new password
+    private var queuedSaves: [PendingLoginSave] = []
+    private var accountLabels: [String: String] {
+        PendingLoginSave.labels(for: model?.sessions.map { ($0.id, $0.account.email, $0.account.serverSummary) } ?? [])
+    }
+
+    private func resolvingChoices(_ pending: PendingLoginSave, in model: AppModel) -> PendingLoginSave {
+        var copy = pending
+        copy.resolveChoices { target in
+            guard let session = model.session(for: target.accountID),
+                  session.items.contains(where: target.matches) else { return nil }
+            return session.account.email + " · " + session.account.serverSummary
+        }
+        return copy
+    }
+
+    /// Resolve display names afresh so a folder rename or an account locking takes effect in both native prompts.
+    var pendingSaves: [PendingLoginSave] {
+        guard !queuedSaves.isEmpty, let model else { return [] }
+        let labels = accountLabels
+        return queuedSaves.filter { !$0.isSaving }.map { pending in
+            var copy = resolvingChoices(pending, in: model)
+            if let session = model.session(for: pending.accountID) {
+                if model.accounts.count > 1 { copy.accountLabel = labels[session.id] }
+                if let folder = pending.folderID {
+                    copy.folderName = session.folders.first { $0.id == folder }?.name ?? String(localized: "Unavailable")
+                }
+            } else {
+                copy.accountLabel = String(localized: "Unavailable account")
+            }
+            return copy
+        }
+    }
+    /// Attempts (site + username + password) you discarded. They stay quiet until the vault locks; a new password
     /// for the same login asks again.
     private var declinedSaves: Set<String> = []
     /// A save arrived since the vault window was last brought forward: bringing it forward opens the bell.
@@ -139,8 +170,8 @@ final class CLIBridge {
         lastFilled = [:]
         filledFromSearch = [:]
         approvedRemember = nil
-        LoginSaveNotifier.withdraw(pendingSaves.map(\.id))
-        pendingSaves = []
+        LoginSaveNotifier.withdraw(queuedSaves.map(\.id))
+        queuedSaves = []
         declinedSaves = []
         revealSavesOnActivate = false
     }
@@ -161,17 +192,17 @@ final class CLIBridge {
     /// `currentPassword`: the old password, when the page was a change-password form.
     func queueSave(host: String, scheme: String, username: String, password: String, currentPassword: String? = nil,
                    provider: SignInProvider? = nil, items: [VaultItem]) -> String {
-        let existing: (id: String, name: String)?
+        let targets: [LoginUpdateTarget]
         let decision = provider.map { LoginSaveRules.decide(host: host, username: username, provider: $0, items: items) }
             ?? Self.decide(host: host, username: username, password: password, currentPassword: currentPassword, items: items)
         switch decision {
         case .unchanged: return "unchanged"
         case .ignore: return "ignored"
-        case .add: existing = nil
-        case .update(let id, let name): existing = (id, name)
+        case .add: targets = []
+        case .update(let matches): targets = matches
         }
         let key = PendingLoginSave.key(host: host, username: username, provider: provider)
-        // Not Now puts away that attempt only: the same login with a new password asks again.
+        // Discard puts away that attempt only: the same login with a new password asks again.
         guard !declinedSaves.contains(key + "\u{0}" + password) else { return "skipped" }
         // One entry per site and username: a retry after a typo replaces the first attempt instead of piling up. The same
         // password under another username on the site is the same attempt with the username edited (offered when a
@@ -180,66 +211,113 @@ final class CLIBridge {
         let accounts = model?.sessions ?? []
         // The sidebar can be focused on a locked account while another vault is open.
         let defaultAccount = accounts.first { $0.id == model?.defaultAccountId } ?? accounts.first
-        let accountID = (existing?.id).flatMap { id in items.first { $0.id == id }?.accountId } ?? defaultAccount?.id
-        let accountEmail = (model?.accounts.count ?? 0) > 1 ? accounts.first { $0.id == accountID }?.account.email : nil
-        let replaced = pendingSaves.filter { $0.key == key || ($0.host == host && $0.password == password) }
-        if let same = replaced.first(where: { $0.key == key }), same.password == password, same.existingID == existing?.id {
+        guard let accountID = targets.count == 1 ? targets[0].accountID : defaultAccount?.id else { return "ignored" }
+        let replaced = queuedSaves.filter { $0.key == key || ($0.host == host && $0.password == password) }
+        if let same = replaced.first(where: { $0.key == key }), same.password == password, same.targets == targets {
             return "pending"
         }
-        pendingSaves.removeAll { old in replaced.contains { $0.id == old.id } }
+        queuedSaves.removeAll { old in replaced.contains { $0.id == old.id } }
         LoginSaveNotifier.withdraw(replaced.map(\.id))
         let pending = PendingLoginSave(host: host, scheme: scheme, username: username, password: password,
-                                       existingID: existing?.id, existingName: existing?.name,
-                                       accountID: accountID, accountEmail: accountEmail, provider: provider)
-        pendingSaves.append(pending)
-        if pendingSaves.count > Self.maxPendingSaves {
-            let dropped = pendingSaves.prefix(pendingSaves.count - Self.maxPendingSaves)
+                                       targets: targets, accountID: accountID, provider: provider)
+        queuedSaves.append(pending)
+        if queuedSaves.count > Self.maxPendingSaves {
+            let dropped = queuedSaves.prefix(queuedSaves.count - Self.maxPendingSaves)
             LoginSaveNotifier.withdraw(dropped.map(\.id))
-            pendingSaves.removeFirst(dropped.count)
+            queuedSaves.removeFirst(dropped.count)
         }
         revealSavesOnActivate = true
-        LoginSaveNotifier.post(pending)
+        if let latest = pendingSaves.last { LoginSaveNotifier.post(latest) }
         return "pending"
     }
 
     private static let maxPendingSaves = 8
+    private static var saveGone: CLIResponse { .failure("Already answered in Triwarden.", code: "save_gone") }
+    private static var saveBusy: CLIResponse { .failure("Saving…", code: "save_busy") }
 
-    /// Save (or update) a waiting login, or put it away with Not Now. False when it couldn't be written.
+    private func missingOffer(_ id: String, host: String) -> CLIResponse {
+        queuedSaves.contains { $0.id == id && $0.host == host && $0.isSaving } ? Self.saveBusy : Self.saveGone
+    }
+
+    /// Bell, menu bar and notification actions retry the same destination as the browser card.
     @discardableResult
-    /// `accountID` sends a new login to another unlocked account than the one the prompt named.
-    func answerSave(_ id: String, save: Bool, accountID: String? = nil, folderID: String? = nil) async -> Bool {
-        guard let index = pendingSaves.firstIndex(where: { $0.id == id }) else { return false }
-        let pending = pendingSaves.remove(at: index)
-        LoginSaveNotifier.withdraw([pending.id])
-        if pendingSaves.isEmpty { revealSavesOnActivate = false }
-        guard save else {
-            declinedSaves.insert(pending.key + "\u{0}" + pending.password)
-            return true
+    func answerSave(_ id: String, save: Bool, accountID: String? = nil, folderID: String? = nil,
+                    loginChoice: String? = nil) async -> Bool {
+        let reply = await respondToSave(id, save: save, accountID: accountID, folderID: folderID, loginChoice: loginChoice)
+        if reply.code == "save_account" {
+            model?.flash(String(localized: "Unlock this account or choose a different one."))
+        } else if reply.code == "save_login" {
+            model?.flash(String(localized: "This login is unavailable. Choose again in Triwarden."))
+        } else if reply.code == "save_folder" {
+            model?.flash(String(localized: "Choose another folder."))
         }
-        guard let model, model.isUnlocked else { return false }
+        return reply.ok
+    }
+
+    private func respondToSave(_ id: String, save: Bool, accountID: String?, folderID: String?,
+                               loginChoice: String?) async -> CLIResponse {
+        guard let index = queuedSaves.firstIndex(where: { $0.id == id }) else { return Self.saveGone }
+        guard !queuedSaves[index].isSaving else { return Self.saveBusy }
+        LoginSaveNotifier.withdraw([id])
+        guard save else {
+            let pending = queuedSaves.remove(at: index)
+            if queuedSaves.isEmpty { revealSavesOnActivate = false }
+            declinedSaves.insert(pending.key + "\u{0}" + pending.password)
+            return .success("done")
+        }
+        guard let model, model.isUnlocked else { return .failure(Self.locked, code: Self.lockedCode) }
+        let current = resolvingChoices(queuedSaves[index], in: model)
+        guard let action = current.action(for: loginChoice) else {
+            return .failure("Choose a login in Triwarden or save as new.", code: "save_login")
+        }
         let written: Bool
-        // The login it would update may have gone since: then it is a new login after all.
-        if let existingID = pending.existingID,
-           model.items.contains(where: { $0.id == existingID && !$0.isDeleted && !$0.isArchived }) {
+        switch action {
+        case .update(let target):
+            guard accountID == nil, folderID == nil else {
+                return .failure("Choose an unlocked account.", code: "save_account")
+            }
+            guard let session = model.session(for: target.accountID),
+                  session.items.contains(where: target.matches) else {
+                return .failure("This login is unavailable. Choose again in Triwarden.", code: "save_login")
+            }
+            queuedSaves[index].loginChoice = loginChoice
+            queuedSaves[index].isSaving = true
+            let pending = queuedSaves[index]
             // A "Sign in with" login gets the email it was missing; it has no password to replace.
             let edit = pending.provider == nil ? CipherEdit(password: pending.password) : CipherEdit(username: pending.username)
-            written = await model.updateItem(existingID, edit: edit)
-        } else {
+            written = await model.updateItem(target.itemID, edit: edit, accountID: target.accountID)
+        case .add:
+            // A stale destination must never silently fall back to the default vault or root folder.
+            queuedSaves[index].loginChoice = loginChoice
+            queuedSaves[index].choose(account: accountID, folder: folderID)
+            let pending = queuedSaves[index]
+            guard let session = model.session(for: pending.accountID) else {
+                return .failure("Choose an unlocked account.", code: "save_account")
+            }
+            if !pending.location.isAvailable(in: session.folders) {
+                return .failure("Choose another folder.", code: "save_folder")
+            }
+            queuedSaves[index].isSaving = true
             let name = pending.host.hasPrefix("www.") ? String(pending.host.dropFirst(4)) : pending.host
             var edit = CipherEdit(name: name, username: pending.username, password: pending.password,
-                                  uri: "\(pending.scheme)://\(pending.host)", folderId: folderID)
+                                  uri: "\(pending.scheme)://\(pending.host)", folderId: pending.folderID)
             // A plain custom field, so every Bitwarden client shows it and an export keeps it.
             if let provider = pending.provider {
                 edit.password = nil
                 edit.customFields = [CustomField(name: SignInProvider.fieldName, value: provider.displayName, kind: .text)]
             }
-            written = await model.createItem(.login, edit: edit, accountId: accountID ?? pending.accountID)
+            written = await model.createItem(.login, edit: edit, accountId: pending.accountID)
         }
-        // Offline or refused: keep it in the bell to try again, unless the vault locked meanwhile.
-        if !written, model.isUnlocked, !pendingSaves.contains(where: { $0.key == pending.key }) {
-            pendingSaves.append(pending)
+        // Keep a failed write in its original slot. Never resurrect a login replaced or cleared on lock.
+        if written {
+            queuedSaves.removeAll { $0.id == id }
+            if queuedSaves.isEmpty { revealSavesOnActivate = false }
+            return .success("done")
         }
-        return written
+        guard let retry = queuedSaves.firstIndex(where: { $0.id == id }) else { return Self.saveGone }
+        queuedSaves[retry].isSaving = false
+        revealSavesOnActivate = true
+        return .failure("Couldn't save it. It's still waiting in Triwarden.")
     }
 
     private func handle(_ request: CLIRequest, peer: FramedSocketServer.Peer) async -> CLIResponse {
@@ -425,63 +503,78 @@ final class CLIBridge {
             guard model.isUnlocked else { return .failure(Self.locked) }
             guard let host = request.url.flatMap(URL.init(string:))?.host()?.lowercased() else { return .list([]) }
             guard let id = request.query else {
-                var reply = CLIResponse.list(pendingSaves.filter { $0.host == host }.map {
-                    CLIResponse.Row(id: $0.id, name: $0.existingName ?? "", detail: $0.username, account: $0.accountEmail,
-                                    provider: $0.provider?.rawValue)
+                let offers = pendingSaves.filter { $0.host == host }
+                if offers.isEmpty, queuedSaves.contains(where: { $0.host == host && $0.isSaving }) {
+                    return Self.saveBusy
+                }
+                var reply = CLIResponse.list(offers.map { offer in
+                    var row = CLIResponse.Row(id: offer.id, name: offer.existingName ?? "", detail: offer.username,
+                        account: offer.accountLabel, provider: offer.provider?.rawValue, accountID: offer.accountID, folderID: offer.folderID)
+                    if let choices = offer.choices {
+                        row.loginChoices = choices.map { .init(id: $0.id, name: $0.name, detail: $0.detail) }
+                        row.loginChoice = offer.loginChoice
+                    }
+                    return row
                 })
                 reply.canReportShown = true
-                // Even one unlocked account can be an alternative if the original destination locked.
-                if model.accounts.count > 1 {
-                    reply.accounts = model.sessions.map { CLIResponse.Row(id: $0.id, name: $0.account.email, detail: "") }
+                // Even one remaining account is a choice when the login's original destination locked.
+                let labels = accountLabels
+                if labels.count > 1 || offers.contains(where: { labels[$0.accountID] == nil }) {
+                    reply.accounts = model.sessions.map {
+                        CLIResponse.Row(id: $0.id, name: labels[$0.id] ?? $0.account.email, detail: "")
+                    }
                 }
                 reply.canChooseFolder = true
                 return reply
             }
             guard let pending = pendingSaves.first(where: { $0.id == id && $0.host == host }) else {
-                return .failure("Already answered in Triwarden.")
+                return missingOffer(id, host: host)
             }
             if request.field == "shown" {
                 LoginSaveNotifier.withdraw([id])
                 return .success("shown")
             }
             let save = request.field == "save"
+            if save && pending.action(for: request.loginChoice) == nil {
+                return .failure("Choose a login in Triwarden or save as new.", code: "save_login")
+            }
             // Replacing a saved password from a page is approved like a fill: a page script could submit its own form.
-            if save, let name = pending.existingName {
-                guard await approve(String(localized: "update the password of “\(name)”"), peer: peer, browser: true, browserBundleID: request.browser) else {
+            if save, case .update(let target) = pending.action(for: request.loginChoice) {
+                guard let session = model.session(for: target.accountID),
+                      session.items.contains(where: target.matches) else {
+                    return .failure("This login is unavailable. Choose again in Triwarden.", code: "save_login")
+                }
+                let label = pending.choices?.first(where: { $0.id == request.loginChoice })?.detail
+                    ?? (session.account.email + " · " + session.account.serverSummary)
+                guard await approve(String(localized: "update “\(target.name)” in \(label)"), peer: peer,
+                                    browser: true, browserBundleID: request.browser) else {
                     return .failure(Self.denied)
+                }
+                guard pendingSaves.contains(where: { $0.id == id }) else { return missingOffer(id, host: host) }
+                guard model.session(for: target.accountID) === session else {
+                    return .failure("This login is unavailable. Choose again in Triwarden.", code: "save_login")
                 }
             }
             if request.field == "folders" {
-                guard !pending.isUpdate, let account = request.account ?? pending.accountID,
-                      let session = model.session(for: account) else {
+                let account = request.account ?? pending.accountID
+                guard !pending.isUpdate, let session = model.session(for: account) else {
                     return .failure("Choose an unlocked account.", code: "save_account")
                 }
                 // Folder names can reveal private information. Only fetch them on request, with browser approval.
                 if session.folders.isEmpty { return .list([]) }
-                guard await approve(String(localized: "show folder names for \(session.account.email)"), peer: peer,
+                let label = accountLabels[account] ?? session.account.email
+                guard await approve(String(localized: "show folder names for \(label)"), peer: peer,
                                     browser: true, browserBundleID: request.browser) else { return .failure(Self.denied) }
-                guard model.isUnlocked, model.session(for: account) === session,
-                      pendingSaves.contains(where: { $0.id == id }) else {
+                guard let current = pendingSaves.first(where: { $0.id == id }) else { return missingOffer(id, host: host) }
+                guard model.isUnlocked, !current.isUpdate, model.session(for: account) === session else {
                     return .failure("Choose an unlocked account.", code: "save_account")
                 }
                 return .list(session.folders.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
                     .map { CLIResponse.Row(id: $0.id, name: $0.name, detail: "") })
             }
-            // Another account, picked on the card: only for a new login (an update stays where the login is), and only
-            // one that is unlocked now.
-            if save, pending.isUpdate, request.account != nil || request.folder != nil {
-                return .failure("Choose an unlocked account.", code: "save_account")
-            }
-            if save, !pending.isUpdate {
-                guard let account = request.account ?? pending.accountID, let session = model.session(for: account) else {
-                    return .failure("Choose an unlocked account.", code: "save_account")
-                }
-                if let folder = request.folder, !session.folders.contains(where: { $0.id == folder }) {
-                    return .failure("Choose another folder.", code: "save_folder")
-                }
-            }
-            return await answerSave(id, save: save, accountID: request.account, folderID: request.folder)
-                ? .success("done") : .failure("Couldn't save it. It's still waiting in Triwarden.")
+            guard save || request.field == "never" else { return .failure("Unknown save action.") }
+            return await respondToSave(id, save: save, accountID: request.account, folderID: request.folder,
+                                       loginChoice: request.loginChoice)
         case .status:
             return .success(model.isUnlocked
                 ? "unlocked · \(model.sessions.count) account(s) · \(model.items.filter { !$0.isDeleted && !$0.isArchived }.count) items"
@@ -770,59 +863,24 @@ final class CLIBridge {
     }
 }
 
-/// A login the browser extension saw you submit, waiting for Save or Not Now.
-struct PendingLoginSave: Identifiable, Equatable, Sendable {
-    let id = UUID().uuidString
-    let host: String
-    let scheme: String
-    let username: String
-    let password: String
-    /// The login whose password this replaces; nil saves a new login.
-    let existingID: String?
-    let existingName: String?
-    /// The destination captured at submission. Only show the email when multiple accounts are configured.
-    let accountID: String?
-    let accountEmail: String?
-    /// Remembers a "Sign in with" instead of a password (`password` is then empty).
-    var provider: SignInProvider? = nil
-    let date = Date.now
-
-    var key: String { Self.key(host: host, username: username, provider: provider) }
-    static func key(host: String, username: String, provider: SignInProvider? = nil) -> String {
-        host + "\u{0}" + username.lowercased() + (provider.map { "\u{0}" + $0.rawValue } ?? "")
-    }
-
-    var isUpdate: Bool { existingID != nil }
-    var title: String {
-        if let provider {
-            let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-            return String(localized: "Remember that you sign in to \(site) with \(provider.displayName)?")
-        }
-        if let existingName { return String(localized: "Update the password for “\(existingName)”?") }
-        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        return String(localized: "Save the login for \(site)?")
-    }
-    var detail: String {
-        [username.isEmpty ? nil : username, host, accountEmail].compactMap(\.self).joined(separator: " · ")
-    }
-}
-
-/// The banner for a login waiting to be saved. Save and Not Now answer it right there; a click on the banner opens
+/// The banner for a login waiting to be saved. Save and Discard answer it right there; a click on the banner opens
 /// the bell. It never carries the password.
 enum LoginSaveNotifier {
     @MainActor private static var scheduled = Set<String>()
     static let saveCategory = "login-save"
     static let updateCategory = "login-update"
+    static let reviewCategory = "login-review"
     static let saveAction = "login-save.save"
     static let notNowAction = "login-save.not-now"
     static let userInfoKey = "loginSave"
 
     /// The banner buttons. Called once at launch.
     static func registerCategories() {
-        let notNow = UNNotificationAction(identifier: notNowAction, title: String(localized: "Not Now"), options: [])
+        let notNow = UNNotificationAction(identifier: notNowAction, title: String(localized: "Discard"), options: [])
         let save = UNNotificationAction(identifier: saveAction, title: String(localized: "Save"), options: [])
         let update = UNNotificationAction(identifier: saveAction, title: String(localized: "Update"), options: [])
         UNUserNotificationCenter.current().setNotificationCategories([
+            UNNotificationCategory(identifier: reviewCategory, actions: [notNow], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: saveCategory, actions: [save, notNow], intentIdentifiers: [], options: []),
             UNNotificationCategory(identifier: updateCategory, actions: [update, notNow], intentIdentifiers: [], options: []),
         ])
@@ -831,12 +889,13 @@ enum LoginSaveNotifier {
     @MainActor static func post(_ pending: PendingLoginSave) {
         // The self-tests answer saves directly; they shouldn't ask for notification permission or leave banners.
         guard !CommandLine.arguments.contains(where: { $0.hasPrefix("--selftest") || $0 == "--snapshot" }) else { return }
-        let id = pending.id, title = pending.title, isUpdate = pending.isUpdate
+        let id = pending.id, title = pending.title
+        let category = pending.requiresChoice ? reviewCategory : pending.isUpdate ? updateCategory : saveCategory
         let body = pending.username.isEmpty
             ? String(localized: "From your browser · \(pending.host)")
             : String(localized: "\(pending.username) · from your browser")
         // The account name only when it's ambiguous which vault Save writes to.
-        let bodyWithAccount = pending.accountEmail.map { body + " · " + $0 } ?? body
+        let bodyWithAccount = pending.requiresChoice ? body : pending.accountLabel.map { body + " · " + $0 } ?? body
         // Let a redirect finish and the top frame confirm the card before asking for notification permission.
         scheduled.insert(id)
         Task {
@@ -855,15 +914,15 @@ enum LoginSaveNotifier {
                 return
             }
             guard scheduled.contains(id) else { return }
-            add(id: id, title: title, body: bodyWithAccount, isUpdate: isUpdate, center: center)
+            add(id: id, title: title, body: bodyWithAccount, category: category, center: center)
         }
     }
 
-    private static func add(id: String, title: String, body: String, isUpdate: Bool, center: UNUserNotificationCenter) {
+    private static func add(id: String, title: String, body: String, category: String, center: UNUserNotificationCenter) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
-        content.categoryIdentifier = isUpdate ? updateCategory : saveCategory
+        content.categoryIdentifier = category
         content.userInfo = [userInfoKey: id]
         center.add(UNNotificationRequest(identifier: "login-save-" + id, content: content, trigger: nil))
     }

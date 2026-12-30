@@ -15,8 +15,16 @@ export type Row = {
   exact?: boolean;
   /** The login also holds a passkey. The extension still fills its password: passkey sign-in is the app's. */
   passkey?: boolean;
-  /** `pending`: the account Save writes to, named only when more than one is configured. */
+  /** `pending`: display label, including the server for accounts with the same email. */
   account?: string;
+  /** `pending`: the destination ID is stable even if its label changes. */
+  accountID?: string;
+  /** `pending`: a previous save attempt's folder. Its name requires approval. */
+  folderID?: string;
+  /** `pending`: present when several logins matched. Only currently available choices are listed. */
+  loginChoices?: Row[];
+  /** An explicitly attempted choice. An empty string means Save as New. */
+  loginChoice?: string;
   /** `match` / `pending`: the login is a "Sign in with <provider>" login, not a password (canonical id: `google`, `apple`, …). */
   provider?: string;
 };
@@ -51,7 +59,7 @@ export type Reply = {
   canSearch?: boolean;
   /** `pending`: the app supports "folders" for this account and saving a new login to a folder. */
   canChooseFolder?: boolean;
-  /** `pending`: the unlocked accounts a new login can go to (`id`, `name` = email). */
+  /** `pending`: unlocked destinations (`id`, `name` = display label), when there's a choice. */
   accounts?: Row[];
   /** `pending`: the app understands "shown" without treating it as Not Now. */
   canReportShown?: boolean;
@@ -80,8 +88,10 @@ export type Request = {
   query?: string;
   /** `pending` Save or folders: the unlocked account (an `accounts` id) to save a new login to. */
   account?: string;
-  /** `pending` Save: the personal folder to save a new login to, omitted for No Folder. */
+  /** `pending` Save: omit to keep the destination, send '' to clear a previous folder. */
   folder?: string;
+  /** Required on ambiguous saves. Use an opaque loginChoices ID to update or '' to create. */
+  loginChoice?: string;
   username?: string;
   password?: string;
   /** `save`: the old password on a change-password form (current, new, confirm). It names the login to update. */

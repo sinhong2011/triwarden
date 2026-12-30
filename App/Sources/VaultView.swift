@@ -1706,6 +1706,7 @@ private struct SSHRequestsPopover: View {
     var body: some View {
         let agent = model.sshAgent!
         let notes = Inbox.notes(model: model, emergency: emergency, dismiss: close, reload: reloadEmergency)
+        let saves = Array(model.cli.pendingSaves.reversed())
         // The recent log, minus the rows swiped away. Consecutive repeats read as one activity instead of noise.
         let recentEvents = agent.accessLog.events
             .filter { !model.hiddenInbox.contains("ssh-" + $0.id.uuidString) }
@@ -1716,8 +1717,7 @@ private struct SSHRequestsPopover: View {
                 Text("Notifications")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer(minLength: 8)
-                // Clear only dismisses bell rows (same as swipe). Access / Secrets history stays;
-                // that audit trail is cleared only from Access → History → Clear History….
+                // Login decisions live outside the dismissible notifications and activity.
                 let canClearBell = !notes.isEmpty || !eventGroups.isEmpty
                 if canClearBell {
                     Button("Clear") {
@@ -1758,14 +1758,18 @@ private struct SSHRequestsPopover: View {
                     }
                 }
             }
-            if notes.isEmpty, eventGroups.isEmpty, agent.pending == nil {
+            if saves.isEmpty, notes.isEmpty, eventGroups.isEmpty, agent.pending == nil {
                 Text("Nothing waiting.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
-            } else if !notes.isEmpty || !eventGroups.isEmpty {
+            } else if !saves.isEmpty || !notes.isEmpty || !eventGroups.isEmpty {
                 ScrollView {
                   VStack(spacing: 6) {
+                    if !saves.isEmpty {
+                        BellSectionHeader(title: String(localized: "From your browser"), count: saves.count)
+                        ForEach(saves) { save in PendingLoginRow(save: save) }
+                    }
                     if !notes.isEmpty {
                         BellSectionHeader(title: String(localized: "Needs attention"), count: notes.count)
                         ForEach(notes) { note in
@@ -1807,7 +1811,7 @@ private struct SSHRequestsPopover: View {
                   .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                 }
                 .contentMargins(.horizontal, 0, for: .scrollContent)
-                .scrollIndicators(.never)
+                .thinScroller()
                 .frame(height: listHeight > 0 ? min(listHeight, 340) : 240)
                 .padding(.horizontal, -6)
             }
@@ -1966,7 +1970,7 @@ private struct InboxNote: Identifiable {
     /// What the bell counts. Rows of one kind count once, and a kind whose rows were all swiped away stops counting.
     var kind: Kind = .watchtower
 
-    enum Kind: Hashable { case loginSave, sync, update, emergency, watchtower, sends }
+    enum Kind: Hashable { case sync, update, emergency, watchtower, sends }
 }
 
 /// Press and hover for a row in the bell. The fill lives here so a click is visible.
@@ -2235,7 +2239,6 @@ private struct InboxRow: View {
     }
 
     /// Icon + title/subtitle. Whole-row press for single-action notices (Retry, Install…).
-    /// Login-save uses a trailing Save pill; swipe (hideInbox) declines — no Not Now button.
     @ViewBuilder private var leading: some View {
         let content = HStack(spacing: 8) {
             Image(systemName: note.symbol)
@@ -2255,7 +2258,7 @@ private struct InboxRow: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
 
-        if note.kind != .loginSave, note.secondaryTitle == nil, note.primaryTitle != nil {
+        if note.secondaryTitle == nil, note.primaryTitle != nil {
             Button(action: note.primary) {
                 content.contentShape(.rect)
             }
@@ -2276,12 +2279,6 @@ private struct InboxRow: View {
             }
             .fixedSize(horizontal: true, vertical: false)
             .layoutPriority(1)
-        } else if note.kind == .loginSave, let primaryTitle = note.primaryTitle {
-            Button(primaryTitle, action: note.primary)
-                .buttonStyle(.appPrimarySmall)
-                .fixedSize(horizontal: true, vertical: false)
-                .layoutPriority(1)
-                .accessibilityHint(Text("Swipe to dismiss without saving"))
         } else if note.secondaryTitle == nil, let primaryTitle = note.primaryTitle {
             Text(verbatim: primaryTitle)
                 .font(.system(size: 12, weight: .semibold))
@@ -2300,7 +2297,7 @@ private enum Inbox {
         let kinds = Set(notes.map(\.kind))
         var count = model.sshAgent?.pending == nil ? 0 : 1
         // Each waiting login is its own question, so each one counts.
-        count += notes.filter { $0.kind == .loginSave }.count
+        count += model.cli.pendingSaves.count
         if kinds.contains(.sync) { count += 1 }
         if kinds.contains(.update) { count += 1 }
         if kinds.contains(.sends) { count += 1 }
@@ -2311,20 +2308,6 @@ private enum Inbox {
 
     static func notes(model: AppModel, emergency: [EmergencyNotice], dismiss: @escaping () -> Void, reload: @escaping () async -> Void) -> [InboxNote] {
         var notes: [InboxNote] = []
-        // Newest first: the login you just submitted is the one you're looking for.
-        for save in model.cli.pendingSaves.reversed() {
-            // Decline is swipe (or Clear / context Dismiss): hideInbox → answerSave(false). No Not Now button.
-            notes.append(InboxNote(
-                id: AppModel.loginSaveNotePrefix + save.id,
-                symbol: save.isUpdate ? "key.horizontal" : "key.fill",
-                tint: .secondary,
-                title: save.title,
-                subtitle: save.detail,
-                primaryTitle: save.isUpdate ? String(localized: "Update") : String(localized: "Save"),
-                primary: { Task { await model.cli.answerSave(save.id, save: true) } },
-                kind: .loginSave
-            ))
-        }
         if model.sessions.contains(where: { $0.lastSyncError != nil }) {
             notes.append(InboxNote(
                 id: "sync",

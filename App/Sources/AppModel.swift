@@ -1114,17 +1114,8 @@ final class AppModel {
     var hiddenInbox: Set<String> = []
 
     func hideInbox(_ id: String) {
-        // Swiping a waiting login away is Not Now: it shouldn't linger unseen with its password in memory.
-        if id.hasPrefix(Self.loginSaveNotePrefix) {
-            let saveID = String(id.dropFirst(Self.loginSaveNotePrefix.count))
-            Task { await cli.answerSave(saveID, save: false) }
-            return
-        }
         hiddenInbox.insert(id)
     }
-
-    /// Bell row ids for logins waiting to be saved.
-    static let loginSaveNotePrefix = "login-save-"
 
     /// Brings the vault forward and opens the bell.
     func revealInbox() {
@@ -1954,8 +1945,8 @@ final class AppModel {
 
     /// Recheck the current items at execution, including keyboard shortcuts and delayed callbacks.
     @discardableResult
-    func allowMutation(_ ids: [String]) -> Bool {
-        let chosen = items.filter { ids.contains($0.id) }
+    func allowMutation(_ ids: [String], accountID: String? = nil) -> Bool {
+        let chosen = items.filter { ids.contains($0.id) && (accountID == nil || $0.accountId == accountID) }
         guard chosen.allSatisfy(\.isSupported) else {
             flash(String(localized: "This item type is not supported yet. Use an updated Bitwarden client to make changes."))
             return false
@@ -2017,9 +2008,10 @@ final class AppModel {
     }
 
     @discardableResult
-    func updateItem(_ id: String, edit: CipherEdit) async -> Bool {
-        guard allowMutation([id]) else { return false }
-        guard let item = items.first(where: { $0.id == id }), let session = session(for: item) else { return offline() }
+    func updateItem(_ id: String, edit: CipherEdit, accountID: String? = nil) async -> Bool {
+        guard allowMutation([id], accountID: accountID) else { return false }
+        guard let item = items.first(where: { $0.id == id && (accountID == nil || $0.accountId == accountID) }),
+              let session = session(for: item.accountId) else { return offline() }
         do {
             try await session.update(id, edit: edit)
             return true

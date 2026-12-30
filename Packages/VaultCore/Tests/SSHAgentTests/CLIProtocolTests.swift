@@ -127,6 +127,39 @@ struct CLIProtocolTests {
         let reply = Data(#"{"ok":true,"rows":[{"id":"1","name":"n","detail":"d"}]}"#.utf8)
         let decoded = try JSONDecoder().decode(CLIResponse.self, from: reply)
         #expect(decoded.rows?.first?.totpPeriod == nil)
+        #expect(decoded.rows?.first?.accountID == nil)
+        #expect(decoded.rows?.first?.folderID == nil)
+    }
+
+    @Test func pendingLoginChoicesAreOptionalAndDistinguishNewFromUnanswered() throws {
+        var offer = CLIResponse.Row(id: "offer", name: "", detail: "me")
+        offer.loginChoices = [.init(id: "offer-0", name: "Mail", detail: "Work")]
+        for token: String? in [nil, "", "offer-0"] {
+            offer.loginChoice = token
+            let request = CLIRequest(command: .pending, query: offer.id, field: "save", loginChoice: token)
+            let decoded = try JSONDecoder().decode(CLIRequest.self, from: JSONEncoder().encode(request))
+            #expect(decoded.loginChoice == token)
+            let row = try JSONDecoder().decode(CLIResponse.Row.self, from: JSONEncoder().encode(offer))
+            #expect(row.loginChoice == token)
+            #expect(row.loginChoices?.first?.id == "offer-0")
+        }
+    }
+
+    @Test func pendingDestinationsUseIDsAndKeepFolderNamesPrivate() throws {
+        let row = CLIResponse.Row(id: "p", name: "", detail: "user", account: "a@example.org · bitwarden.eu",
+                                  accountID: "eu", folderID: "f")
+        let json = try object(.list([row]))
+        let saved = try #require((json["rows"] as? [[String: Any]])?.first)
+        #expect(saved["accountID"] as? String == "eu")
+        #expect(saved["folderID"] as? String == "f")
+        #expect(saved["folderName"] == nil)
+        #expect(saved["account"] as? String == "a@example.org · bitwarden.eu")
+        for folder: String? in [nil, "", "f"] {
+            let request = CLIRequest(command: .pending, query: "p", field: "save", account: "eu", folder: folder)
+            let decoded = try JSONDecoder().decode(CLIRequest.self, from: JSONEncoder().encode(request))
+            #expect(decoded.account == "eu")
+            #expect(decoded.folder == folder)
+        }
     }
 
     @Test func generateRequestCarriesPasswordOptions() throws {

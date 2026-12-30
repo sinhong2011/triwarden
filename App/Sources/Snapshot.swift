@@ -51,6 +51,10 @@ enum Snapshot {
         var long = profiles[0]
         long.displayName = "Documentation and research assistant for customer support projects across multiple development environments"
         long.directory = "/Users/alex/Projects/customer-support-and-documentation-assistant/experiments/knowledge-base"
+        var pending = PendingLoginSave(host: "example.com", scheme: "https", username: "alex@example.com",
+                                       password: "test-only", accountID: "demo")
+        pending.choices = [.init(id: "a", name: "Example", detail: "alex@example.com · vault.example.com"),
+                           .init(id: "b", name: "Example", detail: "alex@example.com · vault.example.org")]
         var grants = SecretsGrantStore()
         var target = real[0]; target.executable = "/usr/bin/true"; target.directory = "/tmp"
         if let launch = try? LaunchIdentity.capture(target) {
@@ -138,6 +142,7 @@ enum Snapshot {
             views += [
                 ("access", AnyView(AccessPane(previewProfiles: real, previewGrants: grants.activeGrants(), previewSSHTrusts: sshTrusts, previewAlways: always, previewHistory: history)), CGSize(width: 960, height: 850)),
                 ("access-compact", AnyView(AccessPane(previewProfiles: real, previewGrants: grants.activeGrants(), previewSSHTrusts: sshTrusts, previewAlways: always, previewHistory: history)), CGSize(width: 440, height: 800)),
+                ("workflow-login", AnyView(PendingLoginRow(save: pending).padding(12)), CGSize(width: 380, height: 180)),
                 ("history-200", AnyView(AccessPane(previewProfiles: [], previewGrants: [], previewSSHTrusts: [], previewAlways: [], previewHistory: history, previewShowsHistory: true)), CGSize(width: 960, height: 760)),
                 ("notch-collapsed", AnyView(NotchPreview(expanded: false, notch: true, real: real)), CGSize(width: 620, height: 380)),
                 ("notch-collapsed-one", AnyView(NotchPreview(expanded: false, notch: true, real: real, one: true)), CGSize(width: 620, height: 380)),
@@ -1445,10 +1450,36 @@ enum SelfTest {
     private static func saveInFolder(_ id: String, url: String, folder: String,
                                      bridge: (CLIRequest) async -> CLIResponse) async -> Bool {
         let folders = await bridge(CLIRequest(command: .pending, query: id, field: "folders", url: url))
-        let stale = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url, folder: UUID().uuidString))
+        let missing = UUID().uuidString
+        let stale = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url, folder: missing))
+        let pending = await bridge(CLIRequest(command: .pending, url: url))
+        let row = pending.rows?.first { $0.id == id }
+        let retry = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url))
         let saved = await bridge(CLIRequest(command: .pending, query: id, field: "save", url: url, folder: folder))
         let listed = folders.rows?.contains(where: { $0.id == folder }) == true
-        return listed && stale.code == "save_folder" && saved.ok
+        return listed && stale.code == "save_folder" && row?.accountID != nil && row?.folderID == missing
+            && retry.code == "save_folder" && saved.ok
+    }
+
+    /// The account selected on a browser card locked before Save. A retry in the bell must not use
+    /// the account that remained open, and the selected folder can be shown only after unlock.
+    private static func retryBrowserSave(_ model: AppModel, account: String, folder: String?) async -> Bool {
+        guard let folder else { return false }
+        let host = UUID().uuidString.lowercased() + ".example"
+        _ = model.cli.queueSave(host: host, scheme: "https", username: "tester", password: "test", items: model.items)
+        guard let save = model.cli.pendingSaves.first(where: { $0.host == host }), save.accountID != account else { return false }
+        let first = await model.cli.answerSave(save.id, save: true, accountID: account, folderID: folder)
+        let again = await model.cli.answerSave(save.id, save: true)
+        let waiting = model.cli.pendingSaves.first { $0.id == save.id }
+        return !first && !again && waiting?.accountID == account && waiting?.folderID == folder && waiting?.folderName == nil
+    }
+
+    private static func finishBrowserSave(_ model: AppModel, account: String, folder: String?) async -> Bool {
+        guard let folder, let save = model.cli.pendingSaves.first(where: { $0.folderID == folder }) else { return false }
+        let retry = await model.cli.answerSave(save.id, save: true)
+        let item = model.items.first { $0.host == save.host }
+        if let item { await model.deleteForever(item) }
+        return retry && save.detail.contains("Selftest/Browser Retry") && item?.accountId == account && item?.folderId == folder
     }
 
     /// `--selftest <server> <email> <password> [<second email> <second password>]`
@@ -1717,8 +1748,10 @@ enum SelfTest {
                 await model.deleteFolder(folderID)
             }
 
-            // Cards, identities, SSH keys and custom fields.
-            do {
+            // Keep each stage in its own async function. Compiling all these waits in
+            // one task makes Swift clone the entire lifecycle for each suspension.
+            let hash = Data(repeating: 9, count: 32)
+            @MainActor func checkItemTypesAndAttachments() async {
                 var cardEdit = CipherEdit(name: "Selftest card")
                 cardEdit.properties = ["cardholderName": "Usagi", "number": "4111111111111111", "expMonth": "4", "expYear": "2031"]
                 cardEdit.customFields = [CustomField(name: "PIN", value: "0420", kind: .hidden), CustomField(name: "Virtual", value: "true", kind: .boolean)]
@@ -1810,7 +1843,6 @@ enum SelfTest {
                 if let ssh { await model.deleteForever(ssh) }
 
                 // Passkey stored on a login: decoded, signable, published, preserved by edits.
-                let hash = Data(repeating: 9, count: 32)
                 let reg = try? Passkey.register(rpId: "webauthn.io", userName: "usagi", userHandle: Data("u-1".utf8), clientDataHash: hash)
                 var pkEdit = CipherEdit(name: "Selftest passkey", username: "usagi", uri: "https://webauthn.io")
                 pkEdit.passkey = reg?.credential
@@ -1871,7 +1903,9 @@ enum SelfTest {
                     }
                     if let n = model.items.first(where: { $0.id == note.id }) { await model.deleteForever(n) }
                 }
+            }
 
+            @MainActor func checkCLIAndBrowser() async {
                 // tw command line and App Intents.
                 var cliEdit = CipherEdit(name: "Selftest cli", username: "cli-user", password: "cli-secret-42", totp: "JBSWY3DPEHPK3PXP")
                 cliEdit.customFields = [CustomField(name: "PIN", value: "2468", kind: .hidden)]
@@ -2038,7 +2072,9 @@ enum SelfTest {
                 check(intentPassword?.count == 24 && found?.count == 1 && intentCode?.count == 6,
                       "App Intents: generate, find item, get code (\(found?.count ?? -1) found)")
                 if let cliItem = model.items.first(where: { $0.name == "Selftest cli" }) { await model.deleteForever(cliItem) }
+            }
 
+            @MainActor func checkSendAndExtensions() async {
                 // Send: create, open it as a stranger from the link its sheet shows, delete.
                 var sendDraft = SendDraft(name: "Selftest send", content: .text("hello from usagi", hidden: false),
                                           deletionDate: .now.addingTimeInterval(3_600))
@@ -2199,9 +2235,13 @@ enum SelfTest {
                 if let made = model.items.first(where: { $0.passkeys.first?.rpId == "passkeys.example" }) { await model.deleteForever(made) }
             }
 
+            await checkItemTypesAndAttachments()
+            await checkCLIAndBrowser()
+            await checkSendAndExtensions()
+
             // Second account: merged list, per-account lock and unlock.
             var secondID: String?
-            if let (email2, password2) = second {
+            @MainActor func checkSecondAccount(_ email2: String, _ password2: String) async {
                 model.beginAddAccount()
                 model.serverKind = .selfHosted
                 model.serverURL = server
@@ -2240,10 +2280,13 @@ enum SelfTest {
                 model.confirming = nil
                 _ = await model.createItem(.secureNote, edit: CipherEdit(name: "Sidebar bulk late arrival"), accountId: firstID)
                 if let late = model.items.first(where: { $0.name == "Sidebar bulk late arrival" }) { await model.trash(late) }
+                let retryFolder = await model.createFolder(name: "Selftest/Browser Retry", accountId: id2)
                 // Lock one account and change the visible scope after confirmation was built.
                 model.lock(id2)
                 model.accountFocus = firstID
                 model.vaultFilter = .all
+                let held = await retryBrowserSave(model, account: id2, folder: retryFolder)
+                check(held, "browser: a locked destination cannot fall back to the remaining account")
                 await pending?.run()
                 let restored = model.items.first { $0.name == "Sidebar bulk A" }
                 check(a && b && restored?.isDeleted == false && model.sidebarActionError != nil,
@@ -2257,6 +2300,9 @@ enum SelfTest {
                     try? await Task.sleep(for: .milliseconds(50))
                 }
                 check(model.session(for: id2)?.lastSynced != nil, "reopened account reconnects before online writes")
+                let retried = await finishBrowserSave(model, account: id2, folder: retryFolder)
+                check(retried, "browser: a native retry preserves the selected account and folder")
+                if let retryFolder { await model.deleteFolder(retryFolder) }
                 if let cleanup = model.items.first(where: { $0.name == "Sidebar bulk B" }) { await model.deleteForever(cleanup) }
                 model.sidebarActionError = nil
                 model.errorMessage = nil
@@ -2494,6 +2540,8 @@ enum SelfTest {
                 UserDefaults.standard.set(globalMinutes, forKey: Pref.autoLockMinutes)
                 await model.unlock(password: password2, accountId: id2)
             }
+
+            if let (email2, password2) = second { await checkSecondAccount(email2, password2) }
 
             // Custom environment: no server URL, explicit per-service URLs.
             model.beginAddAccount()
