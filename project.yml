@@ -181,6 +181,8 @@ targets:
       - App/Sources/SignInProvider.swift
       - App/Sources/SingleFlight.swift
       - App/Sources/LoginSaveDecision.swift
+      - App/Sources/APIKeyTemplate.swift
+      - App/Sources/ToolBrowserIndex.swift
       - App/Sources/VaultItemAutoType.swift
       - Shared/EquivalentDomains.swift
       - Shared/IdentifiedArrayBinding.swift
@@ -193,6 +195,8 @@ targets:
         product: VaultwardenAPI
       - package: VaultCore
         product: SSHAgent
+      - package: VaultCore
+        product: SecretsAgent
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: io.github.sinhong2011.triwarden.icontests

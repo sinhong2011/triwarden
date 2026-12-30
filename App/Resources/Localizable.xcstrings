@@ -105551,76 +105551,6 @@
         }
       }
     },
-    "Access shows every approval. End temporary access there at any time.": {
-      "localizations": {
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「アクセス」にすべての承認が表示されます。一時的なアクセスはそこからいつでも終了できます。"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "“访问权限”会列出每项批准，你可随时在那里结束暂时访问。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「存取權限」會列出每項核准，你可隨時在那裡結束暫時存取。"
-          }
-        },
-        "zh-HK": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "「存取權限」會列出每項批准，你隨時都可以喺嗰度結束暫時存取。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "'접근'에 모든 승인이 표시됩니다. 임시 접근은 언제든지 그곳에서 종료할 수 있습니다."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Accès affiche chaque autorisation. Mettez-y fin à un accès temporaire à tout moment."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Acceso muestra cada aprobación. Finaliza ahí el acceso temporal en cualquier momento."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "การเข้าถึงจะแสดงการอนุมัติทั้งหมด คุณสิ้นสุดการเข้าถึงชั่วคราวได้ที่นั่นทุกเมื่อ"
-          }
-        },
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Unter „Zugriff“ siehst du alle Freigaben. Vorübergehende Zugriffe kannst du dort jederzeit beenden."
-          }
-        },
-        "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Widok Dostęp pokazuje każde zatwierdzenie. Możesz tam w każdej chwili zakończyć dostęp tymczasowy."
-          }
-        },
-        "uk": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Розділ «Доступ» показує кожне схвалення. Там можна будь-коли завершити тимчасовий доступ."
-          }
-        }
-      }
-    },
     "Access type": {
       "localizations": {
         "ja": {
@@ -109749,6 +109679,1896 @@
           "stringUnit": {
             "state": "translated",
             "value": "Копіювати псевдонім"
+          }
+        }
+      }
+    },
+    "Save it in your vault, then choose a tool and project.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保管庫に保存してから、ツールとプロジェクトを選択します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先将密钥保存到保险库，再选择工具和项目。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先將金鑰儲存至保險庫，再選擇工具和專案。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "先將密鑰儲存喺保險庫，再揀工具同專案。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "보관함에 저장한 다음 도구와 프로젝트를 선택하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez la clé dans votre coffre, puis choisissez un outil et un projet."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda la clave en tu caja fuerte y elige una herramienta y un proyecto."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกคีย์ในห้องนิรภัย จากนั้นเลือกเครื่องมือและโปรเจกต์"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichere den Schlüssel in deinem Tresor und wähle dann ein Tool und ein Projekt aus."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisz klucz w sejfie, a następnie wybierz narzędzie i projekt."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Збережіть ключ у сховищі, а потім виберіть інструмент і проєкт."
+          }
+        }
+      }
+    },
+    "Change Key…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "キーを変更…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更换密钥…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更換金鑰…"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更換密鑰…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "키 변경…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Changer de clé…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cambiar clave…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปลี่ยนคีย์…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Schlüssel wechseln…"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zmień klucz…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Змінити ключ…"
+          }
+        }
+      }
+    },
+    "Your tool and project settings will stay the same.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ツールとプロジェクトの設定は変わりません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具和项目的设置将保持不变。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具和專案的設定會維持不變。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具同專案嘅設定會保持不變。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구와 프로젝트 설정은 그대로 유지됩니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les réglages de l’outil et du projet resteront inchangés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Se conservarán los ajustes de la herramienta y del proyecto."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "การตั้งค่าเครื่องมือและโปรเจกต์จะยังคงเดิม"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Deine Tool- und Projekteinstellungen bleiben unverändert."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ustawienia narzędzia i projektu pozostaną bez zmian."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштування інструмента й проєкту залишаться без змін."
+          }
+        }
+      }
+    },
+    "No other keys available": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほかに利用できるキーはありません"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有其他可用密钥"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "沒有其他可用的金鑰"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "冇其他可用嘅密鑰"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "사용 가능한 다른 키 없음"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucune autre clé disponible"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No hay otras claves disponibles"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่มีคีย์อื่นที่ใช้ได้"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Keine weiteren Schlüssel verfügbar"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Brak innych dostępnych kluczy"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Інших доступних ключів немає"
+          }
+        }
+      }
+    },
+    "Save another key in your vault or unlock its account to choose it here.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のキーをここで選択するには、保管庫に保存するか、そのキーのアカウントのロックを解除してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要在这里选择其他密钥，请先将其保存到保险库，或解锁它所属的账户。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "若要在此選擇其他金鑰，請先將金鑰儲存至保險庫，或解鎖其所屬的帳號。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "要喺度揀其他密鑰，請先將密鑰儲存喺保險庫，或者解鎖佢所屬嘅帳戶。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여기서 다른 키를 선택하려면 보관함에 키를 저장하거나 해당 키가 있는 계정의 잠금을 해제하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pour choisir une autre clé ici, enregistrez-la dans votre coffre ou déverrouillez le compte qui la contient."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Para elegir otra clave aquí, guárdala en tu caja fuerte o desbloquea la cuenta que la contiene."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "หากต้องการเลือกคีย์อื่นที่นี่ ให้บันทึกคีย์นั้นในห้องนิรภัยหรือปลดล็อกบัญชีที่มีคีย์นั้น"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichere einen anderen Schlüssel in deinem Tresor oder entsperre das zugehörige Konto, um ihn hier auszuwählen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aby wybrać tu inny klucz, zapisz go w sejfie lub odblokuj konto, na którym się znajduje."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щоб вибрати тут інший ключ, збережіть його у сховищі або розблокуйте обліковий запис, у якому він зберігається."
+          }
+        }
+      }
+    },
+    "Allow Once leaves no active permission. End longer approvals in Access → Permissions. History only lists SSH requests.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "「今回だけ許可」の権限は起動後に残りません。長期間の許可は「アクセス」→「許可」で取り消せます。「履歴」には SSH リクエストのみが表示されます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择“只允许这次”后，权限会在启动后失效。你可以在“访问权限”→“权限”中结束较长时间的授权。“历史记录”只列出 SSH 请求。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇「只允許這次」後，權限會在啟動後失效。你可以在「存取權限」→「權限」中結束較長時間的授權。「歷史記錄」只會列出 SSH 要求。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "揀「只允許呢次」後，權限會喺啟動後失效。你可以喺「存取權限」→「權限」結束時限較長嘅授權。「歷史記錄」只會列出 SSH 要求。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "‘한 번만 허용’을 선택하면 실행 후 권한이 남지 않습니다. 더 긴 기간의 권한은 ‘접근’ → ‘권한’에서 종료하세요. ‘기록’에는 SSH 요청만 표시됩니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "« Autoriser une fois » ne laisse aucune autorisation active. Mettez fin aux autorisations plus longues dans Accès → Autorisations. L’historique affiche uniquement les demandes SSH."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "«Permitir una vez» no deja ningún permiso activo. Finaliza los permisos de mayor duración en Acceso → Permisos. El historial solo muestra las solicitudes SSH."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "“อนุญาตครั้งเดียว” จะไม่เหลือสิทธิ์ที่ใช้งานได้หลังเปิดเครื่องมือ ยกเลิกสิทธิ์ที่มีระยะเวลานานกว่านี้ได้ที่ การเข้าถึง → สิทธิ์ ส่วนประวัติจะแสดงเฉพาะคำขอ SSH"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nach „Einmal erlauben“ bleibt keine Berechtigung aktiv. Längere Freigaben kannst du unter „Zugriff“ → „Berechtigungen“ beenden. Der Verlauf zeigt nur SSH-Anfragen."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Po wybraniu „Zezwól raz” nie pozostają aktywne uprawnienia. Dłuższe zezwolenia możesz zakończyć w sekcji Dostęp → Uprawnienia. Historia obejmuje tylko żądania SSH."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Після вибору «Дозволити один раз» активних дозволів не залишається. Довші дозволи можна скасувати в розділі «Доступ» → «Дозволи». В історії відображаються лише запити SSH."
+          }
+        }
+      }
+    },
+    "Active tool permissions appear here until they expire or you end them. Allow Once leaves no active permission.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ツールの許可は、有効期限が切れるか取り消すまでここに表示されます。「今回だけ許可」の権限は起動後に残りません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具的有效权限会显示在这里，直到权限到期或你主动结束授权。选择“只允许这次”后，权限会在启动后失效。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具的有效權限會顯示在這裡，直到權限到期或你主動結束授權。選擇「只允許這次」後，權限會在啟動後失效。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具嘅有效權限會喺度顯示，直至權限到期或者你主動結束授權。揀「只允許呢次」後，權限會喺啟動後失效。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구 권한은 만료되거나 직접 종료할 때까지 여기에 표시됩니다. ‘한 번만 허용’을 선택하면 실행 후 권한이 남지 않습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les autorisations des outils s’affichent ici jusqu’à leur expiration ou leur révocation. « Autoriser une fois » ne laisse aucune autorisation active."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Los permisos de las herramientas aparecen aquí hasta que caducan o los finalizas. «Permitir una vez» no deja ningún permiso activo."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สิทธิ์ของเครื่องมือจะแสดงที่นี่จนกว่าจะหมดอายุหรือคุณยกเลิกสิทธิ์ “อนุญาตครั้งเดียว” จะไม่เหลือสิทธิ์ที่ใช้งานได้หลังเปิดเครื่องมือ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die Berechtigungen für Tools erscheinen hier, bis sie ablaufen oder du sie beendest. Nach „Einmal erlauben“ bleibt keine Berechtigung aktiv."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Uprawnienia narzędzi są tu widoczne do czasu ich wygaśnięcia lub cofnięcia. Po wybraniu „Zezwól raz” nie pozostają aktywne uprawnienia."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозволи інструментів відображаються тут, доки не закінчиться строк їх дії або ви їх не скасуєте. Після вибору «Дозволити один раз» активних дозволів не залишається."
+          }
+        }
+      }
+    },
+    "Affected tools": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "影響を受けるツール"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受影响的工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受影響的工具"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "受影響嘅工具"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "영향을 받는 도구"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils concernés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramientas afectadas"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องมือที่ได้รับผลกระทบ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Betroffene Tools"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narzędzia, których dotyczy zmiana"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Інструменти, яких торкнеться зміна"
+          }
+        }
+      }
+    },
+    "Restore or replace missing keys before launching these tools again. Running tools may still have the keys.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのツールを再び起動する前に、不足しているキーを復元するか別のキーに置き換えてください。実行中のツールにはキーが残っている場合があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次启动这些工具前，请恢复或替换缺失的密钥。正在运行的工具可能仍持有这些密钥。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次啟動這些工具前，請復原或更換缺少的金鑰。執行中的工具可能仍持有這些金鑰。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次啟動呢啲工具之前，請還原或者更換缺少嘅密鑰。執行緊嘅工具可能仲保留住呢啲密鑰。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 도구를 다시 실행하기 전에 누락된 키를 복원하거나 교체하세요. 실행 중인 도구에는 키가 남아 있을 수 있습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaurez ou remplacez les clés manquantes avant de relancer ces outils. Les outils en cours d’exécution peuvent encore détenir ces clés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Restaura o sustituye las claves que faltan antes de volver a iniciar estas herramientas. Las herramientas en ejecución podrían conservar las claves."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กู้คืนหรือเปลี่ยนคีย์ที่ขาดหายไปก่อนเปิดเครื่องมือเหล่านี้อีกครั้ง เครื่องมือที่กำลังทำงานอยู่อาจยังมีคีย์เหล่านี้"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stelle die fehlenden Schlüssel wieder her oder ersetze sie, bevor du diese Tools erneut startest. Bereits laufende Tools haben die Schlüssel möglicherweise noch."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przywróć lub zastąp brakujące klucze przed ponownym uruchomieniem tych narzędzi. Działające narzędzia mogą nadal mieć te klucze."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відновіть або замініть відсутні ключі, перш ніж запускати ці інструменти знову. Уже запущені інструменти можуть досі мати ці ключі."
+          }
+        }
+      }
+    },
+    "and %lld more": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ほか%lld件"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另有 %lld 个"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另有 %lld 個"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "另外仲有 %lld 個"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "외 %lld개"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "et %lld de plus"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "y %lld más"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "และอีก %lld รายการ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "und %lld weitere"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "i jeszcze %lld"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "і ще %lld"
+          }
+        }
+      }
+    },
+    "Your API key stays in your vault. You choose which tool receives it and how long to allow access.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API キーは保管庫に残ります。どのツールにキーを渡すか、いつまでアクセスを許可するかを選べます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 API 密钥会保留在保险库中。你可以决定将密钥交给哪个工具，以及允许访问多长时间。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你的 API 金鑰會保留在保險庫中。你可以決定將金鑰交給哪個工具，以及允許存取多久。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "你嘅 API 密鑰會留喺保險庫。你可以揀將密鑰交畀邊個工具，同埋允許存取幾耐。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 키는 보관함에 남습니다. 키를 받을 도구와 접근을 허용할 기간을 직접 선택하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Votre clé d’API reste dans votre coffre. Vous choisissez l’outil qui la reçoit et la durée de l’accès."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tu clave de API permanece en tu caja fuerte. Tú eliges qué herramienta la recibe y durante cuánto tiempo permites el acceso."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คีย์ API ของคุณจะอยู่ในห้องนิรภัย คุณเลือกได้ว่าจะให้เครื่องมือใดรับคีย์และอนุญาตให้เข้าถึงได้นานเท่าใด"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dein API-Schlüssel bleibt in deinem Tresor. Du entscheidest, welches Tool ihn erhält und wie lange du den Zugriff erlaubst."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Twój klucz API pozostaje w sejfie. Ty wybierasz, które narzędzie go otrzyma i na jak długo zezwolisz na dostęp."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ваш ключ API залишається у сховищі. Ви вирішуєте, який інструмент його отримає та на який час надати доступ."
+          }
+        }
+      }
+    },
+    "Save API keys in your vault and choose which tools can use them. You approve the first launch.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API キーを保管庫に保存し、キーを使えるツールを選択します。初回の起動には承認が必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "将 API 密钥保存到保险库，然后选择可以使用这些密钥的工具。首次启动时需要你批准。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 API 金鑰儲存至保險庫，然後選擇可以使用這些金鑰的工具。首次啟動時需要你核准。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "將 API 密鑰儲存喺保險庫，再揀邊啲工具可以用呢啲密鑰。第一次啟動時需要你批准。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "API 키를 보관함에 저장하고 키를 사용할 도구를 선택하세요. 처음 실행할 때 직접 승인해야 합니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrez vos clés d’API dans votre coffre et choisissez les outils qui peuvent les utiliser. Votre autorisation est requise au premier lancement."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guarda las claves de API en tu caja fuerte y elige qué herramientas pueden usarlas. El primer inicio requiere tu aprobación."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกคีย์ API ในห้องนิรภัยแล้วเลือกเครื่องมือที่ใช้คีย์ได้ คุณต้องอนุมัติการเปิดเครื่องมือครั้งแรก"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichere API-Schlüssel in deinem Tresor und wähle aus, welche Tools sie verwenden dürfen. Den ersten Start gibst du selbst frei."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisz klucze API w sejfie i wybierz narzędzia, które mogą z nich korzystać. Pierwsze uruchomienie wymaga Twojej zgody."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Збережіть ключі API у сховищі й виберіть інструменти, які можуть ними користуватися. Перший запуск потребує вашого схвалення."
+          }
+        }
+      }
+    },
+    "Replace missing keys before launching these tools again. Running tools may still have the keys.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "これらのツールを再び起動する前に、不足しているキーを別のキーに置き換えてください。実行中のツールにはキーが残っている場合があります。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次启动这些工具前，请替换缺失的密钥。正在运行的工具可能仍持有这些密钥。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次啟動這些工具前，請更換缺少的金鑰。執行中的工具可能仍持有這些金鑰。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "再次啟動呢啲工具之前，請更換缺少嘅密鑰。執行緊嘅工具可能仲保留住呢啲密鑰。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 도구를 다시 실행하기 전에 누락된 키를 교체하세요. 실행 중인 도구에는 키가 남아 있을 수 있습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Remplacez les clés manquantes avant de relancer ces outils. Les outils en cours d’exécution peuvent encore détenir ces clés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sustituye las claves que faltan antes de volver a iniciar estas herramientas. Las herramientas en ejecución podrían conservar las claves."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปลี่ยนคีย์ที่ขาดหายไปก่อนเปิดเครื่องมือเหล่านี้อีกครั้ง เครื่องมือที่กำลังทำงานอยู่อาจยังมีคีย์เหล่านี้"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ersetze die fehlenden Schlüssel, bevor du diese Tools erneut startest. Bereits laufende Tools haben die Schlüssel möglicherweise noch."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zastąp brakujące klucze przed ponownym uruchomieniem tych narzędzi. Działające narzędzia mogą nadal mieć te klucze."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Замініть відсутні ключі, перш ніж запускати ці інструменти знову. Уже запущені інструменти можуть досі мати ці ключі."
+          }
+        }
+      }
+    },
+    "Choose Multiple…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複数選択…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多选…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選取多個…"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "揀多個…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여러 개 선택…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choix multiple…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir varios…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกหลายรายการ…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mehrere auswählen …"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz kilka…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Вибрати кілька…"
+          }
+        }
+      }
+    },
+    "Choose tools": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ツールを選択"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇工具"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "揀工具"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구 선택"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisir des outils"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elegir herramientas"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกเครื่องมือ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tools auswählen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz narzędzia"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виберіть інструменти"
+          }
+        }
+      }
+    },
+    "Choose the tools that will use this key. Review and save each one separately.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このキーを使うツールを選択してください。ツールごとに設定を確認して保存します。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "选择要使用此密钥的工具。逐一检查并保存每个工具的设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "選擇要使用此金鑰的工具。逐一檢查並儲存每個工具的設定。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "揀要用呢條密鑰嘅工具，再逐個檢查同儲存設定。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 키를 사용할 도구를 선택하세요. 도구별로 설정을 검토하고 저장하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Choisissez les outils qui utiliseront cette clé. Vérifiez et enregistrez les réglages de chacun séparément."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige las herramientas que usarán esta clave. Revisa y guarda la configuración de cada una por separado."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกเครื่องมือที่จะใช้คีย์นี้ จากนั้นตรวจสอบและบันทึกการตั้งค่าทีละเครื่องมือ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle die Tools aus, die diesen Schlüssel verwenden sollen. Prüfe und speichere die Einstellungen für jedes Tool einzeln."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz narzędzia, które będą używać tego klucza. Sprawdź i zapisz ustawienia każdego z nich osobno."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виберіть інструменти, які використовуватимуть цей ключ. Перевірте та збережіть налаштування кожного окремо."
+          }
+        }
+      }
+    },
+    "Save & Next": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存して次へ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存并继续"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存並繼續"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "儲存並繼續"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장 후 다음"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enregistrer et continuer"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardar y seguir"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "บันทึกแล้วไปต่อ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Speichern und weiter"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisz i przejdź dalej"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зберегти й далі"
+          }
+        }
+      }
+    },
+    "Tool %lld of %lld": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ツール %lld/%lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 个工具，共 %lld 个"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 個工具，共 %lld 個"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %lld 個工具，共 %lld 個"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구 %lld/%lld"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outil %lld sur %lld"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Herramienta %lld de %lld"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องมือที่ %lld จาก %lld"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool %lld von %lld"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Narzędzie %lld z %lld"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Інструмент %lld з %lld"
+          }
+        }
+      }
+    },
+    "Skip Tool": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このツールをスキップ"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "跳过此工具"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "略過此工具"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "略過呢個工具"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구 건너뛰기"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passer cet outil"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omitir herramienta"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้ามเครื่องมือนี้"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tool überspringen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pomiń narzędzie"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропустити інструмент"
+          }
+        }
+      }
+    },
+    "Saved tools will stay in Secrets. Remaining tools won’t be set up.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存済みのツールは「シークレット」に残ります。残りのツールは設定されません。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已保存的工具会保留在“机密”中。其余工具将不会设置。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存的工具會保留在「機密資料」中。其餘工具將不會設定。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已儲存嘅工具會保留喺「機密資料」入面。其餘工具唔會設定。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장한 도구는 ‘보안 정보’에 남습니다. 나머지 도구는 설정되지 않습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Les outils enregistrés resteront dans Secrets. Les autres ne seront pas configurés."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Las herramientas guardadas seguirán en Secretos. Las demás no se configurarán."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เครื่องมือที่บันทึกไว้จะยังอยู่ในข้อมูลลับ ระบบจะไม่ตั้งค่าเครื่องมือที่เหลือ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gespeicherte Tools bleiben unter „Zugangsdaten“. Die übrigen Tools werden nicht eingerichtet."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zapisane narzędzia pozostaną w sekcji Sekrety. Pozostałe nie zostaną skonfigurowane."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Збережені інструменти залишаться в розділі «Секрети». Решту інструментів не буде налаштовано."
+          }
+        }
+      }
+    },
+    "Provide to Another Tool…": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "別のツールに渡す…"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提供给其他工具…"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提供給其他工具…"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "提供畀其他工具…"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "다른 도구에 제공…"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fournir à un autre outil…"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Proporcionar a otra herramienta…"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งให้เครื่องมืออื่น…"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für weiteres Tool bereitstellen …"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Przekaż innemu narzędziu…"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Передати іншому інструменту…"
+          }
+        }
+      }
+    },
+    "You can use this key with multiple tools. Each tool needs its own approval.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このキーは複数のツールで使えます。ツールごとに承認が必要です。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多个工具可以使用同一把密钥。每个工具都需要单独授权。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多個工具可以使用同一把金鑰。每個工具都需要個別授權。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "多個工具可以用同一條密鑰。每個工具都要獨立授權。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "여러 도구에서 이 키를 사용할 수 있습니다. 각 도구를 별도로 승인해야 합니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plusieurs outils peuvent utiliser cette clé. Chacun nécessite une autorisation distincte."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Puedes usar esta clave con varias herramientas. Debes autorizar cada una por separado."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คุณใช้คีย์นี้กับหลายเครื่องมือได้ โดยต้องอนุมัติแต่ละเครื่องมือแยกกัน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Du kannst diesen Schlüssel für mehrere Tools verwenden. Jedes Tool braucht eine eigene Freigabe."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ten klucz może służyć kilku narzędziom. Każde z nich wymaga osobnej zgody."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Цей ключ можна використовувати з кількома інструментами. Для кожного потрібен окремий дозвіл."
+          }
+        }
+      }
+    },
+    "Tool setup summary": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ツールの設定結果"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具设置结果"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具設定摘要"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "工具設定結果"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "도구 설정 요약"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Récapitulatif de la configuration des outils"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Resumen de la configuración de herramientas"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สรุปการตั้งค่าเครื่องมือ"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersicht der Tool-Einrichtung"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Podsumowanie konfiguracji narzędzi"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підсумок налаштування інструментів"
+          }
+        }
+      }
+    },
+    "Copy a command and run it in Terminal. Approve each tool separately.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コマンドをコピーしてターミナルで実行し、ツールごとに承認してください。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制一条命令，在终端中运行。请为每个工具单独授权。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製一個指令並在終端機中執行。請為每個工具個別授權。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製一條指令，喺終端機執行。每個工具都要獨立授權。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "명령어를 복사해 터미널에서 실행하세요. 각 도구를 별도로 승인하세요."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiez une commande et exécutez-la dans Terminal. Autorisez chaque outil séparément."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copia un comando y ejecútalo en Terminal. Autoriza cada herramienta por separado."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คัดลอกคำสั่งแล้วเรียกใช้ในเทอร์มินัล อนุมัติแต่ละเครื่องมือแยกกัน"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiere einen Befehl und führe ihn im Terminal aus. Gib jedes Tool einzeln frei."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skopiuj polecenie i uruchom je w Terminalu. Zatwierdź każde narzędzie osobno."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопіюйте команду й виконайте її в Терміналі. Надайте дозвіл кожному інструменту окремо."
+          }
+        }
+      }
+    },
+    "Skipped": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "スキップしたツール"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已跳过"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已略過"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已略過"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "건너뛴 도구"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outils ignorés"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Omitidas"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้ามแล้ว"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Übersprungen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pominięte"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Пропущено"
+          }
+        }
+      }
+    },
+    "No tools were saved. You can set up a skipped tool below.": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "保存されたツールはありません。スキップしたツールは以下で設定できます。"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没有保存任何工具。你可以在下方设置已跳过的工具。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未儲存任何工具。你可以在下方設定已略過的工具。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未儲存任何工具。你可以喺下面設定略過咗嘅工具。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "저장된 도구가 없습니다. 아래에서 건너뛴 도구를 설정할 수 있습니다."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aucun outil enregistré. Vous pouvez configurer un outil ignoré ci-dessous."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No se ha guardado ninguna herramienta. Puedes configurar una de las herramientas omitidas a continuación."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ยังไม่ได้บันทึกเครื่องมือใด คุณตั้งค่าเครื่องมือที่ข้ามไปได้ด้านล่าง"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Es wurden keine Tools gespeichert. Du kannst unten ein übersprungenes Tool einrichten."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nie zapisano żadnych narzędzi. Poniżej możesz skonfigurować pominięte narzędzie."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Жодного інструмента не збережено. Нижче можна налаштувати пропущений інструмент."
+          }
+        }
+      }
+    },
+    "Set up %@": {
+      "localizations": {
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@を設定"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "设置 %@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 %@"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "設定 %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ 설정"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurer %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Configurar %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ตั้งค่า %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ einrichten"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skonfiguruj %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштувати %@"
           }
         }
       }

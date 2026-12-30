@@ -214,6 +214,43 @@ final class CISmokeTests: XCTestCase {
         XCTAssertTrue(name.waitForNonExistence(timeout: 5))
     }
 
+    func testOneSavedKeyCanStartSeparateToolSetups() {
+        continueAfterFailure = false
+        let app = launchDemo(apiKeyTools: true)
+        defer { app.terminate() }
+        let key = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "Anthropic development")).firstMatch
+        XCTAssertTrue(key.waitForExistence(timeout: 15))
+        key.click()
+        app.buttons["provideAPIKeyToTool"].firstMatch.click()
+        let multiple = app.buttons["chooseMultipleTools"].firstMatch
+        XCTAssertTrue(multiple.waitForExistence(timeout: 5))
+        multiple.click()
+        let claude = app.checkBoxes["chooseTool-claudeCode"].firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: 5))
+        claude.click()
+        app.checkBoxes["chooseTool-aider"].firstMatch.click()
+        app.buttons["Continue"].firstMatch.click()
+        let name = app.textFields["toolLaunchName"].firstMatch
+        XCTAssertTrue(name.waitForExistence(timeout: 5))
+        XCTAssertEqual(name.value as? String, "Claude Code")
+        app.buttons["Skip Tool"].firstMatch.click()
+        let nextTool = app.textFields.matching(NSPredicate(format: "identifier == %@ AND value == %@", "toolLaunchName", "Aider"))
+        XCTAssertTrue(nextTool.firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.textFields["toolLaunchVariable"].firstMatch.value as? String, "ANTHROPIC_API_KEY")
+        XCTAssertEqual(app.secureTextFields.count, 0)
+        app.buttons["Skip Tool"].firstMatch.click()
+        let retry = app.buttons["retryTool-aider"].firstMatch
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["retryTool-claudeCode"].firstMatch.exists)
+        retry.click()
+        XCTAssertTrue(nextTool.firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Back"].firstMatch.click()
+        XCTAssertTrue(retry.waitForExistence(timeout: 5))
+        let done = app.buttons["finishToolBatch"].firstMatch
+        done.click()
+        XCTAssertTrue(done.waitForNonExistence(timeout: 5))
+    }
+
     func testAPIKeyVariableSuggestionsPreserveCustomNames() {
         continueAfterFailure = false
         let app = launchDemo(apiKeyTools: true)

@@ -268,14 +268,17 @@ Reading from the vault asks for Touch ID in the app.
 
 Local API-key tools are optional developer features. New users start with these pages hidden.
 Enable **Settings > Developer > Show Secrets**, then open **Secrets**.
-Start with **Import from an .env file**, **Use a key already in the vault**, or **Walk me through it**.
+Choose **I have an API key** to save it in your vault and go straight to tool setup.
+You can also import an .env file, choose an existing vault key, or select **Walk me through it**.
+To use a saved key with several programs, select **Choose Multiple…** in tool setup. Review the command and folder for each tool before saving it. The summary lets you copy each saved tool’s launch command or finish setting up a tool you skipped. Each tool needs its own launch approval.
 The guide covers key storage, tool setup, helper installation, first approval, and repeat use.
 It includes a dummy-key exercise that needs no provider account or API charges.
 
 Use the copied launch command or its `tw-` alias to start the saved tool. Once remains the default approval.
 While a tool has temporary access, a status at the top of the screen can show the time left and let you end it.
 Use `tw run` to choose a saved tool in Terminal and `tw tools list` to see its exact launch commands.
-Each API-key item shows which tools use it; **Access › Permissions** and **Access › History** show active grants and previous decisions.
+Each API-key item shows which tools use it. Deleting a key warns you about affected tools.
+**Access › Permissions** shows active grants. **Access › History** lists SSH requests only.
 The program receives the selected keys and can retain or transmit them.
 Start with [Getting started](docs/local-api-keys-getting-started.md).
 See the [Terminal guide](docs/local-secrets-dx.md) for commands and [Local API credentials](docs/local-secrets.md) for security limits.

@@ -5,6 +5,8 @@ import SwiftUI
 /// Setup guidance only. Every launch still authenticates the actual running helper.
 struct TerminalHelperStatusRow: View {
     let openSetup: () -> Void
+    var hideWhenReady = false
+    var onCheck: ((TerminalHelperInstallation.State?) -> Void)? = nil
     @State private var state: TerminalHelperInstallation.State?
     @State private var refresh = 0
     #if DEBUG
@@ -12,13 +14,18 @@ struct TerminalHelperStatusRow: View {
     #endif
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(verbatim: summary).font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-            Spacer(minLength: 0)
-            Button("Terminal Helper Setup…", action: openSetup).buttonStyle(.appSecondarySmall)
-                .accessibilityIdentifier("toolsHelperSetup")
+        VStack(spacing: 0) {
+            if !hideWhenReady || state != .installed {
+                HStack(spacing: 8) {
+                    Text(verbatim: summary).font(.system(size: 11)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button("Terminal Helper Setup…", action: openSetup).buttonStyle(.appSecondarySmall)
+                        .accessibilityIdentifier("toolsHelperSetup")
+                }
+            }
         }
+        .onChange(of: state, initial: true) { _, value in onCheck?(value) }
         .task(id: refresh) {
             #if DEBUG
             if let previewState { state = previewState; return }
