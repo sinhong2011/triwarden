@@ -16,6 +16,7 @@ struct ToolSetupGuide: View {
     @State private var helperCheck = 0
     @State private var practice = false
     @State private var setupAfterPicker = false
+    @State private var createAfterPicker = false
     @State private var copied = false
     @State private var error: String?
     @State private var toolSelectionHovered = false
@@ -125,7 +126,7 @@ struct ToolSetupGuide: View {
 
     private var keyStep: some View {
         VStack(alignment: .leading, spacing: 18) {
-            lead("Your API key stays in your vault. You choose which tool receives it, and you approve each launch.")
+            lead("Your API key stays in your vault. You choose which tool receives it and how long to allow access.")
             if model.sessions.isEmpty && !model.previewUnlocked {
                 card {
                     status(symbol: "lock.fill", tint: .orange, title: "Unlock an account first",
@@ -265,7 +266,7 @@ struct ToolSetupGuide: View {
                 Divider().opacity(0.4).padding(.leading, 52)
                 tip("timer", "Approve for longer", "Choose 10 minutes or Until lock on the card to skip repeat prompts.")
                 Divider().opacity(0.4).padding(.leading, 52)
-                tip("hand.raised", "Stay in control", "Access shows every approval. End temporary access there at any time.")
+                tip("hand.raised", "Stay in control", "Allow Once leaves no active permission. End longer approvals in Access → Permissions. History only lists SSH requests.")
             }
             .background(Color.panelStrong, in: .rect(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.panelEdge))
@@ -420,17 +421,25 @@ struct ToolSetupGuide: View {
     @ViewBuilder private func childSheet(_ child: Sheet) -> some View {
         switch child {
         case .newKey:
-            EditItemSheet(mode: .create(.secureNote), prefill: newKeyPrefill, onSaved: {
-                if let item = model.selectedItem, item.isAPIKey {
-                    reference = .init(accountID: item.accountId, itemID: item.id); step = .tool
+            EditItemSheet(mode: .create(.secureNote), prefill: newKeyPrefill, onSaved: { accountID, itemID in
+                guard let item = model.savedToolKey(.init(account: accountID, item: itemID)) else {
+                    error = String(localized: "This key is unavailable")
+                    return
                 }
+                guard !item.reprompt else {
+                    error = String(localized: "Tool launches don't yet support this item's additional master-password prompt. Its protection will not be bypassed.")
+                    return
+                }
+                setupAfterPicker = step == .tool
+                reference = .init(accountID: accountID, itemID: itemID)
+                step = .tool
             })
         case .importFile:
             EnvKeyImportSheet(onImported: { reference = $0; step = .tool }, onSavedTool: saved)
         case .keyPicker:
-            ToolKeyPicker { item in
+            ToolKeyPicker(create: { createAfterPicker = true; sheet = nil }) { choice in
                 setupAfterPicker = step == .tool
-                reference = .init(accountID: item.accountId, itemID: item.id); step = .tool; sheet = nil
+                reference = .init(accountID: choice.id.account, itemID: choice.id.item); step = .tool; sheet = nil
             }
         case .setup:
             if let reference { ToolLaunchSetup(reference: reference, onSaved: saved) }
@@ -447,6 +456,7 @@ struct ToolSetupGuide: View {
     private func saved(_ profile: SecretsProfile) { selectedTool = profile.name; launchConfirmed = false; step = .helper }
     private func childClosed() {
         helperCheck += 1
+        if createAfterPicker { createAfterPicker = false; practice = false; sheet = .newKey; return }
         if setupAfterPicker { setupAfterPicker = false; if keyReady { sheet = .setup } }
     }
     private func copyLaunch(_ profile: SecretsProfile) {

@@ -1,4 +1,4 @@
-import SwiftUI
+import Foundation
 import SecretsAgent
 import VaultwardenAPI
 
@@ -74,58 +74,6 @@ extension SecretsProfile {
     }
 }
 
-extension AppModel {
-    func beginAPIKey(accountIDs: [String]? = nil) {
-        guard showsAPIKeyTools else { return }
-        var prefill = EditItemSheet.Prefill()
-        prefill.apiKey = true
-        prefill.accountIDs = accountIDs
-        beginEditing(EditRequest(mode: .create(.secureNote), prefill: prefill))
-    }
-
-    func provideKeyToTool(_ item: VaultItem) {
-        guard showsAPIKeyTools else { return }
-        leaveNewItemForm {
-            self.toolLaunchReference = ToolLaunchReference(accountID: item.accountId, itemID: item.id)
-        }
-    }
-
-    func showToolsAndProjects() {
-        guard showsAPIKeyTools else { return }
-        leaveNewItemForm {
-            self.requestedSection = .toolLaunches
-            self.bringToFront()
-        }
-    }
-
-    func showToolInSecrets(_ profile: SecretsProfile) {
-        guard showsAPIKeyTools else { return }
-        leaveNewItemForm {
-            self.requestedToolSelection = profile.name
-            self.requestedSection = .toolLaunches
-            self.bringToFront()
-        }
-    }
-
-    /// From the app menu or the palette: the same setup sheet as Secrets, over whatever page is open.
-    func showHelperSetup() {
-        guard showsAPIKeyTools else { return }
-        dismissHelpPanels()
-        showingHelperSetup = true
-        bringToFront()
-    }
-
-    func showToolGuide() {
-        guard showsAPIKeyTools, isUnlocked else { return }
-        leaveNewItemForm {
-            self.dismissHelpPanels()
-            self.requestedSection = .toolLaunches
-            self.showingToolGuide = true
-            self.bringToFront()
-        }
-    }
-}
-
 struct ToolLaunchReference: Identifiable {
     let accountID: String
     let itemID: String
@@ -134,4 +82,81 @@ struct ToolLaunchReference: Identifiable {
     var suggestedName: String? = nil
     var suggestedDirectory: String? = nil
     var id: String { accountID + "|" + itemID + "|" + (toolName ?? "new") }
+}
+
+/// The only shared credential information is the chosen key's identity. Each tool starts
+/// with a fresh shortcut, command, folder and set of additional bindings.
+struct ToolSetupBatch {
+    let reference: ToolLaunchReference
+    let recipes: [ToolLaunchRecipe]
+    private(set) var index = 0
+    // The in-memory summary keeps only shortcuts. Resolve titles and commands against the live catalog.
+    private(set) var savedIDs: [String] = []
+    var lastCopied: String?
+    private var skippedRecipes: Set<ToolLaunchRecipe> = []
+    private(set) var isRetry = false
+    var skipped: [ToolLaunchRecipe] { recipes.filter(skippedRecipes.contains) }
+    var lastSaved: String? { savedIDs.last }
+    var current: ToolLaunchRecipe { recipes[index] }
+    var isComplete: Bool { savedIDs.count + skippedRecipes.count == recipes.count }
+    var hasNext: Bool { !isComplete && !isRetry && index + 1 < recipes.count }
+
+    init?(key: ToolBrowserIndex.Reference, selection: Set<ToolLaunchRecipe>, capacity: Int) {
+        guard selection.count >= 2, selection.count <= capacity else { return nil }
+        reference = ToolLaunchReference(accountID: key.account, itemID: key.item)
+        recipes = ToolLaunchRecipe.allCases.filter(selection.contains)
+    }
+
+    /// A skipped tool never becomes the next launch target.
+    @discardableResult
+    mutating func advance(saved shortcut: String?) -> Bool {
+        guard !isComplete else { return false }
+        if let shortcut { savedIDs.append(shortcut) } else { skippedRecipes.insert(current) }
+        isRetry = false
+        guard !isComplete else { return false }
+        index += 1
+        return true
+    }
+
+    /// Reopen just this step. Saving or skipping it returns to the same summary.
+    @discardableResult
+    mutating func retry(_ recipe: ToolLaunchRecipe) -> Bool {
+        guard isComplete, let position = recipes.firstIndex(of: recipe),
+              skippedRecipes.remove(recipe) != nil else { return false }
+        index = position
+        isRetry = true
+        return true
+    }
+
+    func entries(in catalog: ToolBrowserIndex) -> [ToolBrowserIndex.Entry] {
+        savedIDs.compactMap { id in catalog.entries.first { $0.id == id } }
+    }
+}
+
+/// Names only. Match the exact vault, item and hidden field, including additional keys and paused tools.
+enum ToolRemovalImpact {
+    static func message(_ original: String, removing items: [VaultItem], profiles: [SecretsProfile], permanent: Bool) -> String {
+        guard !profiles.isEmpty else { return original }
+        let keys = Set(items.filter(\.isAPIKey).map { ToolBrowserIndex.Reference(account: $0.accountId, item: $0.id) })
+        guard !keys.isEmpty else { return original }
+        let affected = profiles.filter { profile in
+            profile.bindings.contains {
+                $0.field == .hidden(APIKeyTemplate.keyField) && keys.contains(.init(account: $0.accountID, item: $0.itemID))
+            }
+        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        guard !affected.isEmpty else { return original }
+        let titles = Dictionary(grouping: affected, by: \.title)
+        var lines = affected.prefix(4).map { tool in
+            let name = (titles[tool.title]?.count ?? 0) > 1 ? tool.title + " · " + tool.name : tool.title
+            return "• " + name
+        }
+        if affected.count > lines.count {
+            let remaining = affected.count - lines.count
+            lines.append(String(localized: "and \(remaining) more"))
+        }
+        let explanation = permanent
+            ? String(localized: "Replace missing keys before launching these tools again. Running tools may still have the keys.")
+            : String(localized: "Restore or replace missing keys before launching these tools again. Running tools may still have the keys.")
+        return original + "\n\n" + String(localized: "Affected tools") + "\n" + lines.joined(separator: "\n") + "\n\n" + explanation
+    }
 }

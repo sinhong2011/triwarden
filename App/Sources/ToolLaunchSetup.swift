@@ -6,6 +6,51 @@ import SwiftUI
 struct ToolLaunchSetup: View {
     let reference: ToolLaunchReference
     var onSaved: ((SecretsProfile) -> Void)? = nil
+    @State var batch: ToolSetupBatch? = nil
+    @Environment(AppModel.self) private var model
+    @Environment(\.dismiss) private var dismiss
+    #if DEBUG
+    var previewReview = false
+    var previewProfile: SecretsProfile?
+    var previewRecipe: ToolLaunchRecipe?
+    #endif
+
+    var body: some View {
+        if let batch = Binding($batch), batch.wrappedValue.isComplete {
+            ToolSetupSummary(batch: batch, guided: onSaved != nil, finish: finish)
+        } else {
+            // A new form per tool prevents settings from the previous program leaking into this one.
+            form.id(batch?.index)
+        }
+    }
+
+    private var form: ToolLaunchForm {
+        var form = ToolLaunchForm(reference: batch?.reference ?? reference, finish: finish, batch: $batch)
+        #if DEBUG
+        form.previewReview = previewReview
+        form.previewProfile = previewProfile
+        form.previewRecipe = previewRecipe
+        #endif
+        return form
+    }
+
+    private func finish(_ shortcut: String?) {
+        if let shortcut, let saved = model.secrets.profiles.first(where: { $0.name == shortcut }) {
+            model.requestedToolSelection = saved.name
+            model.requestedSection = .toolLaunches
+            if batch?.isComplete != true {
+                model.flash(String(localized: "Tool saved. Copy its launch from Secrets."))
+            }
+            onSaved?(saved)
+        }
+        dismiss()
+    }
+}
+
+private struct ToolLaunchForm: View {
+    let reference: ToolLaunchReference
+    let finish: (String?) -> Void
+    @Binding var batch: ToolSetupBatch?
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var shortcut = "tool-" + UUID().uuidString.prefix(8).lowercased()
@@ -25,64 +70,140 @@ struct ToolLaunchSetup: View {
     @State private var helperCheck = 0
     @State private var enabled = true
     @State private var additionalBindings: [SecretsBinding] = []
-    @State private var nextKey = ""
+    @State private var nextKey: ToolBrowserIndex.Reference?
+    @State private var primaryOverride: ToolBrowserIndex.Reference?
+    @State private var changingKey = false
+    @State private var choosingTools = false
+    @State private var nextBatch: ToolSetupBatch?
+    @State private var skipping = false
     #if DEBUG
     var previewReview = false
     var previewProfile: SecretsProfile?
     var previewRecipe: ToolLaunchRecipe?
     #endif
 
-    private var item: VaultItem? {
-        model.items.first { $0.accountId == reference.accountID && $0.id == reference.itemID && !$0.isDeleted && !$0.isArchived }
+    private var primary: ToolBrowserIndex.Reference {
+        primaryOverride ?? .init(account: reference.accountID, item: reference.itemID)
+    }
+    private var item: VaultItem? { primary.savedKey(in: model.items) }
+    private var usedKeys: Set<ToolBrowserIndex.Reference> {
+        Set(draft.bindings.map { .init(account: $0.accountID, item: $0.itemID) })
     }
     private var launchArguments: [String] { recipe?.arguments(script: script, extra: arguments) ?? [] }
     private var draft: SecretsProfile {
-        SecretsProfile(name: shortcut, accountID: reference.accountID, itemID: reference.itemID,
+        SecretsProfile(name: shortcut, accountID: primary.account, itemID: primary.item,
             field: .hidden(APIKeyTemplate.keyField), variable: variable, executable: executable,
             arguments: launchArguments, directory: directory, enabled: enabled, displayName: title,
             additionalBindings: additionalBindings.isEmpty ? nil : additionalBindings)
     }
     private var hasChanges: Bool { initial.map { $0 != draft } ?? false }
+    private var canChooseMultiple: Bool {
+        batch == nil && reference.toolName == nil && reference.initialBindings.isEmpty &&
+            recipe == nil && model.secrets.profiles.count < 63
+    }
+    private var primaryAction: LocalizedStringKey {
+        if !reviewing { return "Review" }
+        return batch?.hasNext == true ? "Save & Next" : "Save Tool"
+    }
+    private var backToSummary: Bool { batch?.isRetry == true }
 
     var body: some View {
+        let choices = model.toolKeyChoices
+        let selected = choices.first { $0.id == primary }
         VStack(alignment: .leading, spacing: 0) {
             FormHeader(symbol: "terminal", title: reviewing ? "Review Tool Access" : "Provide to Tool",
                        subtitle: reviewing ? "Confirm the command and every key it will receive." : "Choose how this tool uses your saved API keys.")
                 .padding(24)
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    FormCard(title: "API Key") {
-                        Text(verbatim: item?.name ?? String(localized: "This key is unavailable"))
-                            .font(.system(size: 15, weight: .semibold))
-                        Text("The key stays in your vault. This setup saves a reference to it.")
-                            .font(.system(size: 12)).foregroundStyle(.secondary)
+                    FormCard(title: reviewing ? (additionalBindings.isEmpty ? "Key provided to this tool" : "API Keys") : "API Key") {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: selected?.title ?? item?.name ?? String(localized: "This key is unavailable"))
+                                    .font(.system(size: 15, weight: .semibold))
+                                Text(verbatim: selected?.account ?? accountLabel(primary.account))
+                                    .font(.system(size: 12)).foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Change Key…") { changingKey = true }.buttonStyle(.appSecondarySmall)
+                                .accessibilityIdentifier("changePrimaryAPIKey")
+                        }
+                        if reviewing {
+                            reviewRow("Environment variable", variable)
+                            ForEach(additionalBindings.indices, id: \.self) { index in
+                                let binding = additionalBindings[index]
+                                Divider()
+                                reviewRow("Additional key", keyLabel(binding, choices))
+                                reviewRow("Environment variable", binding.variable)
+                            }
+                        } else {
+                            Text("The key stays in your vault. This setup saves a reference to it.")
+                                .font(.system(size: 12)).foregroundStyle(.secondary)
+                        }
                         if item?.reprompt == true {
                             Text("This key requires an additional master-password prompt, which tool launches don't yet support. Choose another key; its protection will not be bypassed.")
                                 .font(.system(size: 12)).foregroundStyle(.orange)
                         }
                     }
-                    if reviewing { review } else { setup }
+                    if reviewing { review } else { setup(choices) }
                     helperStatus.id(helperCheck)
                     if let error { Text(verbatim: error).font(.system(size: 12)).foregroundStyle(.red) }
                 }
                 .padding(.horizontal, 24).padding(.bottom, 24)
             }
             .thinScroller()
-            FormFooter(action: reviewing ? "Save Tool" : "Review", cancelTitle: reviewing ? "Back" : "Cancel", defaultAction: false,
+            FormFooter(action: primaryAction, cancelTitle: reviewing || backToSummary ? "Back" : "Cancel", defaultAction: false,
                        disabled: item == nil || item?.reprompt == true,
                        cancel: { if reviewing { reviewing = false } else { cancel() } },
                        submit: { if reviewing { save() } else { reviewDraft() } }) {
-                if reviewing { Text("2 of 2 · Review").font(.system(size: 11)).foregroundStyle(.secondary) }
+                if let batch, !backToSummary {
+                    Text("Tool \(batch.index + 1) of \(batch.recipes.count)")
+                        .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                    if !reviewing {
+                        Button("Skip Tool") { if hasChanges { skipping = true } else { advance(saved: nil) } }
+                            .buttonStyle(.appSecondarySmall)
+                    }
+                } else if reviewing { Text("2 of 2 · Review").font(.system(size: 11)).foregroundStyle(.secondary) }
                 else { Text("1 of 2 · Setup").font(.system(size: 11)).foregroundStyle(.secondary) }
             }
         }
         .frame(minWidth: 580, idealWidth: 640, minHeight: 560, idealHeight: 680)
         .background { WindowBackdrop() }
         .onAppear(perform: load)
-        .interactiveDismissDisabled(hasChanges)
+        .interactiveDismissDisabled(hasChanges || batch != nil)
+        .sheet(isPresented: $choosingTools, onDismiss: {
+            if let nextBatch { batch = nextBatch }
+        }) {
+            ToolRecipePicker(key: selected, capacity: 64 - model.secrets.profiles.count) { selection in
+                choosingTools = false
+                if selection.count == 1 {
+                    selectRecipe(selection.first)
+                } else {
+                    nextBatch = ToolSetupBatch(key: primary, selection: selection, capacity: 64 - model.secrets.profiles.count)
+                }
+            }
+        }
+        .sheet(isPresented: $changingKey) {
+            ToolKeyPicker(excluding: usedKeys) { choice in
+                if recipe == nil { variable = choice.variable }
+                primaryOverride = choice.id
+                nextKey = nil
+                error = nil
+                reviewing = false
+                changingKey = false
+            }.environment(model)
+        }
         .sheet(isPresented: $helperSetup, onDismiss: { helperCheck += 1 }) { TerminalHelperSetup().environment(model) }
         .confirmationDialog("Discard tool setup?", isPresented: $discard) {
-            Button("Discard", role: .destructive) { dismiss() }
+            Button("Discard", role: .destructive) {
+                if backToSummary { advance(saved: nil) } else { finish(batch?.lastSaved) }
+            }
+            Button("Keep Editing", role: .cancel) {}
+        } message: {
+            if batch != nil && !backToSummary { Text("Saved tools will stay in Secrets. Remaining tools won’t be set up.") }
+        }
+        .confirmationDialog("Skip Tool", isPresented: $skipping) {
+            Button("Skip Tool", role: .destructive) { advance(saved: nil) }
             Button("Keep Editing", role: .cancel) {}
         }
     }
@@ -96,13 +217,28 @@ struct ToolLaunchSetup: View {
         #endif
     }
 
-    private var setup: some View {
-        Group {
+    private func setup(_ choices: [ToolKeyChoice]) -> some View {
+        let used = usedKeys
+        let availableKeys = choices.filter { !used.contains($0.id) }
+        let next = availableKeys.first { $0.id == nextKey }
+        return Group {
             FormCard(title: "Tool & Project") {
-                FormField(label: "What do you want to run?") {
-                    SoftMenu(options: [(Optional<ToolLaunchRecipe>.none, String(localized: "Choose a tool…"))] +
-                             ToolLaunchRecipe.allCases.map { (Optional($0), $0.localizedTitle) },
-                             selection: recipeSelection, accessibilityLabel: "Tool type")
+                if let batch {
+                    Text(verbatim: batch.current.localizedTitle).font(.system(size: 15, weight: .semibold))
+                } else {
+                    FormField(label: "What do you want to run?") {
+                        HStack(spacing: 12) {
+                            SoftMenu(options: [(Optional<ToolLaunchRecipe>.none, String(localized: "Choose a tool…"))] +
+                                     ToolLaunchRecipe.allCases.map { (Optional($0), $0.localizedTitle) },
+                                     selection: recipeSelection, accessibilityLabel: "Tool type")
+                            if canChooseMultiple {
+                                Button("Choose Multiple…") { choosingTools = true }
+                                    .buttonStyle(.appSecondarySmall)
+                                    .disabled(item == nil || item?.reprompt == true)
+                                    .accessibilityIdentifier("chooseMultipleTools")
+                            }
+                        }
+                    }
                 }
                 if recipe != nil {
                     FormField(label: "Tool name", note: "Use a name you can recognize when this tool requests access.") {
@@ -163,7 +299,7 @@ struct ToolLaunchSetup: View {
                         let binding = additionalBindings[index]
                         VStack(alignment: .leading, spacing: 8) {
                             HStack {
-                                Text(verbatim: keyName(binding)).font(.system(size: 13, weight: .medium))
+                                Text(verbatim: keyLabel(binding, choices)).font(.system(size: 13, weight: .medium))
                                 Spacer()
                                 Button("Remove") { additionalBindings.remove(at: index) }.buttonStyle(.appSecondarySmall)
                                     .accessibilityLabel("Remove key \(keyName(binding)) from this tool")
@@ -175,12 +311,17 @@ struct ToolLaunchSetup: View {
                     }
                     if additionalBindings.count < 15 {
                         Picker("Saved API key", selection: $nextKey) {
-                            Text("Choose another key…").tag("")
+                            Text("Choose another key…").tag(ToolBrowserIndex.Reference?.none)
                             ForEach(availableKeys) { key in
-                                Text(verbatim: key.name + " · " + accountLabel(key.accountId)).tag(key.accountId + "|" + key.id)
+                                Text(verbatim: key.label).tag(Optional(key.id))
                             }
                         }.pickerStyle(.menu)
-                        Button("Add Key") { addKey() }.buttonStyle(.appSecondarySmall).disabled(nextKey.isEmpty)
+                        Button("Add Key") {
+                            guard let next else { return }
+                            additionalBindings.append(.init(accountID: next.id.account, itemID: next.id.item,
+                                field: .hidden(APIKeyTemplate.keyField), variable: next.variable))
+                            nextKey = nil
+                        }.buttonStyle(.appSecondarySmall).disabled(next == nil)
                         if availableKeys.isEmpty {
                             Text("Save another API key in your vault or unlock its account to add it here.")
                                 .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -210,19 +351,11 @@ struct ToolLaunchSetup: View {
         Group {
             FormCard(title: "Saved launch") {
                 Text(verbatim: title).font(.system(size: 15, weight: .semibold))
-                reviewRow("Key provided to this tool", item?.name ?? String(localized: "Unavailable key"))
                 reviewRow("Program", executable)
                 ForEach(Array(launchArguments.enumerated()), id: \.offset) { index, value in
                     reviewRow("Argument \(index + 1)", value.isEmpty ? String(localized: "(empty argument)") : value)
                 }
                 reviewRow("Project folder", directory)
-                reviewRow("Environment variable", variable)
-                ForEach(additionalBindings.indices, id: \.self) { index in
-                    let binding = additionalBindings[index]
-                    Divider()
-                    reviewRow("Additional key", keyName(binding) + " · " + accountLabel(binding.accountID))
-                    reviewRow("Environment variable", binding.variable)
-                }
                 if recipe == .claudeCode {
                     Text("This launch supplies an Anthropic API key. Claude Code can charge that API account instead of your subscription.")
                         .font(.system(size: 12)).foregroundStyle(.secondary)
@@ -303,6 +436,7 @@ struct ToolLaunchSetup: View {
             directory = reference.suggestedDirectory ?? ""
             findExecutable()
         }
+        if let batch { selectRecipe(batch.current) }
         initial = draft
         #if DEBUG
         if let previewRecipe { selectRecipe(previewRecipe) }
@@ -316,7 +450,7 @@ struct ToolLaunchSetup: View {
         guard executable.hasPrefix("/") else { throw SecretsFailure(String(localized: "Use Choose… to select the installed program.")) }
         guard directory.hasPrefix("/") else { throw SecretsFailure(String(localized: "Use Choose… to select the project folder.")) }
         if let problem = APIKeyTemplate.variableProblem(variable) { throw SecretsFailure(problem) }
-        guard let item, item.isAPIKey, !item.reprompt, model.session(for: reference.accountID) != nil else {
+        guard let item, item.isAPIKey, !item.reprompt, model.session(for: primary.account) != nil else {
             throw SecretsFailure(String(localized: "Unlock the key's account and select an available API key without an additional master-password prompt."))
         }
         guard let field = item.customFields.first(where: { $0.name == APIKeyTemplate.keyField }),
@@ -351,15 +485,22 @@ struct ToolLaunchSetup: View {
             }
             try model.secrets.save(draft)
             if let error = model.secrets.lastError { throw SecretsFailure(error) }
-            model.requestedToolSelection = draft.name
-            model.requestedSection = .toolLaunches
-            model.flash(String(localized: "Tool saved. Copy its launch from Secrets."))
-            onSaved?(draft)
-            dismiss()
+            advance(saved: draft.name)
         } catch { self.error = error.localizedDescription }
     }
 
-    private func cancel() { if hasChanges { discard = true } else { dismiss() } }
+    private func advance(saved shortcut: String?) {
+        guard var next = batch else { finish(shortcut); return }
+        next.advance(saved: shortcut)
+        batch = next
+    }
+
+    private func cancel() {
+        if hasChanges { discard = true }
+        else if backToSummary { advance(saved: nil) }
+        else if batch != nil { discard = true }
+        else { dismiss() }
+    }
 
     private func accountLabel(_ id: String) -> String {
         model.accounts.first { $0.id == id }.map { $0.email + " · " + $0.serverSummary } ?? String(localized: "Unavailable account")
@@ -370,17 +511,73 @@ struct ToolLaunchSetup: View {
             ?? String(localized: "Unavailable key — select it again")
     }
 
-    private var availableKeys: [VaultItem] {
-        let used = draft.bindings.map { $0.accountID + "|" + $0.itemID }
-        return model.items.filter { $0.isAPIKey && !$0.isDeleted && !$0.isArchived && !$0.reprompt &&
-            model.session(for: $0.accountId) != nil && !used.contains($0.accountId + "|" + $0.id) }
-            .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    private func keyLabel(_ binding: SecretsBinding, _ choices: [ToolKeyChoice]) -> String {
+        let id = ToolBrowserIndex.Reference(account: binding.accountID, item: binding.itemID)
+        return choices.first { $0.id == id }?.label ?? (keyName(binding) + " · " + accountLabel(binding.accountID))
+    }
+}
+
+/// Selecting a program starts its setup. It never grants access or runs that program.
+struct ToolRecipePicker: View {
+    let key: ToolKeyChoice?
+    let capacity: Int
+    @State var selection: Set<ToolLaunchRecipe> = []
+    let choose: (Set<ToolLaunchRecipe>) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            FormHeader(symbol: "terminal", title: "Choose tools",
+                       subtitle: "Choose the tools that will use this key. Review and save each one separately.")
+                .padding(20)
+            VStack(alignment: .leading, spacing: 0) {
+                Label {
+                    Text(verbatim: key?.label ?? String(localized: "This key is unavailable"))
+                        .lineLimit(2).truncationMode(.middle)
+                } icon: { Image(systemName: "key.horizontal") }
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(.secondary)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                Divider().opacity(0.5)
+                ScrollView {
+                    VStack(spacing: 0) {
+                        ForEach(ToolLaunchRecipe.allCases, id: \.self) { recipe in
+                            if recipe == .npm || recipe == .custom { Divider().opacity(0.5).padding(.vertical, 5) }
+                            recipeRow(recipe)
+                        }
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 6)
+                }
+                .thinScroller()
+            }
+            .background(Color.panelStrong, in: .rect(cornerRadius: 16, style: .continuous))
+            .clipShape(.rect(cornerRadius: 16, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Color.panelEdge))
+            .padding(.horizontal, 20).padding(.bottom, 20)
+            FormFooter(action: "Continue", disabled: key == nil || selection.isEmpty || selection.count > capacity,
+                       cancel: { dismiss() }, submit: { choose(selection) }) {
+                Text("\(selection.count) selected").font(.system(size: 12)).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 500, height: 584)
+        .background { WindowBackdrop() }
     }
 
-    private func addKey() {
-        guard let key = availableKeys.first(where: { $0.accountId + "|" + $0.id == nextKey }) else { return }
-        additionalBindings.append(.init(accountID: key.accountId, itemID: key.id, field: .hidden(APIKeyTemplate.keyField),
-                                        variable: key.apiKeyVariable))
-        nextKey = ""
+    private func recipeRow(_ recipe: ToolLaunchRecipe) -> some View {
+        let checked = selection.contains(recipe)
+        return Toggle(isOn: Binding(get: { selection.contains(recipe) }, set: { newValue in
+            if newValue { selection.insert(recipe) } else { selection.remove(recipe) }
+        })) {
+            HStack(spacing: 8) {
+                Text(verbatim: recipe.localizedTitle).font(.system(size: 13, weight: .medium))
+                Spacer(minLength: 0)
+                if let variable = recipe.variable {
+                    Text(verbatim: variable).font(.system(size: 11, design: .monospaced)).foregroundStyle(.secondary)
+                }
+            }
+            .frame(minHeight: 32).contentShape(.rect)
+        }
+        .toggleStyle(.checkbox).tint(.brand)
+        .disabled(!checked && selection.count >= capacity)
+        .accessibilityIdentifier("chooseTool-" + recipe.rawValue)
     }
 }

@@ -16,7 +16,9 @@ struct ToolLaunchesPane: View {
     @State private var helperCheck = 0
     @State private var helperState: TerminalHelperInstallation.State?
     @State private var replacement: SecretsProfile?
-    @State private var chosenKey: VaultItem?
+    @State private var creatingKey = false
+    @State private var createAfterPicker = false
+    @State private var chosenKey: ToolBrowserIndex.Reference?
     @State private var exportingReferences: SecretsProfile?
     @State private var showAllKeys = false
     @FocusState private var searchFocused: Bool
@@ -123,7 +125,16 @@ struct ToolLaunchesPane: View {
             return .ignored
         }
         .sheet(isPresented: $choosingKey, onDismiss: openChosenKey) {
-            ToolKeyPicker { key in chosenKey = key; choosingKey = false }.environment(model)
+            ToolKeyPicker(excluding: Set((replacement?.additionalBindings ?? []).map { .init(account: $0.accountID, item: $0.itemID) }),
+                          create: { createAfterPicker = true; choosingKey = false }) { key in
+                chosenKey = key.id
+                choosingKey = false
+            }.environment(model)
+        }
+        .sheet(isPresented: $creatingKey, onDismiss: openChosenKey) {
+            EditItemSheet(mode: .create(.secureNote), prefill: .init(apiKey: true), onSaved: { accountID, itemID in
+                chosenKey = .init(account: accountID, item: itemID)
+            }).environment(model)
         }
         .sheet(isPresented: $helperSetup, onDismiss: { helperCheck += 1 }) { TerminalHelperSetup().environment(model) }
         .sheet(isPresented: $importingEnv) { EnvKeyImportSheet().environment(model) }
@@ -539,13 +550,18 @@ struct ToolLaunchesPane: View {
                 VStack(alignment: .leading, spacing: 8) {
                     Image(systemName: "terminal").font(.system(size: 26, weight: .light)).foregroundStyle(.secondary)
                     Text("Start your tools with keys from your vault").font(.system(size: 20, weight: .semibold))
-                    Text("Keep API keys out of plain .env files. Triwarden asks you to approve each launch, then gives the keys only to the tool you chose.")
+                    Text("Save API keys in your vault and choose which tools can use them. You approve the first launch.")
                         .font(.system(size: 13)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 VStack(spacing: 10) {
                     StartChoiceCard(symbol: "doc.text", title: "Import from an .env file", note: "The quickest start. Pick keys from a masked preview; your file is left unchanged.",
                                     badge: "Recommended") { importingEnv = true }
                         .accessibilityIdentifier("toolsImportEnv")
+                    StartChoiceCard(symbol: "plus.circle", title: "I have an API key",
+                                    note: "Save it in your vault, then choose a tool and project.") {
+                        replacement = nil
+                        creatingKey = true
+                    }.accessibilityIdentifier("toolsSaveKey")
                     StartChoiceCard(symbol: "key.horizontal", title: "Use a key already in the vault", note: "Choose a saved API key, then the program and folder that use it.") {
                         replacement = nil; choosingKey = true
                     }.accessibilityIdentifier("toolsAddFromVault")
@@ -588,9 +604,18 @@ struct ToolLaunchesPane: View {
         } else { model.showSettings(.secrets) }
     }
     private func openChosenKey() {
+        if createAfterPicker {
+            createAfterPicker = false
+            creatingKey = true
+            return
+        }
         defer { chosenKey = nil; replacement = nil }
-        guard let chosenKey else { return }
-        model.toolLaunchReference = .init(accountID: chosenKey.accountId, itemID: chosenKey.id, toolName: replacement?.name)
+        guard let chosenKey, model.showsAPIKeyTools else { return }
+        guard let key = model.savedToolKey(chosenKey) else {
+            model.flash(String(localized: "This key is unavailable"))
+            return
+        }
+        model.toolLaunchReference = .init(accountID: key.accountId, itemID: key.id, toolName: replacement?.name)
     }
 }
 
@@ -709,42 +734,127 @@ struct ToolKeyPicker: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
-    @State private var selected: ToolBrowserIndex.Reference?
-    let choose: (VaultItem) -> Void
-    private struct Choice: Identifiable {
-        let item: VaultItem
-        var id: ToolBrowserIndex.Reference { .init(account: item.accountId, item: item.id) }
-    }
-    private var keys: [VaultItem] {
-        model.items.filter { item in
-            item.isAPIKey && !item.isDeleted && !item.isArchived && !item.reprompt && model.session(for: item.accountId) != nil &&
-                (query.isEmpty || item.name.localizedStandardContains(query))
-        }.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-    }
+    @State var selected: ToolBrowserIndex.Reference? = nil
+    @FocusState private var searchFocused: Bool
+    @FocusState private var listFocused: Bool
+    var excluding: Set<ToolBrowserIndex.Reference> = []
+    var create: (() -> Void)? = nil
+    let choose: (ToolKeyChoice) -> Void
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text("Choose a saved API key").font(.system(size: 18, weight: .semibold))
-            Text("You'll choose the tool and review its settings next.").font(.system(size: 12)).foregroundStyle(.secondary)
-            TextField("Search API keys", text: $query).textFieldStyle(SoftFieldStyle())
-            List(selection: $selected) {
-                ForEach(keys.map { Choice(item: $0) }) { choice in
-                    let key = choice.item
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(verbatim: key.name)
-                        Text(verbatim: model.accounts.first(where: { $0.id == key.accountId })?.email ?? "").font(.system(size: 11)).foregroundStyle(.secondary)
-                    }.tag(choice.id)
+        let keys = model.toolKeyChoices.filter { !excluding.contains($0.id) && $0.matches(query) }
+        let selection = keys.first { $0.id == selected }
+        let groups = ToolKeyChoice.groupedByAccount(keys)
+        VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 14) {
+                FormHeader(symbol: "key.horizontal.fill", title: "Choose a saved API key",
+                           subtitle: create == nil ? "Your tool and project settings will stay the same." : "You'll choose the tool and review its settings next.")
+                    .padding(.bottom, 4)
+                WorkspaceSearchField(prompt: "Search API keys", text: $query, focused: $searchFocused) {
+                    guard let first = groups.first?.keys.first else { return }
+                    if selection == nil { selected = first.id }
+                    listFocused = true
                 }
-            }.listStyle(.inset).thinScroller()
-                .overlay { if keys.isEmpty { emptyState } }
-            HStack {
-                Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
-                Spacer()
-                Button("Continue") {
-                    if let key = keys.first(where: { ToolBrowserIndex.Reference(account: $0.accountId, item: $0.id) == selected }) { choose(key) }
-                }.buttonStyle(.appPrimary).keyboardShortcut(.defaultAction)
-                    .disabled(!keys.contains { ToolBrowserIndex.Reference(account: $0.accountId, item: $0.id) == selected })
+                results(groups)
             }
-        }.padding(22).frame(width: 480, height: 500).background { WindowBackdrop() }
+            .padding(20)
+            FormFooter(action: "Continue", disabled: selection == nil, cancel: { dismiss() }) {
+                if let selection { choose(selection) }
+            }
+        }
+        .frame(width: 480, height: 500)
+        .background { WindowBackdrop() }
+        .onChange(of: selection?.id) { _, id in if id == nil { selected = nil } }
+    }
+
+    private func results(_ groups: [ToolKeyChoice.AccountGroup]) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return VStack(spacing: 0) {
+            if groups.isEmpty {
+                emptyState.frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                // macOS draws its own separator under a pinned List section header.
+                // Only the fixed, single-account header sits outside that list.
+                if groups.count == 1 {
+                    accountHeader(groups[0])
+                    Color.primary.opacity(0.10).frame(height: 0.5)
+                }
+                List(selection: $selected) {
+                    ForEach(groups) { group in
+                        if groups.count == 1 {
+                            rows(group)
+                        } else {
+                            Section { rows(group) } header: { accountHeader(group).padding(.horizontal, -8) }
+                        }
+                    }
+                }
+                .listStyle(.plain)
+                .scrollContentBackground(.hidden)
+                .focused($listFocused)
+                .thinScroller()
+                .accessibilityLabel("API keys")
+            }
+        }
+        .background(Color.panelStrong)
+        .clipShape(shape)
+        .overlay(shape.strokeBorder(Color.panelEdge).allowsHitTesting(false))
+    }
+
+    private func accountHeader(_ group: ToolKeyChoice.AccountGroup) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "person.crop.circle").font(.system(size: 14)).accessibilityHidden(true)
+            Text(verbatim: group.label).lineLimit(1).truncationMode(.middle).help(group.label)
+            Spacer(minLength: 0)
+            Text(group.keys.count == 1 ? "1 key" : "\(group.keys.count) keys").fixedSize()
+        }
+        .font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
+        .padding(.horizontal, 16).frame(height: 38)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+
+    private func rows(_ group: ToolKeyChoice.AccountGroup) -> some View {
+        ForEach(group.keys) { key in
+            KeyRow(key: key, chosen: selected == key.id, searching: !query.isEmpty)
+                .listRowInsets(EdgeInsets(top: 1, leading: 0, bottom: 1, trailing: 0))
+                .listRowSeparator(.hidden)
+                .listRowBackground(TableChrome())
+                .tag(key.id)
+        }
+    }
+
+    private struct KeyRow: View {
+        let key: ToolKeyChoice
+        let chosen: Bool
+        let searching: Bool
+        @State private var hovering = false
+
+        var body: some View {
+            HStack(spacing: 8) {
+                Image(systemName: "checkmark")
+                    .font(.system(size: 11, weight: .semibold)).frame(width: 14)
+                    .opacity(chosen ? 1 : 0).accessibilityHidden(true)
+                Text(verbatim: key.title).font(.system(size: 13, weight: chosen ? .medium : .regular))
+                    .lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                Spacer(minLength: 0)
+                if key.variable != "API_KEY" || chosen || searching {
+                    Text(verbatim: key.variable).font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                }
+            }
+            .padding(.horizontal, 8).frame(height: 34)
+            .background {
+                if chosen {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.rowSelected)
+                } else if hovering {
+                    RoundedRectangle(cornerRadius: 8, style: .continuous).fill(.primary.opacity(0.04))
+                }
+            }
+            .contentShape(.rect).onHover { hovering = $0 }
+            .help(Text(verbatim: key.label + "\n" + key.variable))
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(Text(verbatim: key.label + ", " + key.variable))
+            .accessibilityAddTraits(chosen ? .isSelected : [])
+        }
     }
 
     /// Offers the next step instead of a dead end: save a key, or say which account to unlock.
@@ -754,13 +864,16 @@ struct ToolKeyPicker: View {
         } else if model.sessions.isEmpty {
             ContentUnavailableView("Unlock your vault first", systemImage: "lock",
                                    description: Text("Saved API keys appear here after you unlock their account."))
+        } else if create == nil {
+            ContentUnavailableView("No other keys available", systemImage: "key.horizontal",
+                description: Text("Save another key in your vault or unlock its account to choose it here."))
         } else {
             ContentUnavailableView {
                 Label("No saved API keys yet", systemImage: "key.horizontal")
             } description: {
                 Text("Save a key once, then choose which tool receives it.")
             } actions: {
-                Button("Save a Key…") { dismiss(); model.beginAPIKey() }.buttonStyle(.appPrimarySmall)
+                if let create { Button("Save a Key…", action: create).buttonStyle(.appPrimarySmall) }
             }
         }
     }
