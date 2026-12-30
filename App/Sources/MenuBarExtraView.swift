@@ -308,10 +308,10 @@ private struct CopyIcon: View {
 }
 
 
-/// The logins for the page (or app) the panel was opened over; a click types it in there.
-/// Logins the browser extension caught, waiting for Save or Not Now. Opening the panel is when you see them.
+/// The same pending decisions as the vault bell.
 private struct PendingSavesCard: View {
     @Environment(AppModel.self) private var model
+    @State private var listHeight: CGFloat = 0
 
     var body: some View {
         let saves = Array(model.cli.pendingSaves.reversed())
@@ -321,24 +321,16 @@ private struct PendingSavesCard: View {
                     Text("From your browser")
                         .font(.system(size: 11, weight: .semibold)).foregroundStyle(.secondary)
                         .padding(.horizontal, 8).padding(.top, 2)
-                    ForEach(saves) { save in
-                        HStack(spacing: 8) {
-                            Image(systemName: save.isUpdate ? "key.horizontal" : "key.fill")
-                                .font(.system(size: 11, weight: .medium))
-                                .foregroundStyle(.secondary)
-                                .frame(width: 16)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(verbatim: save.title).font(.system(size: 12, weight: .medium)).lineLimit(1)
-                                Text(verbatim: save.detail).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 4) {
+                            ForEach(saves) { save in
+                                PendingLoginRow(save: save)
                             }
-                            Spacer(minLength: 6)
-                            Button("Not Now") { Task { await model.cli.answerSave(save.id, save: false) } }
-                                .buttonStyle(.appSecondarySmall)
-                            Button(save.isUpdate ? String(localized: "Update") : String(localized: "Save")) { Task { await model.cli.answerSave(save.id, save: true) } }
-                                .buttonStyle(.appPrimarySmall)
                         }
-                        .padding(.horizontal, 8).padding(.vertical, 4)
+                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { listHeight = $0 }
                     }
+                    .thinScroller()
+                    .frame(height: listHeight > 0 ? min(listHeight, 220) : 72)
                 }
             }
             .transition(.opacity.combined(with: .move(edge: .top)))

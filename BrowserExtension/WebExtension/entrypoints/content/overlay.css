@@ -1032,10 +1032,12 @@ button.note-action:focus-visible {
   outline: 2px solid #0f74b3;
   outline-offset: 1px;
 }
-.save-account-name {
+/* Keep the server visible when two accounts share the same email. */
+.save-account-name,
+.save-destination {
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .save-accounts {
   top: calc(100% + 6px);
@@ -1045,12 +1047,30 @@ button.note-action:focus-visible {
 .save-accounts .list {
   max-height: min(256px, 40vh);
 }
-.save-accounts .name {
+.save-accounts .row {
+  height: auto;
+  min-height: 50px;
+  padding-block: 7px;
+}
+.save-accounts .name,
+.save-accounts .detail,
+.save-login .detail {
   white-space: normal;
   overflow-wrap: anywhere;
 }
+.save-login {
+  color: var(--ink);
+  font-weight: 600;
+}
+.save-login .detail {
+  display: block;
+  font-weight: 400;
+}
+.save-hint,
 .save-error {
   margin-top: 4px;
+}
+.save-error {
   color: var(--error);
 }
 .save-actions {

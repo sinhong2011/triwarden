@@ -110,7 +110,15 @@ precondition(findSurface(host) == nil, "The dismissed notification must leave th
 print("PASS: full left swipe removes the real SwiftUI row even without an end event")
 
 """#
-try ("import AppKit\nimport SwiftUI\nimport Observation\n" + components + tests).write(to: fixture, atomically: true, encoding: .utf8)
+// Match the app's default environment when running this row without Motion.swift.
+let imports = """
+import AppKit
+import SwiftUI
+import Observation
+extension EnvironmentValues { @Entry var reduceMotion = false }
+
+"""
+try (imports + components + tests).write(to: fixture, atomically: true, encoding: .utf8)
 let process = Process()
 process.executableURL = URL(fileURLWithPath: "/usr/bin/xcrun")
 process.arguments = ["swift", fixture.path]

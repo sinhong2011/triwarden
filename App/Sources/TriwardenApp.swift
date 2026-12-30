@@ -625,7 +625,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         model?.revealInbox()
     }
 
-    /// Save or Not Now straight from the banner: answered in place, without bringing the window forward.
+    /// Save or Discard straight from the banner: answered in place, without bringing the window forward.
     @objc private func answerLoginSave(_ note: Notification) {
         guard let model, let id = note.userInfo?["id"] as? String, let save = note.userInfo?["save"] as? Bool else { return }
         Task { await model.cli.answerSave(id, save: save) }
