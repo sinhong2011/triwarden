@@ -236,8 +236,13 @@ private struct AccountListRow: View {
         }
         .padding(.vertical, 3)
         .contentShape(.rect)
-        .background(Color.primary.opacity(hovering ? 0.04 : 0).padding(.horizontal, -8).padding(.vertical, -4))
+        .background {
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(hovering ? 0.04 : 0))
+                .padding(-6)
+        }
         .onHover { hovering = $0 }
+        .animation(.easeOut(duration: 0.12), value: hovering)
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(.isButton)
     }
