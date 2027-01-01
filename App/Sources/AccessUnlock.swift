@@ -227,6 +227,8 @@ struct AccessUnlockCard: View {
     @State private var usePassword = false
     @State private var focused = false
     @State private var interactive = false
+    @State private var touchIDTrigger = 0
+    @State private var activationPulse = 0
     @State private var error: String?
     private var model: AppModel { prompt.model }
     private var hasPIN: Bool { model.isPINEnabled(prompt.accountID) }
@@ -259,7 +261,8 @@ struct AccessUnlockCard: View {
                 .disabled(model.isBusy)
             HStack(spacing: 8) {
                 if prompt.quickUnlock != nil {
-                    InlineTouchID(ready: interactive && !model.isBusy, access: prompt, compact: error != nil)
+                    InlineTouchID(ready: interactive && !model.isBusy, access: prompt, compact: error != nil,
+                                  trigger: touchIDTrigger, activationPulse: activationPulse)
                 }
                 if let error {
                     Text(verbatim: error).foregroundStyle(.orange).lineLimit(2).minimumScaleFactor(0.9)
@@ -283,18 +286,27 @@ struct AccessUnlockCard: View {
         }
         .padding(.horizontal, 22)
         .environment(model)
-        .background { UnlockWindowReadinessProbe(needsActiveApp: false) { interactive = $0 } }
+        .background {
+            UnlockWindowReadinessProbe(needsActiveApp: false, changed: { interactive = $0 },
+                                       appActivated: { activationPulse += 1 })
+        }
         .onAppear { focused = true }
         .onChange(of: text) { _, value in if !value.isEmpty { error = nil } }
     }
 
     private func submit() {
-        guard !text.isEmpty, !model.isBusy else { return }
-        let typed = text, wasPIN = pin
-        text = ""
-        Task {
-            error = await prompt.submit(typed, pin: wasPIN)
-            if error != nil { focused = true }
+        switch AccessUnlockSubmitAction.resolve(text: text, hasQuickUnlock: prompt.quickUnlock != nil, isBusy: model.isBusy) {
+        case .ignore: return
+        case .quickUnlock:
+            touchIDTrigger += 1
+            return
+        case .submitCredentials:
+            let typed = text, wasPIN = pin
+            text = ""
+            Task {
+                error = await prompt.submit(typed, pin: wasPIN)
+                if error != nil { focused = true }
+            }
         }
     }
 }

@@ -408,15 +408,16 @@ struct InlineTouchID: View {
     var ready: Bool
     var access: AccessUnlockPrompt? = nil
     var compact = false
+    /// Incrementing this triggers a manual attempt (for example pressing Return on an empty quick-unlock field).
+    var trigger = 0
+    /// Incrementing this signals that the app became active while a non-activating panel was open.
+    var activationPulse = 0
     @State private var context = LAContext()
-    @State private var attempt = 0
-    @State private var prompting = false
-    @State private var autoAttempted = false
-    @State private var retryWhenReady = false
-    @State private var usedSoftRetry = false
-    @State private var readyCycle = 0
+    @State private var coordinator = InlineTouchIDCoordinator()
+    @State private var delayedRetryTask: Task<Void, Never>?
     @State private var hovering = false
     @State private var labelWidth: CGFloat = 0
+    @FocusState private var isFocused: Bool
 
     @Environment(\.colorScheme) private var scheme
 
@@ -432,108 +433,102 @@ struct InlineTouchID: View {
 
     var body: some View {
         let dark = scheme == .dark
-        let open = !compact && (access != nil || hovering || prompting)
-        HStack(spacing: 0) {
-            ZStack {
-                // The system glyph only draws during a prompt; show ours otherwise.
-                Image(systemName: method.symbol).font(.system(size: 17)).foregroundStyle(.secondary)
-                    .opacity(prompting ? 0 : 1)
-                if inline { TouchIDGlyph(context: context).opacity(prompting ? 1 : 0) }
-            }
-            .frame(width: 24, height: 24)
-            .padding(.leading, 8)
-
-            Text("Use \(method.name) to unlock").font(.system(size: 12, weight: .semibold))
-                .fixedSize()
-                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
-                .padding(.leading, 8).padding(.trailing, 10)
-                .opacity(open ? 1 : 0)
-                .frame(width: open ? labelWidth + 18 : 0, alignment: .leading)
-                .clipped()
-        }
-        .padding(.trailing, 8)
-        .frame(height: 36, alignment: .leading)
-        // Closed, it's just the glyph; hovering wraps it in the pill that names it.
-        .background(open ? AnyShapeStyle(dark ? Color.white.opacity(0.06) : Color.white.opacity(0.7)) : AnyShapeStyle(.clear),
-                    in: .capsule)
-        .overlay(Capsule().strokeBorder(open ? Color.primary.opacity(dark ? 0.1 : 0.08) : .clear))
-        .clipShape(.capsule)
-        .contentShape(.capsule)
-        .onHover { h in withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { hovering = h } }
-        .onTapGesture { requestManualAttempt() }
-        .help(open ? Text("Try \(method.name) again") : Text("Use \(method.name) to unlock"))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(Text("Use \(method.name) to unlock"))
-        .accessibilityAddTraits(.isButton)
-        .accessibilityAction { requestManualAttempt() }
-        .onChange(of: ready, initial: true) { _, isReady in
-            guard isReady else {
-                // The password sheet takes focus from this window by design; only the inline prompt is cancelled.
-                if prompting, inline {
-                    retryWhenReady = true
-                    context.invalidate()
+        let prompting = coordinator.prompting
+        let open = !compact && (access != nil || hovering || prompting || isFocused)
+        Button(action: requestManualAttempt) {
+            HStack(spacing: 0) {
+                ZStack {
+                    // The system glyph only draws during a prompt; show ours otherwise.
+                    Image(systemName: method.symbol).font(.system(size: 17)).foregroundStyle(.secondary)
+                        .opacity(prompting ? 0 : 1)
+                    if inline { TouchIDGlyph(context: context).opacity(prompting ? 1 : 0) }
                 }
-                return
+                .frame(width: 24, height: 24)
+                .padding(.leading, 8)
+
+                Text("Use \(method.name) to unlock").font(.system(size: 12, weight: .semibold))
+                    .fixedSize()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { labelWidth = $0 }
+                    .padding(.leading, 8).padding(.trailing, 10)
+                    .opacity(open ? 1 : 0)
+                    .frame(width: open ? labelWidth + 18 : 0, alignment: .leading)
+                    .clipped()
             }
-            readyCycle += 1
-            if !autoAttempted {
-                autoAttempted = true
-                // Touch ID waits quietly for a finger; a password sheet would cover the master-password field.
-                if inline { requestAttempt() }
-            } else {
-                requestSoftRetryIfNeeded()
+            .padding(.trailing, 8)
+            .frame(height: 36, alignment: .leading)
+            // Closed, it's just the glyph; hovering or focusing wraps it in the pill that names it.
+            .background(open ? AnyShapeStyle(dark ? Color.white.opacity(0.06) : Color.white.opacity(0.7)) : AnyShapeStyle(.clear),
+                        in: .capsule)
+            .overlay(Capsule().strokeBorder(isFocused ? Color.accentColor : open ? Color.primary.opacity(dark ? 0.1 : 0.08) : .clear,
+                                            lineWidth: isFocused ? 2 : 1))
+            .clipShape(.capsule)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .focused($isFocused)
+        .focusEffectDisabled()
+        .onHover { h in withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { hovering = h } }
+        .help(open ? Text("Try \(method.name) again") : Text("Use \(method.name) to unlock"))
+        .accessibilityLabel(Text("Use \(method.name) to unlock"))
+        .onChange(of: trigger) { _, _ in requestManualAttempt() }
+        .onChange(of: activationPulse) { _, _ in
+            delayedRetryTask?.cancel()
+            coordinator.appActivated(isReady: ready)
+        }
+        .onChange(of: ready, initial: true) { _, isReady in
+            delayedRetryTask?.cancel()
+            if coordinator.readinessChanged(isReady: isReady, inline: inline) {
+                context.invalidate()
             }
         }
-        .onDisappear { if access != nil { context.invalidate() } }
-        .task(id: attempt) {
-            guard attempt > 0, ready else { return }
-            let startedReadyCycle = readyCycle
+        .onDisappear {
+            delayedRetryTask?.cancel()
+            if access != nil { context.invalidate() }
+        }
+        .task(id: coordinator.attempt) {
+            guard coordinator.attempt > 0, ready else { return }
+            delayedRetryTask?.cancel()
+            let startedReadyCycle = withAnimation(.snappy(duration: 0.28, extraBounce: 0)) {
+                coordinator.beginPrompt()
+            }
             guard inline else {
-                withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { prompting = true }
                 _ = await authenticate(LAContext())
-                withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { prompting = false }
+                withAnimation(.snappy(duration: 0.28, extraBounce: 0)) {
+                    _ = coordinator.finishPrompt(retryWhenInteractive: false, isReady: ready, startedReadyCycle: startedReadyCycle)
+                }
                 return
             }
             // A fresh context per attempt; the embedded view shows its prompt inline.
             let fresh = LAContext()
             context = fresh
-            withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { prompting = true }
             // Let the authentication view attach, become visible and bind this context before policy evaluation.
             do { try await Task.sleep(for: .milliseconds(150)) } catch {
                 fresh.invalidate()
-                prompting = false
+                _ = coordinator.finishPrompt(retryWhenInteractive: false, isReady: ready, startedReadyCycle: startedReadyCycle)
                 return
             }
             guard ready else {
                 fresh.invalidate()
-                prompting = false
+                _ = coordinator.finishPrompt(retryWhenInteractive: false, isReady: ready, startedReadyCycle: startedReadyCycle)
                 return
             }
             let result = await authenticate(fresh)
-            withAnimation(.snappy(duration: 0.28, extraBounce: 0)) { prompting = false }
-            guard result == .retryWhenInteractive else { return }
-            retryWhenReady = true
-            // If the window left and re-entered its ready state while cancellation was unwinding, do not miss it.
-            if readyCycle > startedReadyCycle { requestSoftRetryIfNeeded() }
+            let followUp = withAnimation(.snappy(duration: 0.28, extraBounce: 0)) {
+                coordinator.finishPrompt(retryWhenInteractive: result == .retryWhenInteractive,
+                                         isReady: ready, startedReadyCycle: startedReadyCycle)
+            }
+            if followUp == .retryAfterDelay {
+                delayedRetryTask = Task { @MainActor in
+                    do { try await Task.sleep(for: .milliseconds(400)) } catch { return }
+                    coordinator.performDelayedSoftRetry(isReady: ready)
+                }
+            }
         }
     }
 
     private func requestManualAttempt() {
-        guard ready, !prompting else { return }
-        retryWhenReady = false
-        attempt += 1
-    }
-
-    private func requestAttempt() {
-        guard ready, !prompting else { return }
-        attempt += 1
-    }
-
-    private func requestSoftRetryIfNeeded() {
-        guard ready, retryWhenReady, !usedSoftRetry, !prompting else { return }
-        retryWhenReady = false
-        usedSoftRetry = true
-        attempt += 1
+        delayedRetryTask?.cancel()
+        coordinator.requestManualAttempt(isReady: ready)
     }
 }
 
@@ -541,21 +536,25 @@ struct InlineTouchID: View {
 struct UnlockWindowReadinessProbe: NSViewRepresentable {
     var needsActiveApp = true
     var changed: (Bool) -> Void
+    var appActivated: (() -> Void)? = nil
 
     func makeNSView(context: Context) -> ReadinessView {
         let view = ReadinessView()
         view.needsActiveApp = needsActiveApp
         view.changed = changed
+        view.appActivated = appActivated
         return view
     }
 
     func updateNSView(_ view: ReadinessView, context: Context) {
         view.changed = changed
+        view.appActivated = appActivated
         view.reportSoon()
     }
 
     final class ReadinessView: NSView {
         var changed: ((Bool) -> Void)?
+        var appActivated: (() -> Void)?
         var needsActiveApp = true
         private var observers: [NSObjectProtocol] = []
 
@@ -570,8 +569,12 @@ struct UnlockWindowReadinessProbe: NSViewRepresentable {
                 })
             }
             for name in [NSApplication.didBecomeActiveNotification, NSApplication.didResignActiveNotification] {
+                let activated = name == NSApplication.didBecomeActiveNotification
                 observers.append(center.addObserver(forName: name, object: NSApp, queue: .main) { [weak self] _ in
-                    MainActor.assumeIsolated { self?.report() }
+                    MainActor.assumeIsolated {
+                        self?.report()
+                        if activated { self?.appActivated?() }
+                    }
                 })
             }
             reportSoon()

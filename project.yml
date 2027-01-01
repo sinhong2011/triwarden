@@ -181,6 +181,7 @@ targets:
       - App/Sources/SignInProvider.swift
       - App/Sources/SingleFlight.swift
       - App/Sources/LoginSaveDecision.swift
+      - App/Sources/AccessUnlockBehavior.swift
       - App/Sources/APIKeyTemplate.swift
       - App/Sources/ToolBrowserIndex.swift
       - App/Sources/VaultItemAutoType.swift
