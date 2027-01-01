@@ -3519,8 +3519,8 @@ struct ItemDetail: View {
         return (base.0 + " · " + String(localized: "Passkey"), base.1)
     }
 
-    /// The cards' inset from the list (on the right they run to the pane's edge, like the header and footer).
-    static let detailInset: CGFloat = 18
+    /// Extra leading inset for the detail cards (0 aligns the list↔detail gap with the sidebar↔list gap at 14 pt).
+    static let detailInset: CGFloat = 0
     @Environment(\.showsDetailToolbar) private var showsToolbar
     @Environment(AppModel.self) private var model
     let item: VaultItem
@@ -3870,7 +3870,7 @@ struct ItemDetail: View {
                 }
             }
             .padding(.leading, Self.detailInset)
-            .padding(.vertical, 14)
+            .padding(.bottom, 14)
             .frame(maxWidth: .infinity)
         }
         .modifier(SideOverflowClip())
