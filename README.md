@@ -122,6 +122,11 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   closing the tab. Clearing notifications keeps pending saves. **Discard** drops one offer. Pending saves
   stay in memory and are cleared when the vault locks.
   Passkey sign-in uses macOS System AutoFill; it is not yet handled by the browser extension.
+- For payment forms on the main HTTPS page, click the Triwarden icon beside the card number and choose a
+  card by brand and last four digits. Check the site in the approval prompt. Triwarden fills the number,
+  cardholder and expiry where recognized. **Fill security code** and **Copy security code** are separate
+  actions. You can use one of them within 60 seconds of approval without a second prompt. Review and submit
+  the order yourself. Embedded payment frames are not supported yet.
 - When a site has no login, search the whole vault from the page: fill once, or fill and remember the site
 - Logins match their whole base domain, as in Bitwarden (`www.example.com` fills on `login.example.com`), with match
   detection per website: base domain, host, exact, starts with, regular expression or never

@@ -105,19 +105,50 @@ export function fieldScope(field: HTMLElement): ParentNode {
   return document;
 }
 
-const fieldText = (f: HTMLInputElement): string => {
+const fieldText = (f: HTMLInputElement | HTMLSelectElement, separator = ' '): string => {
   const labels = [...(f.labels ?? [])].map((l) => l.textContent);
-  return [f.name, f.id, f.getAttribute('aria-label'), f.placeholder, ...labels].filter(Boolean).join(' ');
+  const labelled = f.getAttribute('aria-labelledby')?.split(/\s+/).map((id) => f.ownerDocument.getElementById(id)?.textContent);
+  return [f.name, f.id, f.getAttribute('aria-label'), f.getAttribute('placeholder'), ...labels, ...(labelled ?? [])]
+    .filter(Boolean).join(separator);
 };
 
 // A checkout can also create an account. Classify each field from its markup, never its value.
-// Treat card[number], cardNumber and card_number alike.
-const paymentHint = (input: HTMLInputElement) =>
-  fieldText(input).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[\W_]+/g, ' ');
-const CARD_FIELD = /\b(?:credit ?|debit ?)?(?:card|cc) ?(?:num(?:ber)?|no\b|holder|name|exp|code|(?:security|verification) ?(?:code|value))|\bname on card\b/i;
+// Treat card[number], cardNumber and card_number alike. Keep attributes separate so an
+// id of "exp" and a placeholder "MM/YY" do not read as the split month field "exp MM".
+const paymentHint = (input: HTMLInputElement | HTMLSelectElement) =>
+  fieldText(input, '|').replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[^\p{L}\d|]+/gu, ' ');
+const CARD_FIELD = /\b(?:credit ?|debit ?)?(?:card|cc) ?(?:num|no\b|holder|name|month|year|exp|code|(?:security|verification) ?(?:code|value))/i;
 const CARD_CODE = /\b(?:cc|card)?(?:cvv|cvc|csc)2?(?:code|number|input|field)?\b/i;
+const CARD_NUMBER = /\b(?:credit ?|debit ?)?(?:card|cc) ?(?:num(?:ber)?|no)(?:input|field)?\b|卡[号號]|カード番号|kartennummer|numer karty|номер картки/i;
+const CARD_NAME = /\b(?:card ?holder(?: ?name)?|(?:card|cc) ?name|name on (?:the )?card)\b|持卡人|カード名義|karteninhaber/i;
+const EXPIRY = /\b(?:(?:cc|card) ?)?exp(?:iration|iry|ires?)?(?: ?date)?\b|\bmm ?yy(?:yy)?\b/i;
+const EXPIRY_PART = /\b(?:(?:(?:cc|card) ?)?exp(?:iration|iry|ires?)?|cc|card) ?(month|mm|year|yy(?:yy)?)\b/i;
 const hasCardHint = (input: HTMLInputElement, hint = paymentHint(input)) =>
-  /(?:^|\s)cc-\S+/i.test(input.getAttribute('autocomplete') ?? '') || CARD_FIELD.test(hint) || CARD_CODE.test(hint);
+  /(?:^|\s)cc-\S+/i.test(input.getAttribute('autocomplete') ?? '') || CARD_FIELD.test(hint) || CARD_CODE.test(hint) ||
+  CARD_NUMBER.test(hint) || CARD_NAME.test(hint);
+
+export type CardRole = 'number' | 'name' | 'code' | 'expiry' | 'month' | 'year';
+const CARD_TOKENS = new Map<string, CardRole>([
+  ['cc-number', 'number'], ['cc-name', 'name'], ['cc-csc', 'code'],
+  ['cc-exp', 'expiry'], ['cc-exp-month', 'month'], ['cc-exp-year', 'year'],
+]);
+
+/** Stricter than the login exclusion below. Only used to fill alongside a card number in the same group. */
+export function cardFieldRole(field: HTMLInputElement | HTMLSelectElement): CardRole | undefined {
+  const tokens = (field.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
+  const kind = tokens.find((t) => t && !/^(?:section-.*|billing|shipping|on|off)$/.test(t));
+  if (kind) return CARD_TOKENS.get(kind); // Never guess over an explicit OTP, password, address, etc.
+  const hint = paymentHint(field);
+  if (/\b(?:gift|loyalty|member(?:ship)?|reward|identity|library|insurance) ?card|\blast (?:four|4)\b/i.test(hint)) return;
+  if (/\b(?:otp|totp|2fa|mfa|one ?time ?code)\b/i.test(hint)) return;
+  if (CARD_CODE.test(hint) || /\b(?:card|cc) ?(?:(?:security|verification) ?)?code\b/i.test(hint)) return 'code';
+  if (field instanceof HTMLInputElement && /\bsecurity ?code\b/i.test(hint) && [3, 4].includes(field.maxLength)) return 'code';
+  if (CARD_NUMBER.test(hint)) return 'number';
+  if (CARD_NAME.test(hint)) return 'name';
+  const part = EXPIRY_PART.exec(hint)?.[1];
+  if (part) return /^m/i.test(part) ? 'month' : 'year';
+  if (EXPIRY.test(hint)) return 'expiry';
+}
 
 /** Shared by login fill, generator, OTP and save, including forms detached by an SPA. */
 export function isPaymentField(input: HTMLInputElement): boolean {
@@ -132,7 +163,7 @@ export function isPaymentField(input: HTMLInputElement): boolean {
   if (/\bone-time-code\b/i.test(input.autocomplete)) return false;
   const shortPassword = input.type === 'password' && (input.maxLength === 3 || input.maxLength === 4);
   if (shortPassword && /security ?code/i.test(hint)) return true;
-  if (!shortPassword && !/(?:security|verification) ?code|expir|\bexp (?:month|year)|mm yy/i.test(hint)) return false;
+  if (!shortPassword && !/(?:security|verification) ?code/i.test(hint) && !EXPIRY.test(hint) && !EXPIRY_PART.test(hint)) return false;
   const root = input.getRootNode();
   const scope = input.form ?? (root instanceof Element ? root : fieldScope(input));
   return [...scope.querySelectorAll('input')].some((other) => other !== input && other.form === input.form && hasCardHint(other));

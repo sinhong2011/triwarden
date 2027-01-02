@@ -41,6 +41,7 @@ final class CLIBridge {
     /// True when this instance bound the managed short socket (so stop() can drop the pointer).
     private var managesLocation = false
     private var approvedUntil: [String: Date] = [:]
+    let browserCards = BrowserCards()
     /// Sites whose one-time codes were approved for the browser extension a moment ago, so the code on the screen can
     /// roll over, and the fill that follows, without asking again. In memory only, per site, and dropped on lock.
     private var revealedSites: [String: Date] = [:]
@@ -97,6 +98,7 @@ final class CLIBridge {
 
     /// Runs while the command line or the browser extension is turned on.
     func refreshRunning() {
+        if !UserDefaults.standard.bool(forKey: Pref.browser) { browserCards.reset() }
         let wanted = UserDefaults.standard.bool(forKey: Pref.cli) || UserDefaults.standard.bool(forKey: Pref.browser)
         // Mirror into the App Group so Safari/`tw` can tell "open the app" from "turn the setting on"
         // even after quit unlinks cli.sock.
@@ -165,6 +167,7 @@ final class CLIBridge {
     }
 
     func reset() {
+        browserCards.reset()
         approvedUntil = [:]
         revealedSites = [:]
         lastFilled = [:]
@@ -330,6 +333,26 @@ final class CLIBridge {
                                            : "Turn on “Answer the tw command” in Triwarden › Settings › Developer.")
         }
         switch request.command {
+        case .cards, .fillCard, .fillCardCode, .copyCard:
+            guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
+            let autoShow = UserDefaults.standard.bool(forKey: Pref.browserAutoShow)
+            guard model.isUnlocked else {
+                if request.command != .cards || (request.silent != true && request.foreground == true) { offerUnlock() }
+                var locked = CLIResponse.failure(Self.locked, code: Self.lockedCode)
+                locked.autoShow = autoShow
+                return locked
+            }
+            let browser = Self.browserApprovalIdentity(peer: peer, bundleID: request.browser)
+            var reply = await browserCards.handle(request, browser: browser.grantKey, items: {
+                guard model.isUnlocked, UserDefaults.standard.bool(forKey: Pref.browser) || self.approveOverride != nil else { return [] }
+                return model.items
+            }, approve: { action in
+                await self.approve(action, peer: peer, browser: true, browserBundleID: request.browser, once: true)
+            }, copy: { value, label in
+                model.copy(value, label: label)
+            })
+            if request.command == .cards { reply.autoShow = autoShow }
+            return reply
         case .match:
             // Names, usernames and site icons only, for the page's site, and only for our own extension/host binaries.
             // The one-time codes shown on a code field are secrets like the ones `fill` returns: they wait for the same
@@ -395,7 +418,7 @@ final class CLIBridge {
                 return .failure(Self.denied)
             }
             approvedRemember = nil
-            guard let item = model.items.first(where: { $0.id == approved.id && !$0.isDeleted && !$0.isArchived }) else {
+            guard let item = model.items.first(where: { $0.id == approved.id && $0.kind == .login && !$0.isDeleted && !$0.isArchived }) else {
                 return .failure("That login is no longer in your vault.")
             }
             let site = "\(url.scheme ?? "https")://\(host)" + (url.port.map { ":\($0)" } ?? "")
@@ -408,7 +431,7 @@ final class CLIBridge {
         case .fill:
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return lockedFillOrCopy() }
-            guard let item = model.items.first(where: { $0.id == request.query && !$0.isDeleted && !$0.isArchived }) else {
+            guard let item = model.items.first(where: { $0.id == request.query && $0.kind == .login && !$0.isDeleted && !$0.isArchived }) else {
                 return .failure("That login is no longer in your vault.")
             }
             let host = request.url.flatMap(URL.init(string:))?.host() ?? ""
@@ -451,7 +474,7 @@ final class CLIBridge {
         case .copy:
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return lockedFillOrCopy() }
-            guard let item = model.items.first(where: { $0.id == request.query && !$0.isDeleted && !$0.isArchived }) else {
+            guard let item = model.items.first(where: { $0.id == request.query && $0.kind == .login && !$0.isDeleted && !$0.isArchived }) else {
                 return .failure("That login is no longer in your vault.")
             }
             let host = request.url.flatMap(URL.init(string:))?.host() ?? ""

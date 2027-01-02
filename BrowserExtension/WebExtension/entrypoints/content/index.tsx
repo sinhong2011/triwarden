@@ -1,5 +1,5 @@
 // Triwarden content script.
-// Every browser: generate on sign-up / change-password fields + save.
+// Every browser: generate on sign-up / change-password fields, save logins and fill cards at secure checkouts.
 // Safari adds a bridge-down toast (system AutoFill owns vault pick/fill); Chrome / Firefox / Edge add the vault fill overlay.
 import { render } from 'solid-js/web';
 import { adoptShadowStyles, pinOverlayHost, pinToTopLayer } from '../../lib/overlay-layout';
@@ -7,6 +7,7 @@ import { vaultFillInOverlay } from '../../lib/runtime';
 import { watchForSubmits } from '../../lib/save';
 import { watchSignInWith } from '../../lib/sign-in-with';
 import BridgeDownBanner from './BridgeDownBanner';
+import CardOverlay from './CardOverlay';
 import GenerateOverlay from './GenerateOverlay';
 import Overlay from './Overlay';
 import SavePrompt from './SavePrompt';
@@ -34,6 +35,7 @@ export default defineContentScript({
           () => (
             <>
               {vaultFillInOverlay() ? <Overlay /> : <BridgeDownBanner />}
+              {window === window.top && location.protocol === 'https:' && <CardOverlay />}
               <GenerateOverlay />
               {/* One save card per tab, in the top frame; the background pings it whichever frame typed the login. */}
               {window === window.top && <SavePrompt />}

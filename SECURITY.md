@@ -95,12 +95,19 @@ Builds without the App Group entitlement keep separate account files under
   over. It's kept in memory only. Since a remote server can set a terminal's title, a match is never typed without ↵ in
   the palette, and a rule can only type the login's own values.
 - **Browser extension** (off by default; Safari, and Chrome/Edge/Brave and Firefox through `tw` as the native host)
-  stores nothing and holds no keys. The page URL comes from the browser, not the page. Suggestions are names
+  holds no vault keys. The page URL comes from the browser. Login suggestions are names
   and usernames for that site only, and only our own bundled binaries may ask for them. Filling needs Touch ID
   and only fills a login on its own site. Confirm saves in the browser card or in Triwarden. Updating a password
   through the card requires app approval. If more than one login matches, the card uses a choice scoped to that
   pending offer. Triwarden checks the account, item and revision again before writing. Folder names are requested
   only when you open the folder picker and require browser access approval.
+  On a recognized top-level HTTPS checkout the extension can request masked card summaries while unlocked.
+  These contain an opaque ID, network, last four digits, expiration status and field availability. A card fill
+  always asks for fresh approval naming the origin. It returns the number, name and expiry. The security code
+  requires a separate action. The app accepts the same approval once within 60 seconds for that card, browser,
+  tab, origin and checkout. Changing the card, navigating away or locking the account ends reuse. The app
+  copies individual fields directly to the clipboard. The extension never submits payment. A website can
+  read values as soon as they are filled, so check the merchant before approving.
   Triwarden keeps pending logins and retry destinations in memory until answered
   or the vault locks.
   To remember a "Sign in with Google/Apple/…", it notes which provider button you clicked and, on the provider's own

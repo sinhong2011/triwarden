@@ -1107,3 +1107,73 @@ button.note-action:focus-visible {
   outline: 2px solid #0f74b3;
   outline-offset: 2px;
 }
+
+/* Payment picker and the separate security-code action share the login menu's layout. */
+.card-picker {
+  max-height: calc(100vh - 16px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.card-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 4px 4px 0 10px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.card-title button,
+.card-picker .row {
+  border: none;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+.card-title button {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  font-size: 18px;
+  font-weight: 400;
+}
+.card-site,
+.card-identity {
+  overflow-wrap: anywhere;
+  padding: 0 10px 8px;
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+}
+.card-identity {
+  border-top: 1px solid var(--edge);
+  padding-top: 10px;
+  color: var(--ink);
+  font-weight: 600;
+}
+.card-picker .row {
+  width: 100%;
+  text-align: left;
+  min-height: 40px;
+  height: auto;
+  padding-block: 9px;
+  border-radius: 12px;
+}
+.card-picker .row svg {
+  flex: none;
+  opacity: 0.72;
+}
+.card-picker .row:hover,
+.card-title button:hover,
+.card-picker .row:focus-visible {
+  background: var(--wash);
+}
+.card-picker button:focus-visible {
+  outline: 2px solid #468fc9;
+  outline-offset: -2px;
+}
+.card-expired {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--error);
+}

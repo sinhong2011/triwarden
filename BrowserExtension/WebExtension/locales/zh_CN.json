@@ -1,7 +1,7 @@
 {
   "extName": "Triwarden",
   "locale": "zh-CN",
-  "extDescription": "从 Triwarden 保险库填充并保存登录信息。填充时会在应用中要求 Touch ID。",
+  "extDescription": "用 Triwarden 填充登录信息和银行卡信息，并保存新的登录信息。填充时请在应用中使用 Touch ID 确认。",
   "cmdFillLogin": "填充此页面的登录信息或一次性验证码",
 
   "noAnswer": "Triwarden 没有响应。",
@@ -42,6 +42,35 @@
     "back": "返回",
     "siteAdded": "已将此网站添加到“$1”。",
     "siteNotAdded": "已填充，但无法将此网站添加到“$1”。"
+  },
+
+  "cards": {
+    "title": "银行卡",
+    "choose": "选择银行卡",
+    "loading": "正在查找银行卡…",
+    "empty": "暂无银行卡。请在 Triwarden 中添加银行卡并填写卡号。",
+    "expired": "已过期",
+    "fill": "填充银行卡信息",
+    "copyNumber": "复制卡号",
+    "copyExpiry": "复制有效期",
+    "copyCode": "复制安全码",
+    "fillCode": "填充安全码",
+    "separate": "安全码需单独填充。",
+    "approve": "请在 Triwarden 中确认…",
+    "unlock": "解锁 Triwarden 后即可使用银行卡。",
+    "retry": "重试",
+    "unavailable": "这张卡已不可用，请重新选卡。",
+    "update": "请更新 Triwarden 以填充银行卡信息。",
+    "changed": "付款表单已更改，请重新选卡。",
+    "filled": "已填充银行卡信息",
+    "codeFilled": "已填充安全码",
+    "copied": "已复制",
+    "noCode": "这张卡未保存安全码。",
+    "onSite": "在 $1 上填充",
+    "card": "银行卡",
+    "codeFor": "$1 的安全码",
+    "denied": "请求已取消。",
+    "reprompt": "请在 Triwarden 中打开这张卡并验证主密码。"
   },
 
   "ctx": {

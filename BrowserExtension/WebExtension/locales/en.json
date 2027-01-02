@@ -1,7 +1,7 @@
 {
   "extName": "Triwarden",
   "locale": "en",
-  "extDescription": "Fill and save logins from your Triwarden vault. Filling asks for Touch ID in the app.",
+  "extDescription": "Fill logins and payment cards from Triwarden and save new logins. Approve fills with Touch ID in the app.",
   "cmdFillLogin": "Fill the login or one-time code on this page",
 
   "noAnswer": "No answer from Triwarden.",
@@ -42,6 +42,35 @@
     "back": "Back",
     "siteAdded": "This site was added to “$1”.",
     "siteNotAdded": "Filled, but the site couldn’t be added to “$1”."
+  },
+
+  "cards": {
+    "title": "Payment cards",
+    "choose": "Choose a card",
+    "loading": "Looking for cards…",
+    "empty": "No payment cards. Add a card with a number in Triwarden.",
+    "expired": "Expired",
+    "fill": "Fill card",
+    "copyNumber": "Copy card number",
+    "copyExpiry": "Copy expiry date",
+    "copyCode": "Copy security code",
+    "fillCode": "Fill security code",
+    "separate": "The security code is filled separately.",
+    "approve": "Approve in Triwarden…",
+    "unlock": "Unlock Triwarden to use your cards.",
+    "retry": "Try again",
+    "unavailable": "This card is no longer available. Choose a card again.",
+    "update": "Update Triwarden to fill cards.",
+    "changed": "The payment form changed. Choose a card again.",
+    "filled": "Card filled",
+    "codeFilled": "Security code filled",
+    "copied": "Copied",
+    "noCode": "No security code is saved for this card.",
+    "onSite": "Fill on $1",
+    "card": "Card",
+    "codeFor": "Security code for $1",
+    "denied": "Request canceled.",
+    "reprompt": "Open this card in Triwarden to verify your master password."
   },
 
   "ctx": {

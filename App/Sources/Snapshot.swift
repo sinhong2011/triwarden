@@ -1946,6 +1946,21 @@ enum SelfTest {
                 check(matched.rows?.count == 1 && matched.rows?.first?.detail == "web-user" && elsewhere.rows?.isEmpty == true
                       && filled.username == "web-user" && filled.password == "web-pass-1" && !wrongSite.ok,
                       "browser: suggestions only for the page's site, fill after approval, never on another site")
+                // The seeded Travel Visa must never inherit the browser grant from the login above.
+                let checkout = "1:" + UUID().uuidString, shop = "https://shop.example"
+                let beforeCard = approvals.count
+                let cards = await bridge(CLIRequest(command: .cards, url: shop, checkout: checkout))
+                let cardID = cards.cards?.first { $0.last4 == "1111" }?.id
+                let cardFill = await bridge(CLIRequest(command: .fillCard, query: cardID, url: shop, checkout: checkout))
+                let codeRequest = CLIRequest(command: .fillCardCode, query: cardID, url: shop, checkout: checkout)
+                let cardCode = await bridge(codeRequest)
+                check(cards.card == nil && cards.value == nil && cardFill.card?.number == "4111111111111111"
+                      && cardFill.value == nil && cardCode.value == "123" && approvals.count == beforeCard + 1,
+                      "browser: a separate card approval covers one explicit security code action")
+                let againCode = await bridge(codeRequest)
+                check(againCode.value == "123" && approvals.count == beforeCard + 2,
+                      "browser: a second security code request needs fresh approval")
+
                 // No login for the page (#345): search, fill once or fill and remember. Always asked, naming the site.
                 let lost = "https://idp.kurimanju.example/login"
                 let searched = await bridge(CLIRequest(command: .search, query: "selftest WEB", url: lost))

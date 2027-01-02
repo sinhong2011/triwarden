@@ -13,13 +13,33 @@ struct CLIProtocolTests {
     @Test func browserCommandsMatchTheExtension() throws {
         let file = URL(filePath: #filePath).appending(path: "../../../../../BrowserExtension/WebExtension/lib/protocol.ts").standardized
         let source = try String(contentsOf: file, encoding: .utf8)
-        let list = try #require(source.firstMatch(of: /COMMANDS[^\[]*\[([^\]]*)\]/)?.1)
-        let commands = list.matches(of: /'([a-z]+)'/).map { String($0.1) }
+        let lists = source.matches(of: /export const (?:CARD_)?COMMANDS[^\[]*\[([^\]]*)\]/)
+        let commands = lists.flatMap { $0.1.matches(of: /'([a-zA-Z]+)'/).map { String($0.1) } }
+        #expect(Set(["cards", "fillCard", "fillCardCode", "copyCard"]).isSubset(of: commands))
         #expect(commands.contains("search") && commands.contains("remember"))
         for command in commands {
             #expect(CLIRequest.Command(rawValue: command)?.isForBrowser == true, "\(command)")
         }
         for command in [CLIRequest.Command.status, .list, .get, .code, .lock] { #expect(!command.isForBrowser) }
+    }
+
+    @Test func cardMessagesKeepPickerFillAndCodeSeparate() throws {
+        let request = CLIRequest(command: .copyCard, query: "opaque", field: "cvv", url: "https://store.test",
+                                 checkout: "4:97a6deb8-d038-4024-9047-55a7d33e4e5f")
+        #expect(try JSONDecoder().decode(CLIRequest.self, from: JSONEncoder().encode(request)) == request)
+        var picker = CLIResponse(ok: true)
+        picker.cards = [.init(id: "opaque", brand: "Visa", last4: "6411", expired: false, hasCode: true, hasExpiry: true)]
+        let json = try object(picker)
+        #expect(Set(json.keys) == ["ok", "cards"])
+        let row = try #require((json["cards"] as? [[String: Any]])?.first)
+        #expect(Set(row.keys) == ["id", "brand", "last4", "expired", "hasCode", "hasExpiry"])
+        var fill = CLIResponse(ok: true)
+        fill.card = .init(number: "4111111111116411", cardholderName: "A", expMonth: "04", expYear: "2030")
+        let filled = try object(fill)
+        #expect(Set(filled.keys) == ["ok", "card"])
+        let card = try #require(filled["card"] as? [String: Any])
+        #expect(Set(card.keys) == ["number", "cardholderName", "expMonth", "expYear"])
+        #expect(try JSONDecoder().decode(CLIResponse.self, from: JSONEncoder().encode(fill)) == fill)
     }
 
     @Test func fillCarriesTheCodeAndItsCountdown() throws {
@@ -222,7 +242,7 @@ struct CLIProtocolTests {
     }
 
     @Test func unavailableWithoutFlagPrefersOpenApp() {
-        let reply = BridgeClient.unavailableResponse(errno: ENOENT, bridgeWanted: nil)
+        let reply = BridgeClient.connectionFailure(errno: ENOENT, socket: nil, wanted: nil)
         #expect(reply.code == "app_not_running")
     }
 

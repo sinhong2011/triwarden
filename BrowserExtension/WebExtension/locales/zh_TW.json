@@ -1,7 +1,7 @@
 {
   "extName": "Triwarden",
   "locale": "zh-TW",
-  "extDescription": "從 Triwarden 保险箱填入並儲存登入資料。填入時會在 App 中要求 Touch ID。",
+  "extDescription": "使用 Triwarden 填入登入資料和付款卡片資料，並儲存新的登入資料。填入時請在 App 中使用 Touch ID 確認。",
   "cmdFillLogin": "填入此頁面的登入資料或一次性驗證碼",
 
   "noAnswer": "Triwarden 沒有回應。",
@@ -42,6 +42,35 @@
     "back": "返回",
     "siteAdded": "已將此網站加入「$1」。",
     "siteNotAdded": "已填入，但無法將此網站加入「$1」。"
+  },
+
+  "cards": {
+    "title": "付款卡片",
+    "choose": "選擇卡片",
+    "loading": "正在尋找卡片…",
+    "empty": "沒有付款卡片。請在 Triwarden 中新增卡片並填寫卡號。",
+    "expired": "已過期",
+    "fill": "填入卡片資料",
+    "copyNumber": "拷貝卡號",
+    "copyExpiry": "拷貝有效期限",
+    "copyCode": "拷貝安全碼",
+    "fillCode": "填入安全碼",
+    "separate": "安全碼需另外填入。",
+    "approve": "請在 Triwarden 中確認…",
+    "unlock": "解鎖 Triwarden 後即可使用卡片。",
+    "retry": "再試一次",
+    "unavailable": "這張卡片已無法使用，請重新選擇卡片。",
+    "update": "請更新 Triwarden 以填入卡片資料。",
+    "changed": "付款表單已變更，請重新選擇卡片。",
+    "filled": "已填入卡片資料",
+    "codeFilled": "已填入安全碼",
+    "copied": "已拷貝",
+    "noCode": "這張卡片未儲存安全碼。",
+    "onSite": "在 $1 填入",
+    "card": "卡片",
+    "codeFor": "$1 的安全碼",
+    "denied": "已取消要求。",
+    "reprompt": "請在 Triwarden 中開啟這張卡片並驗證主密碼。"
   },
 
   "ctx": {

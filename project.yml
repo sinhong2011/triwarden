@@ -177,6 +177,7 @@ targets:
       - App/Sources/FolderTree.swift
       - App/Sources/IconStore.swift
       - App/Sources/BrowserLoginPrefill.swift
+      - App/Sources/BrowserCards.swift
       - App/Sources/GeneratorHistory.swift
       - App/Sources/SignInProvider.swift
       - App/Sources/SingleFlight.swift

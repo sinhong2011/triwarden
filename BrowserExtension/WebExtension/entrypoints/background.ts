@@ -3,7 +3,9 @@
 import { browser, type Browser } from 'wxt/browser';
 import { replyErrorMessage } from '../lib/bridge-status';
 import { t } from '../lib/i18n';
-import { COMMANDS, type Reply } from '../lib/protocol';
+import { cardActions, cardLabel, cardRequest, type CardMenu, type CardPick } from '../lib/card-requests';
+import { CARD_COMMANDS, COMMANDS, type CardAction, type Reply } from '../lib/protocol';
+import { vaultFillInOverlay } from '../lib/runtime';
 import { arrive, idpSite, isProvider, providerFromUrl, stage, take, visit, type Attempt } from '../lib/sign-in-with';
 
 const HOST = 'io.github.sinhong2011.triwarden';
@@ -113,8 +115,8 @@ export default defineBackground(() => {
   // Right-click menu, like the password managers': Triwarden > Autofill login / Copy username / Copy password / Copy
   // verification code > one entry per login of the page's site. Chrome has no "menu is about to show" event, so the
   // entries are built ahead for the active tab (when it changes or finishes loading) from a names-only `match`: no
-  // Touch ID until an entry is picked. Safari has no context menus API.
-  if (browser.contextMenus) setUpContextMenu();
+  // Touch ID until an entry is picked. Only a recognized checkout asks the app for masked cards.
+  const refreshMenu = browser.contextMenus ? setUpContextMenu() : undefined;
 
   // The fill shortcut: Chromium/Firefox open the vault overlay. Safari leaves pick/fill to system AutoFill.
   browser.commands.onCommand.addListener(async (command, tab) => {
@@ -128,6 +130,10 @@ export default defineBackground(() => {
 
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tab = sender.tab?.id;
+    if (message?.cardsChanged && sender.frameId === 0 && sender.tab?.active) {
+      refreshMenu?.();
+      return false;
+    }
     // The save card: is a login waiting in this tab? Answers the address it was typed on, or null.
     if (message?.ask === 'saves' && tab != null) {
       void saveTabs().then((tabs) => sendResponse(tabs[tab] ?? null));
@@ -138,6 +144,18 @@ export default defineBackground(() => {
       return true;
     }
     if (!message || !COMMANDS.has(message.command) || !sender.tab || tab == null) return false;
+    if (CARD_COMMANDS.some((c) => c === message.command)) {
+      const request = cardRequest(message, tab, sender.frameId, sender.url);
+      if (!request) {
+        sendResponse({ ok: false, code: 'card_changed' });
+        return false;
+      }
+      void Promise.resolve(browser.runtime.sendNativeMessage(HOST, request)).then(
+        (reply) => sendResponse(reply ?? { ok: false, error: t('noAnswer') }),
+        () => sendResponse({ ok: false, error: t('unavailable') }),
+      );
+      return true;
+    }
     // The page URL comes from the browser, not from the page, so a frame can't claim another site.
     const own = sender.url ?? sender.tab.url;
     void (async () => {
@@ -184,7 +202,10 @@ function setUpContextMenu() {
 
   async function rebuild(tabId: number) {
     const mine = ++generation;
-    const url = await pageUrl(tabId);
+    const [url, checkout] = await Promise.all([
+      vaultFillInOverlay() ? pageUrl(tabId) : undefined,
+      browser.tabs.sendMessage(tabId, { ask: 'cardMenu' }, { frameId: 0 }).catch(() => null) as Promise<CardMenu | null>,
+    ]);
     if (mine !== generation) return;
     let logins: Login[] = [];
     let problem = '';
@@ -199,9 +220,24 @@ function setUpContextMenu() {
     }
     if (mine !== generation) return;
     await browser.contextMenus.removeAll();
-    if (mine !== generation || !url) return; // nothing to offer on pages we do not run on
+    const hasCards = checkout?.cards?.length;
+    if (mine !== generation || (!url && !hasCards)) return;
 
     browser.contextMenus.create({ id: 'root', title: t('extName'), contexts: ['all'] });
+    if (checkout && hasCards) {
+      browser.contextMenus.create({ id: 'cards', parentId: 'root', title: t('cards.title'), contexts: ['all'] });
+      for (const card of checkout.cards) {
+        const parentId = `cards:${card.id}`;
+        const title = cardLabel(card) + (card.expired ? ` · ${t('cards.expired')}` : '');
+        browser.contextMenus.create({ id: parentId, title, parentId: 'cards', contexts: ['all'] });
+        for (const [action, key] of Object.entries(cardActions)) {
+          if ((action === 'expiry' && !card.hasExpiry) || (action === 'cvv' && !card.hasCode)) continue;
+          const id = `card:${checkout.page}:${action}:${card.id}`;
+          browser.contextMenus.create({ id, title: t(key), parentId, contexts: ['all'] });
+        }
+      }
+      if (!logins.length) return;
+    }
     const empty = (parentId: string, title: string) =>
       browser.contextMenus.create({ id: `${parentId}:none`, parentId, title, enabled: false, contexts: ['all'] });
     if (problem || !logins.length) {
@@ -227,6 +263,9 @@ function setUpContextMenu() {
   };
   browser.tabs.onActivated.addListener(schedule);
   browser.tabs.onUpdated.addListener((_id, change, tab) => {
+    if (change.url || change.status === 'loading') {
+      void browser.tabs.sendMessage(_id, { trigger: 'resetCards' }, { frameId: 0 }).catch(() => {});
+    }
     if (change.status === 'complete' && tab.active) schedule();
   });
   browser.runtime.onInstalled.addListener(schedule);
@@ -234,6 +273,13 @@ function setUpContextMenu() {
 
   browser.contextMenus.onClicked.addListener((info, tab) => {
     const [actionId, ...rest] = String(info.menuItemId).split(':');
+    if (actionId === 'card') {
+      const [page, action, ...parts] = rest;
+      if (tab?.id == null || !page || !action || !Object.hasOwn(cardActions, action) || info.frameId) return;
+      const pick: CardPick = { trigger: 'card', page, action: action as CardAction, id: parts.join(':') };
+      void browser.tabs.sendMessage(tab.id, pick, { frameId: 0 }).catch(() => {});
+      return;
+    }
     const loginId = rest.join(':');
     const action = actionDefs.find((a) => a.id === actionId);
     if (!action || !loginId || loginId === 'none' || tab?.id == null) return;
@@ -251,4 +297,5 @@ function setUpContextMenu() {
       () => {},
     );
   });
+  return schedule;
 }
