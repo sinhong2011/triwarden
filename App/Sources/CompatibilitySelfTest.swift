@@ -394,6 +394,17 @@ enum VaultBoundarySelfTest {
             let model = AppModel()
             model.previewUnlocked = true
             let left = UUID().uuidString, right = UUID().uuidString
+            let first = PaletteQuery.Account(id: left, email: "alex@example.invalid", server: "a.example.invalid")
+            let second = PaletteQuery.Account(id: right, email: first.email, server: "b.example.invalid")
+            var input = PaletteQuery.Input(text: "> @alex new login")
+            input.promote(folders: [], candidates: [first, second])
+            input.choose(second, candidates: [first, second])
+            let scope = PaletteQuery(input.text, candidates: [second, first], chips: input.chips)
+            check(scope.commandsOnly && scope.text == "new login" && scope.creation(.login).prefill?.accountIDs == [right],
+                  "creating a login keeps the selected server across account reordering")
+            let typed = scope.creation(.login, prefill: .init(name: "Sample", password: "synthetic-only"))
+            check(typed.prefill?.accountIDs == [right] && typed.prefill?.name == "Sample" && typed.prefill?.password == "synthetic-only",
+                  "account scope preserves typed and generated login details")
             func item(_ account: String, _ id: String = "same") -> VaultItem {
                 VaultItem(id: id, accountId: account, name: "Sample", username: nil, host: nil,
                           password: "synthetic-only", totp: nil, notes: nil, favorite: false, isDeleted: true)

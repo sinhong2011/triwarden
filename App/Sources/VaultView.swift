@@ -323,6 +323,10 @@ struct VaultView: View {
             ToolLaunchSetup(reference: reference).environment(model)
                 .modifier(LiveAppearance()).modifier(ReducedMotionPolicy())
         }
+        .sheet(item: $model.keyRotation) { review in
+            KeyRotationSheet(review: review).environment(model)
+                .modifier(LiveAppearance()).modifier(ReducedMotionPolicy())
+        }
         .onChange(of: section) {
             query = "" // a filter belongs to the list it was typed in
             // A tool page has no detail panel for a new item's form.
@@ -346,9 +350,11 @@ struct VaultView: View {
             model.selectedReference = new.isEmpty ? nil : new[min(at, new.count - 1)]
         }
         .onChange(of: model.sidebarSearchRequest) { query = "" }
-        .onChange(of: model.requestedSection) { _, requested in
+        .onChange(of: model.requestedSection, initial: true) { _, requested in
             if let requested {
                 section = model.showsNavigation(requested) ? requested : .section(.all)
+                // Reopening the same tool page from the palette can leave the strip on its sidebar.
+                if compact, section == .toolLaunches { depth = 1 }
                 model.requestedSection = nil
             }
         }
@@ -422,7 +428,7 @@ struct VaultView: View {
     private func hideToolPagesIfIdle() {
         // A visibility change must not discard an import, a key draft, or a nested guide sheet.
         guard !model.showsAPIKeyTools, !model.showsNavigation(section), !model.showingToolGuide, !model.showingHelperSetup,
-              model.newItemForm == nil, model.toolLaunchReference == nil,
+              model.newItemForm == nil, model.toolLaunchReference == nil, model.keyRotation == nil,
               model.mainWindow?.attachedSheet == nil else { return }
         section = .section(.all)
     }
@@ -3575,38 +3581,74 @@ struct ItemDetail: View {
         }
     }
 
+    private var keyReference: ToolBrowserIndex.Reference {
+        .init(account: item.accountId, item: item.id)
+    }
+
+    private var keyCheck: KeyRotation.Progress? {
+        guard let check = model.secrets.rotation,
+              check.source == keyReference || check.replacement == keyReference else { return nil }
+        return check
+    }
+
     private var secretUsageCard: some View {
-        FormCard(title: "Used by") {
-            VStack(spacing: 0) {
-                ForEach(Array(secretUses.enumerated()), id: \.element.id) { index, use in
-                    if index > 0 { Divider().opacity(0.6).padding(.leading, 46) }
-                    Button { model.showToolInSecrets(use.profile) } label: {
-                        HStack(spacing: 12) {
-                            ToolGlyph(profile: use.profile, size: 34)
-                            VStack(alignment: .leading, spacing: 3) {
-                                HStack(spacing: 7) {
-                                    Text(verbatim: use.profile.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                                    if !use.profile.enabled {
-                                        Text("Paused").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
-                                            .padding(.horizontal, 6).padding(.vertical, 2)
-                                            .overlay(Capsule().strokeBorder(.secondary.opacity(0.35)))
-                                    }
-                                }
-                                Text(verbatim: secretUseSubtitle(use))
-                                    .font(.system(size: 11)).foregroundStyle(.secondary)
-                                    .lineLimit(1).truncationMode(.tail)
-                            }
-                            Spacer(minLength: 8)
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
-                                .accessibilityHidden(true)
-                        }
-                        .padding(.vertical, 9)
-                        .contentShape(.rect)
+        let uses = secretUses
+        return FormCard {
+            HStack {
+                Text(uses.isEmpty ? "Check New Key" : "Used by").font(.system(size: 13, weight: .semibold))
+                Spacer()
+                if let check = keyCheck {
+                    Button("Check Tools…") {
+                        model.keyRotation = KeyRotation(source: check.source, profiles: [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(Text(verbatim: "\(use.profile.title), \(String(localized: "Open Secrets"))"))
-                    .accessibilityIdentifier("secretUsage-\(use.profile.name)")
+                    .buttonStyle(.appSecondarySmall)
+                    .accessibilityIdentifier("checkRotatedTools")
+                }
+                if !uses.isEmpty && !item.reprompt {
+                    Button("Rotate Key…") {
+                        model.keyRotation = KeyRotation(source: keyReference, profiles: model.secrets.profiles)
+                    }
+                    .buttonStyle(.appSecondarySmall)
+                    .accessibilityIdentifier("rotateAPIKey")
+                }
+            }
+            if uses.isEmpty {
+                Text(keyCheck?.allConfirmed == true
+                     ? "Check other devices and services before revoking the old key with your provider. Triwarden hasn't revoked it."
+                     : "Keep the old key active until you've tested every tool.")
+                    .font(.system(size: 12)).foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 0) {
+                    ForEach(Array(uses.enumerated()), id: \.element.id) { index, use in
+                        if index > 0 { Divider().opacity(0.6).padding(.leading, 46) }
+                        Button { model.showToolInSecrets(use.profile) } label: {
+                            HStack(spacing: 12) {
+                                ToolGlyph(profile: use.profile, size: 34)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    HStack(spacing: 7) {
+                                        Text(verbatim: use.profile.title).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                                        if !use.profile.enabled {
+                                            Text("Paused").font(.system(size: 10, weight: .medium)).foregroundStyle(.secondary)
+                                                .padding(.horizontal, 6).padding(.vertical, 2)
+                                                .overlay(Capsule().strokeBorder(.secondary.opacity(0.35)))
+                                        }
+                                    }
+                                    Text(verbatim: secretUseSubtitle(use))
+                                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                                        .lineLimit(1).truncationMode(.tail)
+                                }
+                                Spacer(minLength: 8)
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 10, weight: .semibold)).foregroundStyle(.tertiary)
+                                    .accessibilityHidden(true)
+                            }
+                            .padding(.vertical, 9)
+                            .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityLabel(Text(verbatim: "\(use.profile.title), \(String(localized: "Open Secrets"))"))
+                        .accessibilityIdentifier("secretUsage-\(use.profile.name)")
+                    }
                 }
             }
         }
@@ -3690,7 +3732,7 @@ struct ItemDetail: View {
                 HeroCard(item: item, reveal: secretsVisible)
 
                 if model.showsAPIKeyTools, item.isAPIKey, !item.isDeleted, !item.isArchived {
-                    if !secretUses.isEmpty { secretUsageCard }
+                    if !secretUses.isEmpty || keyCheck != nil { secretUsageCard }
                     toolAccessCard
                 }
 
@@ -5457,6 +5499,7 @@ private struct APIKeyNavigation: ViewModifier {
             .onReceive(NotificationCenter.default.publisher(for: NSWindow.didEndSheetNotification)) { _ in hideIfIdle() }
             .onChange(of: model.newItemForm == nil) { _, closed in if closed { hideIfIdle() } }
             .onChange(of: model.toolLaunchReference == nil) { _, closed in if closed { hideIfIdle() } }
+            .onChange(of: model.keyRotation == nil) { _, closed in if closed { hideIfIdle() } }
             .onChange(of: model.showingToolGuide) { _, showing in if !showing { hideIfIdle() } }
             .onChange(of: model.requestedVaultItem) { _, destination in
                 guard let destination else { return }

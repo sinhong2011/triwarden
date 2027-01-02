@@ -271,6 +271,7 @@ final class AppModel {
     var addingAccount = false
     var items: [VaultItem] = [] {
         didSet {
+            secrets?.checkRotation()
             frontTabMatches = nil
             titleMatchCache = nil
             if breachCheck.isChecking || breachCheck.counts != nil {
@@ -326,6 +327,7 @@ final class AppModel {
     }
     /// A credential reference for guided local tool setup; never a copied key value.
     var toolLaunchReference: ToolLaunchReference?
+    var keyRotation: KeyRotation?
     /// The form in the detail panel, if one is open.
     var newItemForm: EditRequest? { editing }
     /// The form has input in it (it reports this), so leaving it asks first.
@@ -1263,7 +1265,7 @@ final class AppModel {
     /// Sign one account out on this Mac: forget its session, cached vault, token and Touch ID.
     /// With no id: the account the unlock screen shows.
     func logOut(_ accountId: String? = nil) {
-        secrets?.reset()
+        secrets?.vaultWillLock()
         guard let id = accountId ?? unlockTarget?.id else { return }
         invalidateVaultActions(for: id)
         if focusedAccountID == nil || focusedAccountID == id { breachCheck.reset() }
@@ -2041,7 +2043,7 @@ final class AppModel {
         accessUnlock.cancel(accountID: accountId)
         sshAgent?.accountWillLock(accountId)
         cli?.browserCards.reset(account: accountId)
-        secrets?.reset()
+        secrets?.vaultWillLock()
         IconStore.shared.clearMemory()
         ItemSort.forgetLetters()
         session(for: accountId)?.close()
@@ -3073,7 +3075,7 @@ final class AppModel {
         AttachmentFiles.wipe()
         sshAgent?.reset()
         cli?.reset()
-        secrets?.reset()
+        secrets?.vaultWillLock()
         hiddenInbox = []
         reuseKeepers = []
         reuseFollowUps = []

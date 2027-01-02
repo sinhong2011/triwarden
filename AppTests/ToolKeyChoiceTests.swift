@@ -4,6 +4,97 @@ import XCTest
 final class ToolKeyChoiceTests: XCTestCase {
     private let accounts = ["demo": "alex@example.com · vault.work", "other": "alex@example.com · vault.home"]
 
+    private func guideTool(_ id: String, key: VaultItem) -> SecretsProfile {
+        .init(name: id, accountID: key.accountId, itemID: key.id, field: .hidden(APIKeyTemplate.keyField),
+              variable: "API_KEY", executable: "/usr/bin/true", arguments: [], directory: "/tmp", displayName: "Assistant")
+    }
+
+    func testGuideChoosingAnotherVaultKeyDropsOldCommandAndConfirmation() {
+        let oldKey = APIKeyTemplate.fixture
+        var newKey = oldKey
+        newKey.accountId = "other" // Same cipher ID, name and email on another server.
+        let oldTool = guideTool("original", key: oldKey)
+        let index = ToolBrowserIndex(profiles: [oldTool], items: [oldKey, newKey], unlocked: ["demo", "other"])
+        var selection = ToolGuideSelection(profiles: [oldTool])
+        XCTAssertEqual(selection.target(in: index)?.launchCommand(helper: .installed), "tw run --profile original")
+        selection.launchConfirmed = true
+        let reference = ToolLaunchReference(accountID: newKey.accountId, itemID: newKey.id)
+        selection = ToolGuideSelection(reference: reference, profiles: [oldTool])
+        XCTAssertNil(selection.toolID)
+        XCTAssertFalse(selection.launchConfirmed)
+        XCTAssertNil(selection.target(in: index))
+        selection.toolID = oldTool.name // A stale menu action cannot resurrect the old tool.
+        XCTAssertNil(selection.target(in: index)?.launchCommand(helper: .installed))
+        XCTAssertFalse(ToolGuide.Step.tool.canContinue(keyReady: true,
+            toolReady: selection.target(in: index)?.availability == .ready, helperReady: true))
+    }
+
+    func testGuideMatchesAdditionalAPIKeyAndRechecksLiveCatalog() {
+        let key = APIKeyTemplate.fixture
+        var second = VaultItem(id: "second", accountId: key.accountId, kind: .note, name: "Other",
+                               username: nil, host: nil, password: nil, totp: nil, notes: nil, favorite: false)
+        second.customFields = key.customFields
+        var primary = guideTool("primary", key: key)
+        var multi = guideTool("multi", key: second)
+        multi.additionalBindings = [.init(accountID: key.accountId, itemID: key.id, field: .hidden(APIKeyTemplate.keyField), variable: "EXTRA_KEY")]
+        let reference = ToolLaunchReference(accountID: key.accountId, itemID: key.id)
+        var selection = ToolGuideSelection(reference: reference, profiles: [primary, multi])
+        XCTAssertNil(selection.toolID, "Two compatible projects need an explicit choice")
+        primary.field = .hidden("different")
+        selection = ToolGuideSelection(reference: reference, profiles: [primary, multi])
+        XCTAssertEqual(selection.toolID, multi.name)
+        let items = [key, second]
+        XCTAssertEqual(selection.target(in: .init(profiles: [multi], items: items, unlocked: ["demo"]))?.availability, .ready)
+        var converted = key
+        converted.kind = .login
+        XCTAssertNil(selection.target(in: .init(profiles: [multi], items: [converted, second], unlocked: ["demo"])))
+        multi.additionalBindings = nil
+        XCTAssertNil(selection.target(in: .init(profiles: [multi], items: items, unlocked: ["demo"])))
+        selection.saved(multi) // The user changed the primary key in the setup form and reviewed it.
+        XCTAssertEqual(selection.reference?.itemID, second.id)
+        XCTAssertEqual(selection.target(in: .init(profiles: [multi], items: items, unlocked: ["demo"]))?.id, multi.name)
+    }
+
+    func testGuideImportRequiresEverySelectedKeyAndVariable() {
+        let key = APIKeyTemplate.fixture
+        let partial = guideTool("partial", key: key)
+        var complete = partial
+        complete.name = "complete"
+        complete.additionalBindings = [.init(accountID: key.accountId, itemID: "second", field: .hidden(APIKeyTemplate.keyField), variable: "SECOND_KEY")]
+        let reference = ToolLaunchReference(accountID: key.accountId, itemID: key.id, initialBindings: complete.bindings)
+        var renamed = complete
+        renamed.name = "renamed"
+        renamed.variable = "ANOTHER_NAME"
+        var selection = ToolGuideSelection(reference: reference, profiles: [partial, renamed, complete])
+        XCTAssertEqual(selection.toolID, complete.name)
+        XCTAssertFalse(selection.accepts(partial))
+        XCTAssertFalse(selection.accepts(renamed))
+        selection.saved(renamed)
+        XCTAssertEqual(selection.toolID, renamed.name)
+        XCTAssertTrue(selection.accepts(renamed))
+        XCTAssertFalse(selection.accepts(partial))
+    }
+
+    func testApprovalIdentifiesActualSourceAndRestrictsCompactPrompts() {
+        let api = ToolCredentialSource(field: .hidden(APIKeyTemplate.keyField), isAPIKey: true)
+        let password = ToolCredentialSource(field: .password, isAPIKey: false)
+        let custom = ToolCredentialSource(field: .hidden("Password"), isAPIKey: false)
+        let extra = ToolCredentialSource(field: .hidden("deploy"), isAPIKey: true)
+        let loginField = ToolCredentialSource(field: .hidden(APIKeyTemplate.keyField), isAPIKey: false)
+        XCTAssertEqual(api, .apiKey)
+        XCTAssertEqual(password, .loginPassword)
+        XCTAssertEqual(custom, .hidden("Password"))
+        XCTAssertEqual(extra, .hidden("deploy"))
+        XCTAssertEqual(loginField, .hidden(APIKeyTemplate.keyField))
+        XCTAssertNotEqual(password.label, custom.label)
+        XCTAssertTrue(extra.label.contains("deploy"))
+        XCTAssertTrue(ToolCredentialSource.allowsCompactApproval([api], verifiedLauncher: true))
+        XCTAssertFalse(ToolCredentialSource.allowsCompactApproval([api], verifiedLauncher: false))
+        for sources in [[], [password], [custom], [extra], [loginField], [api, api], [api, password]] {
+            XCTAssertFalse(ToolCredentialSource.allowsCompactApproval(sources, verifiedLauncher: true))
+        }
+    }
+
     func testBatchStartsEachToolWithOnlyTheChosenKeyAndTracksTheLastSave() throws {
         let key = ToolBrowserIndex.Reference(account: "work", item: "shared")
         var batch = try XCTUnwrap(ToolSetupBatch(key: key, selection: [.opencode, .aider, .claudeCode], capacity: 3))
@@ -95,6 +186,38 @@ final class ToolKeyChoiceTests: XCTestCase {
         XCTAssertEqual(groups.last?.keys.map(\.id.item), [first.id, work.id])
         XCTAssertEqual(ToolKeyChoice.groupedByAccount(keys.filter { $0.matches("vault.work Alpha") }).first?.keys.map(\.id), [keys[0].id])
         XCTAssertTrue(ToolKeyChoice.groupedByAccount([]).isEmpty)
+    }
+
+    func testSameNameGrantsIdentifyProjectAndRevokeOnlyTheChosenOne() throws {
+        let root = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: root) }
+        let profiles = try ["store", "docs"].map { project in
+            let folder = root.appendingPathComponent(project)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return SecretsProfile(name: "tool-" + project, accountID: "work", itemID: "key",
+                                  field: .hidden("api-key"), variable: "OPENAI_API_KEY", executable: "/usr/bin/true",
+                                  arguments: [], directory: folder.path, displayName: "Codex CLI")
+        }
+        let sameShell = SecretsCallerIdentity(pid: 42, uid: 501, startedSeconds: 1, startedMicros: 0,
+                                              codeHash: Data([1]), path: "/bin/zsh")
+        var grants = SecretsGrantStore()
+        for profile in profiles {
+            let scope = SecretsGrantBinding(caller: sameShell, helper: "/App/tw", revision: "fixture",
+                                            credentialFingerprint: "fixture", launch: try .capture(profile), tool: profile.name)
+            grants.grant(.untilLock, for: scope)
+        }
+        let titles = ToolBrowserIndex.accessTitles(profiles)
+        XCTAssertEqual(titles, ["tool-store": "Codex CLI · store", "tool-docs": "Codex CLI · docs"])
+        let selected = try XCTUnwrap(grants.activeGrants().first { titles[$0.tool] == "Codex CLI · store" })
+        grants.revoke(selected.id)
+        XCTAssertEqual(grants.activeGrants().map(\.tool), ["tool-docs"])
+
+        var other = profiles[0]
+        other.name = "tool-other"
+        let shared = ToolBrowserIndex.accessTitles([other] + profiles)
+        XCTAssertEqual(shared[other.name], "Codex CLI · store · tool-other")
+        XCTAssertEqual(shared[profiles[0].name], "Codex CLI · store · tool-store")
+        XCTAssertEqual(ToolBrowserIndex.accessTitles([other])[other.name], "Codex CLI")
     }
 
     func testTwoProgramsKeepSeparateLaunchesForTheSameKey() throws {

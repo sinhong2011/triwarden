@@ -45,7 +45,7 @@ Recipes cover Claude Code, Codex CLI, Gemini CLI, Cursor CLI, Aider, OpenCode, n
 Confirm the installed program, project folder, and every variable name.
 Review the exact command and selected keys before you save.
 The key picker groups keys by account and server. Search by service, account, server or variable name. Use **Change Key…** to switch the primary key and keep your project settings, then review the updated setup before saving.
-You can select an existing saved tool instead.
+After you choose a key, the guide lists only saved tools that use that key from that account. For an `.env` import, the tool must use all the selected keys under the imported variable names. If several tools match, choose the project you want. If none match, select **Set Up Tool…** or open **Secrets** to change an existing setup.
 
 To use one key with several programs, open the key in your vault, click **Provide to Tool…** and choose **Choose Multiple…** before picking a program. For example, you can select Claude Code and Aider for the same Anthropic key. Check the program, project folder and variable for each, then use **Save & Next**. **Skip Tool** leaves that program unconfigured.
 
@@ -55,7 +55,7 @@ If you stop partway through, your saved tools stay in Secrets. To add another la
 
 Each tool needs its own approval. Wait for one launch request to finish before starting the next. Once launched, the tools can run together.
 
-Use the variable name that its provider requires.
+For a real tool, use the variable name that its provider requires.
 The Claude Code recipe uses an Anthropic API key. API use can charge that account instead of a subscription.
 Confirm the intended provider account before you start it.
 
@@ -82,7 +82,8 @@ If Terminal finds another `tw`, use `command -v tw` to check its path.
 5. Keep **Once** for this first test. Select **Allow Once** and confirm with Touch ID or your Mac password if asked.
 6. Check the program's output.
 
-On a Mac with a notch, a verified launcher requesting one key normally asks at the top of the screen.
+On a Mac with a notch, a verified launcher requesting one API key normally asks at the top of the screen.
+Requests for a login password or another hidden field always use the full approval window. Check the field shown below the item name, even if the variable is called `API_KEY`.
 Select **Details…** there to see the full approval window with the command and folder.
 Change where prompts appear in **Settings → Developer → Access status → Unlock and approval prompts**.
 If you used Touch ID or your Mac password in this request’s unlock prompt, **Allow Once** can skip a second check for one key from a verified launcher.
@@ -101,8 +102,17 @@ Remove credentials from logs and screenshots before reporting a problem.
 
 ## 5. Use it again
 
-Open Secrets, select the saved tool, and copy its launch command.
+Press **⇧⌘Space** to open the command palette. For a project in `storefront/api`, search for `storefront`, `api` or `Codex storefront`. To hide vault items from the results, start with `>`.
+
+With multiple accounts, type `@alex` to filter by email. If several accounts match, select the email and server with **↑** or **↓** and press **Return**. Your search words stay in the field. Remove the account chip to search across accounts again.
+
+Under **Saved tools**, check the project and key names. Use **↑** and **↓** to select a tool. Press **Return** to copy its launch command, then paste it into Terminal. Only the command goes on the clipboard. The usual approval rules apply when you run it.
+
+If the tool needs attention, **Return** takes you to the relevant vault, helper setup or saved tool. Press **→** to inspect the setup in **Secrets** at any time.
+
+You can also open **Secrets**, select the saved tool and copy its launch command there.
 A ready tool also shows a short alias, such as `tw-documentation-assistant`.
+If tools share a name, look for the project folder or tool ID in the suggested alias.
 Select **Copy Alias**, add the copied line to `~/.zshrc`, and open a new terminal. Then type the alias name.
 You can also run `tw run` to choose a saved tool, or `tw tools list` to list exact commands.
 
@@ -113,7 +123,8 @@ A new terminal or launcher can require approval again.
 
 While a tool has temporary access, a small status at the top of the screen shows the time left.
 Point at it or click it to **End** an approval or **Open Access**.
-Open **Access > Permissions** to review or end temporary access. **Allow Once** covers a single launch and leaves no active permission. **Access > History** lists SSH requests only. Triwarden does not record API-key launches there.
+Open **Access > Permissions** to review or end temporary access. Tools with the same name show the project folder and, if needed, the tool ID so you can end the right approval.
+**Allow Once** covers a single launch and leaves no active permission. **Access > History** lists SSH requests only. Triwarden does not record API-key launches there.
 Lock, expiry, and revoke stop future delivery. They cannot recover keys that a program already received.
 The receiving program can read, retain, or transmit keys. Other processes under your user account may inspect them.
 
@@ -125,6 +136,20 @@ If you imported a plaintext `.env`, the source still contains its original value
 After the tool works, delete each imported line with your editor and test again.
 Delete the whole line, not just the value. An empty `KEY=` can override the key that Triwarden supplies.
 Keep other settings that the project needs.
+
+## Rotate a key on this Mac
+
+1. Create a replacement with your provider while the old key still works. Open the old key in your vault and choose **Rotate Key…** under **Used by**.
+2. Check the projects and variable names, including paused tools. Choose a saved replacement or use **Save a Key…** to save it as a separate vault item. **Cancel** leaves the tool settings unchanged and keeps any key you just saved.
+3. Choose **Update Tools**. This changes every listed use on this Mac and ends temporary tool approvals. Both vault items remain. Running programs may still hold the old key.
+4. If a project starts with `.env.triwarden`, select **I launch with .env.triwarden** beside its tool. Choose **Re-export…**, then **Save File…** and confirm the destination. The old file still points to the previous key and will fail the launch check.
+5. Restart each tool with **Copy Launch** and approve its request. For a project using a reference file, run the command for the newly saved file. **Key delivered** means Triwarden sent the key to the launch helper. Try an operation that uses the provider, then select **Works with new key** if it succeeds. Paused tools stay paused until you choose **Resume Tool**.
+
+To continue later, open either key and choose **Check Tools…**. Only the latest check is kept in memory. Locking the vault clears the check and keeps your saved settings. If the replacement fails, you can rotate back to the old key while it still works. Check the full list first, as the replacement might already be in use by other tools.
+
+After locking the vault, you can still re-export a reference file from the tool’s menu in **Secrets** with **Save .env References…**.
+
+Check other devices and services before revoking the old key with your provider. Triwarden cannot revoke it for you.
 
 ## Remove a key
 

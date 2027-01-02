@@ -67,10 +67,8 @@ extension VaultItem {
 extension SecretsProfile {
     /// Environment variables through which this exact API-key field is provided by the saved tool.
     func variables(using item: VaultItem) -> [String] {
-        bindings.compactMap { binding in
-            binding.accountID == item.accountId && binding.itemID == item.id &&
-                binding.field == .hidden(APIKeyTemplate.keyField) ? binding.variable : nil
-        }
+        let reference = ToolBrowserIndex.Reference(account: item.accountId, item: item.id)
+        return bindings.filter(reference.matchesAPIKey).map(\.variable)
     }
 }
 
@@ -82,6 +80,83 @@ struct ToolLaunchReference: Identifiable {
     var suggestedName: String? = nil
     var suggestedDirectory: String? = nil
     var id: String { accountID + "|" + itemID + "|" + (toolName ?? "new") }
+}
+
+/// The guide keeps only references. A saved tool must still match the current choice at
+/// every step, even if another window edits its settings while the guide is open.
+struct ToolGuideSelection {
+    private(set) var reference: ToolLaunchReference?
+    var toolID: String?
+    var launchConfirmed = false
+
+    init(reference: ToolLaunchReference? = nil, profiles: [SecretsProfile] = []) {
+        self.reference = reference
+        let matches = profiles.filter(accepts)
+        if matches.count == 1 { toolID = matches[0].name }
+    }
+
+    func accepts(_ profile: SecretsProfile) -> Bool {
+        guard let reference else { return true }
+        let bindings = profile.bindings
+        guard bindings.contains(where: {
+            $0.accountID == reference.accountID && $0.itemID == reference.itemID &&
+                $0.field == .hidden(APIKeyTemplate.keyField)
+        }) else { return false }
+        // An .env import chooses all the keys and their variable names together.
+        return reference.initialBindings.allSatisfy { bindings.contains($0) }
+    }
+
+    func target(in index: ToolBrowserIndex) -> ToolBrowserIndex.Entry? {
+        guard let entry = index.entries.first(where: { $0.id == toolID && accepts($0.profile) }) else { return nil }
+        if let reference, entry.availability == .ready {
+            // Another client can replace a Secure Note with a login containing the same field.
+            // Keep unavailable entries for the repair UI, but don't launch a different item type.
+            let selected = entry.profile.bindings.filter {
+                ($0.accountID == reference.accountID && $0.itemID == reference.itemID) || reference.initialBindings.contains($0)
+            }
+            guard selected.allSatisfy({ index.item(for: $0)?.isAPIKey == true }) else { return nil }
+        }
+        return entry
+    }
+
+    /// The setup form lets the user review and save a different key or project.
+    mutating func saved(_ profile: SecretsProfile) {
+        if reference == nil || !accepts(profile) {
+            let fromImport = reference?.initialBindings.isEmpty == false
+            reference = .init(accountID: profile.accountID, itemID: profile.itemID,
+                              initialBindings: fromImport ? profile.bindings : [])
+        }
+        toolID = profile.name
+        launchConfirmed = false
+    }
+}
+
+/// Classify the approved vault field itself. A variable called API_KEY can hold a
+/// login password, and a custom field called Password is still a custom field.
+enum ToolCredentialSource: Equatable {
+    case apiKey
+    case loginPassword
+    case hidden(String)
+
+    init(field: SecretSelector, isAPIKey: Bool) {
+        switch field {
+        case .password: self = .loginPassword
+        case .hidden(let name):
+            self = isAPIKey && name == APIKeyTemplate.keyField ? .apiKey : .hidden(name)
+        }
+    }
+
+    var label: String {
+        switch self {
+        case .apiKey: String(localized: "API Key")
+        case .loginPassword: String(localized: "Login password")
+        case .hidden(let name): String(localized: "Hidden field “\(name)”")
+        }
+    }
+
+    static func allowsCompactApproval(_ sources: [Self], verifiedLauncher: Bool) -> Bool {
+        verifiedLauncher && sources == [.apiKey]
+    }
 }
 
 /// The only shared credential information is the chosen key's identity. Each tool starts
@@ -135,15 +210,19 @@ struct ToolSetupBatch {
 
 /// Names only. Match the exact vault, item and hidden field, including additional keys and paused tools.
 enum ToolRemovalImpact {
+    static func affected(by keys: Set<ToolBrowserIndex.Reference>, in profiles: [SecretsProfile]) -> [SecretsProfile] {
+        profiles.filter { profile in
+            profile.bindings.contains {
+                $0.field == .hidden(APIKeyTemplate.keyField) && keys.contains(.init(account: $0.accountID, item: $0.itemID))
+            }
+        }
+    }
+
     static func message(_ original: String, removing items: [VaultItem], profiles: [SecretsProfile], permanent: Bool) -> String {
         guard !profiles.isEmpty else { return original }
         let keys = Set(items.filter(\.isAPIKey).map { ToolBrowserIndex.Reference(account: $0.accountId, item: $0.id) })
         guard !keys.isEmpty else { return original }
-        let affected = profiles.filter { profile in
-            profile.bindings.contains {
-                $0.field == .hidden(APIKeyTemplate.keyField) && keys.contains(.init(account: $0.accountID, item: $0.itemID))
-            }
-        }.sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
+        let affected = affected(by: keys, in: profiles).sorted { $0.title.localizedStandardCompare($1.title) == .orderedAscending }
         guard !affected.isEmpty else { return original }
         let titles = Dictionary(grouping: affected, by: \.title)
         var lines = affected.prefix(4).map { tool in

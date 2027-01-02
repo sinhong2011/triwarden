@@ -7,6 +7,7 @@ struct EnvReferenceExport: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
     let profile: SecretsProfile
+    var rotationID: UUID?
     @State private var savedURL: URL?
     @State private var error: String?
     #if DEBUG
@@ -91,7 +92,6 @@ struct EnvReferenceExport: View {
             guard model.secrets.profiles.first(where: { $0.name == profile.name }) == profile else {
                 throw SecretsFailure(String(localized: "The tool settings changed. Close this window and open it again from Secrets."))
             }
-            let references = try EnvReferenceFile(profile: profile)
             let panel = NSSavePanel()
             panel.title = String(localized: "Save .env References")
             panel.message = String(localized: "This file contains key references, not key values. Use a name that ends with .env.triwarden.")
@@ -110,8 +110,14 @@ struct EnvReferenceExport: View {
             _ = try EnvReferenceFile.launchCommand(for: url)
             let access = url.startAccessingSecurityScopedResource()
             defer { if access { url.stopAccessingSecurityScopedResource() } }
-            // The picker confirms the destination. Only reference metadata reaches this write.
-            try Data(references.text.utf8).write(to: url, options: .atomic)
+            // The picker can stay open across a lock, sync or tool edit.
+            guard model.isUnlocked, model.secrets.profiles.contains(profile) else { throw KeyRotation.changed }
+            let write = { (data: Data) in try data.write(to: url, options: .atomic) }
+            if let rotationID {
+                try model.secrets.exportRotatedReferences(profile, rotationID: rotationID, to: url, write: write)
+            } else {
+                try write(Data(EnvReferenceFile(profile: profile).text.utf8))
+            }
             savedURL = url
         } catch { self.error = error.localizedDescription }
     }

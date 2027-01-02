@@ -42,6 +42,7 @@ struct SecretsApprovalView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Group {
                     if prompt.isPractice { Text("Allow the practice tool to use a sample key?") }
+                    else if hasOtherFields { Text("Start \(Text(verbatim: prompt.request.profile.title)) with these credentials?") }
                     else { Text("Start \(Text(verbatim: prompt.request.profile.title)) with your keys?") }
                 }.font(.system(size: 17, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
@@ -69,31 +70,50 @@ struct SecretsApprovalView: View {
         return accounts.count == 1 ? accounts.first : nil
     }
 
+    private var hasOtherFields: Bool { requestedKeys.contains { $0.source != .apiKey } }
+
     private var keysGroup: some View {
-        group(requestedKeys.count == 1 ? "1 key" : "\(requestedKeys.count) keys", note: prompt.isPractice ? nil : sharedAccount.map { String(localized: "From \($0)") }) {
+        let title: LocalizedStringKey = hasOtherFields ? "Credentials" : (requestedKeys.count == 1 ? "1 key" : "\(requestedKeys.count) keys")
+        return group(title, note: prompt.isPractice ? nil : sharedAccount.map { String(localized: "From \($0)") }) {
             ForEach(requestedKeys) { credential in
                 HStack(spacing: 12) {
                     Image(systemName: "key.fill").font(.system(size: 11, weight: .medium)).foregroundStyle(.secondary)
                         .frame(width: 28, height: 28)
                         .background(.primary.opacity(0.05), in: .rect(cornerRadius: 8, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(verbatim: credential.name).font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
-                        if sharedAccount == nil {
-                            Text(verbatim: credential.account).font(.system(size: 11)).foregroundStyle(.secondary)
-                                .lineLimit(1).truncationMode(.middle)
-                        }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                    Text(verbatim: credential.variable)
+                        .accessibilityHidden(true)
+                    let source = credentialSource(credential)
+                    let variable = Text(verbatim: credential.variable)
                         .font(.system(size: 11, weight: .medium, design: .monospaced)).foregroundStyle(.secondary)
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(.primary.opacity(0.05), in: .rect(cornerRadius: 6, style: .continuous))
-                        .lineLimit(1).fixedSize()
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            source.frame(minWidth: 160, maxWidth: .infinity, alignment: .leading)
+                            variable.fixedSize()
+                        }
+                        VStack(alignment: .leading, spacing: 6) {
+                            source
+                            variable.fixedSize(horizontal: false, vertical: true)
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
                 .padding(.horizontal, 12).padding(.vertical, 10)
                 .accessibilityElement(children: .combine)
                 if credential.id != requestedKeys.last?.id { Divider().opacity(0.4).padding(.leading, 52) }
             }
         }
+    }
+
+    private func credentialSource(_ credential: SecretsController.Prompt.Credential) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(verbatim: credential.name).font(.system(size: 13, weight: .medium))
+            if !prompt.isPractice {
+                Text(verbatim: credential.source.label).font(.system(size: 12, weight: .medium))
+            }
+            if sharedAccount == nil {
+                Text(verbatim: credential.account).font(.system(size: 11)).foregroundStyle(.secondary)
+            }
+        }.fixedSize(horizontal: false, vertical: true)
     }
 
     private var commandGroup: some View {
@@ -136,7 +156,7 @@ struct SecretsApprovalView: View {
     private var caveats: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("A terminal or an AI agent may have asked for this launch. Allow it only if you just started it.", systemImage: "info.circle")
-            Text("The tool and anything it starts can read and keep these keys. Locking Triwarden can't take them back, and approving doesn't check the project's code.")
+            Text("The tool and anything it starts can read and keep these credentials. Locking Triwarden can't take them back, and approving doesn't check the project's code.")
                 .padding(.leading, 20)
         }
         .font(.system(size: 11)).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -215,7 +235,8 @@ struct SecretsApprovalView: View {
 
     private var requestedKeys: [SecretsController.Prompt.Credential] {
         if !prompt.credentials.isEmpty { return prompt.credentials }
-        return [.init(name: prompt.credential, account: prompt.account, field: prompt.request.profile.field.label,
+        return [.init(name: prompt.credential, account: prompt.account,
+                      source: .init(field: prompt.request.profile.field, isAPIKey: prompt.isPractice),
                       variable: prompt.request.profile.variable)]
     }
 

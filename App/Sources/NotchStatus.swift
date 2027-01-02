@@ -331,6 +331,7 @@ final class NotchStatusController {
 
     static func items(_ model: AppModel) -> [NotchAccessItem] {
         let profiles = Dictionary(model.secrets.profiles.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
+        let titles = ToolBrowserIndex.accessTitles(model.secrets.profiles)
         // Name the account only when there is more than one to tell apart.
         let several = model.sessions.count > 1
         func account(_ ids: [String]) -> String? {
@@ -344,7 +345,7 @@ final class NotchStatusController {
             let count = profile?.bindings.count ?? 0
             let keys = count == 1 ? String(localized: "1 key") : count > 1 ? String(localized: "\(count) keys") : nil
             return NotchAccessItem(source: .tool(grant.id), symbol: profile.map(ToolGlyph.symbol) ?? "terminal",
-                                   title: profile?.title ?? String(localized: "Unavailable tool"),
+                                   title: titles[grant.tool] ?? String(localized: "Unavailable tool"),
                                    detail: [grant.caller.label, keys].compactMap { $0 }.joined(separator: " · "),
                                    expires: grant.deadline.map { Date.now.addingTimeInterval(Self.seconds(ContinuousClock.now.duration(to: $0))) },
                                    account: account(profile?.bindings.map(\.accountID) ?? []))

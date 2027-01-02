@@ -31,6 +31,7 @@ enum Snapshot {
         // Same email and cipher ID on different servers. Keep the long, single-vault list too.
         let multiple = AppModel()
         multiple.previewUnlocked = true
+        multiple.phase = .vault
         multiple.setPreviewAccounts(model.accounts + [SavedAccount(id: "work", email: "alex@example.com",
             serverKind: "selfHosted", serverURL: "https://work.example.org", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")])
         multiple.items = Array(ToolsPreviewFixture.realKeys.prefix(2)) + ToolsPreviewFixture.realKeys.map { key in
@@ -41,6 +42,17 @@ enum Snapshot {
         let selection = ToolBrowserIndex.Reference(account: "work", item: "real-anthropic")
         let profiles = ToolsPreviewFixture.profiles(64)
         let real = ToolsPreviewFixture.realTools
+        let rotate = KeyRotation(source: .init(account: "demo", item: "real-openai"), profiles: real)
+        var newKey = VaultItem(id: "replacement", accountId: "demo", kind: .note, name: "OpenAI · January",
+                               username: nil, host: nil, password: nil, totp: nil, notes: nil, favorite: false)
+        newKey.customFields = ToolsPreviewFixture.realKeys[1].customFields
+        newKey.customFields[0].value = "replacement-fixture-only"
+        let replacement = ToolBrowserIndex.Reference(account: newKey.accountId, item: newKey.id)
+        let rotationModel = AppModel()
+        rotationModel.setPreviewAccounts(model.accounts)
+        rotationModel.previewUnlocked = true
+        rotationModel.phase = .vault
+        rotationModel.items = ToolsPreviewFixture.realKeys + [newKey]
         let reference = ToolLaunchReference(accountID: real[0].accountID, itemID: real[0].itemID)
         let sharedKey = ToolBrowserIndex.Reference(account: reference.accountID, item: reference.itemID)
         let programs: Set<ToolLaunchRecipe> = [.claudeCode, .aider, .opencode]
@@ -90,6 +102,33 @@ enum Snapshot {
                 ("workflow-multiple", AnyView(picker), CGSize(width: 500, height: 584)),
                 ("workflow-multiple-step", AnyView(ToolLaunchSetup(reference: reference, batch: batch)), CGSize(width: 640, height: 720)),
             ]
+            let accountChoice = CommandPalette(close: {}, initialQuery: "@alex@example.com OpenAI")
+            views.append(("palette-accounts", AnyView(accountChoice.environment(multiple)), CGSize(width: 740, height: 264)))
+            if let changes = try? rotate.replacing(with: replacement, in: real) {
+                let size = CGSize(width: 610, height: 540)
+                var check = KeyRotation.Progress(source: rotate.source, replacement: replacement, tools: changes)
+                for (index, tool) in changes.prefix(2).enumerated() {
+                    check.recordDelivery(of: tool, revision: (try? tool.revision()) ?? "")
+                    check.setConfirmed(index == 0, for: tool.name)
+                }
+                let review = KeyRotationSheet(review: rotate, previewReplacement: replacement)
+                let test = KeyRotationSheet(review: rotate, previewProgress: check)
+                views.append(("rotation-start", AnyView(KeyRotationSheet(review: rotate).environment(rotationModel)), size))
+                views.append(("rotation-review", AnyView(review.environment(rotationModel)), size))
+                views.append(("rotation-test", AnyView(test.environment(rotationModel)), size))
+                if let tool = changes.first(where: \.enabled) {
+                    var fileCheck = check
+                    try? fileCheck.useReferenceFile(true, for: tool)
+                    let reexport = KeyRotationSheet(review: rotate, previewProgress: fileCheck)
+                    views.append(("rotation-reference", AnyView(reexport.environment(rotationModel)), size))
+                }
+                for tool in changes {
+                    check.recordDelivery(of: tool, revision: (try? tool.revision()) ?? "")
+                    check.setConfirmed(true, for: tool.name)
+                }
+                let done = KeyRotationSheet(review: rotate, previewProgress: check)
+                views.append(("rotation-done", AnyView(done.environment(rotationModel)), size))
+            }
             if var completed = batch, var skipped = batch {
                 completed.advance(saved: real[0].name)
                 completed.advance(saved: real[4].name)
@@ -280,6 +319,8 @@ enum Snapshot {
                 ("ten-minutes", .darkAqua, CGSize(width: 600, height: 800), false, false, 48),
                 ("until-lock", .aqua, CGSize(width: 600, height: 800), false, false, 42),
                 ("unverified-caller", .aqua, CGSize(width: 600, height: 720), false, false, 60),
+                ("login-password", .aqua, CGSize(width: 540, height: 520), false, false, 60),
+                ("hidden-field", .darkAqua, CGSize(width: 540, height: 720), false, false, 60),
                 ("multi-key", .darkAqua, CGSize(width: 600, height: 920), false, false, 60),
                 ("multi-key-light", .aqua, CGSize(width: 600, height: 920), false, false, 60)
             ]
@@ -289,7 +330,12 @@ enum Snapshot {
                     variable: "ANTHROPIC_API_KEY", executable: "/usr/bin/env", // capture needs a file that exists on every Mac
                     arguments: long ? ["node", "./packages/development-assistant/scripts/run-local-agent-with-project-configuration.mjs", "--project", "/Users/alex/Projects/assistant/experiments/customer-support-and-document-search", ""] : ["claude"],
                     directory: "/tmp", displayName: long ? nil : "Claude Code")
-                if name.hasPrefix("multi-key") {
+                if name == "login-password" || name == "hidden-field" {
+                    profile = SecretsProfile(name: "deploy", accountID: "synthetic", itemID: "synthetic",
+                        field: name == "login-password" ? .password : .hidden("Production deployment token"),
+                        variable: name == "login-password" ? "API_KEY" : String(repeating: "PROJECT_", count: 15) + "API_KEY",
+                        executable: "/usr/bin/env", arguments: ["deploy"], directory: "/tmp", displayName: "Deploy")
+                } else if name.hasPrefix("multi-key") {
                     profile = SecretsProfile(name: "storefront-dev", accountID: "synthetic", itemID: "synthetic", field: .hidden("api-key"),
                         variable: "STRIPE_SECRET_KEY", executable: "/usr/bin/env", arguments: ["pnpm", "run", "dev"], directory: "/tmp",
                         displayName: "Storefront dev server",
@@ -297,17 +343,21 @@ enum Snapshot {
                                              .init(accountID: "synthetic", itemID: "third", field: .hidden("api-key"), variable: "RESEND_API_KEY")])
                 }
                 let request = SecretsRunRequest(profile: profile, revision: try profile.revision(), launch: try LaunchIdentity.capture(profile))
+                let account = "alex@example.com · vault.example.com"
+                let names: [String]
+                if name.hasPrefix("multi-key") { names = ["Stripe · test mode", "Supabase · service role", "Resend"] }
+                else if profile.name == "deploy" { names = ["GitHub · work"] }
+                else { names = [long ? "Development API credential for the local documentation and customer support assistant" : "Anthropic · personal"] }
+                let credentials = zip(profile.bindings, names).map { binding, title in
+                    SecretsController.Prompt.Credential(name: title, account: account,
+                        source: .init(field: binding.field, isAPIKey: profile.name != "deploy"), variable: binding.variable)
+                }
                 let prompt = SecretsController.Prompt(request: request,
-                    credential: long ? "Development API credential for the local documentation and customer support assistant" : "Anthropic · personal",
-                    account: "alex@example.com · vault.example.com", helper: "/Applications/Triwarden.app/Contents/MacOS/tw",
+                    credential: names[0], account: account, helper: "/Applications/Triwarden.app/Contents/MacOS/tw",
                     deadline: .now.advanced(by: .seconds(seconds)),
                     caller: name == "unverified-caller" ? nil : SecretsCallerIdentity(pid: 1234, uid: 501, startedSeconds: 1,
                         startedMicros: 0, codeHash: Data([1]), path: "/bin/zsh"),
-                    credentials: name.hasPrefix("multi-key") ? [
-                        .init(name: "Stripe · test mode", account: "alex@example.com · vault.example.com", field: "api-key", variable: "STRIPE_SECRET_KEY"),
-                        .init(name: "Supabase · service role", account: "alex@example.com · vault.example.com", field: "api-key", variable: "SUPABASE_SERVICE_ROLE_KEY"),
-                        .init(name: "Resend", account: "alex@example.com · vault.example.com", field: "api-key", variable: "RESEND_API_KEY")
-                    ] : [])
+                    credentials: credentials)
                 render(SecretsApprovalView(prompt: prompt, authenticating: busy, deny: {}, allow: { _ in },
                     initialDuration: name == "ten-minutes" ? .tenMinutes : name == "until-lock" ? .untilLock : .once)
                     .environment(\.colorScheme, appearance == .darkAqua ? .dark : .light),

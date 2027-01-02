@@ -96,10 +96,16 @@ struct ToolLaunchesPane: View {
             if wants { model.wantsToolsSearchFocus = false; compactDetail = false; searchFocused = true }
         }
         .onChange(of: model.requestedToolSelection, initial: true) { _, name in
-            guard let name, profiles.contains(where: { $0.name == name }) else { return }
-            query = ""; filter = .all; selected = name; compactDetail = true
+            guard let name else { return }
             model.requestedToolSelection = nil
+            guard profiles.contains(where: { $0.name == name }) else {
+                model.flash(String(localized: "Unavailable tool"))
+                return
+            }
+            searchFocused = false
+            query = ""; filter = .all; selected = name; compactDetail = true
         }
+        .onChange(of: model.showingHelperSetup) { _, showing in if !showing { helperCheck += 1 } }
         .onChange(of: compactDetail) { _, showing in if !showing { listFocused = true } }
         .task(id: helperCheck) {
             #if DEBUG
@@ -355,8 +361,10 @@ struct ToolLaunchesPane: View {
                         Text("Add the alias to ~/.zshrc, then type its name.").font(.system(size: 11)).foregroundStyle(.secondary)
                     }
                     Spacer(minLength: 8)
-                    Text(verbatim: SavedToolCommands.aliasName(entry.profile))
+                    let alias = SavedToolCommands.aliasName(entry.profile, in: profiles)
+                    Text(verbatim: alias)
                         .font(.system(size: 12, design: .monospaced)).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled).help(alias)
                     Button("Copy Alias") { copyAlias(entry.profile) }.buttonStyle(.appSecondarySmall).fixedSize()
                         .accessibilityIdentifier("copyToolAlias")
                 }
@@ -474,7 +482,7 @@ struct ToolLaunchesPane: View {
                 }
                 detailRow("Folder", Self.abbreviated(entry.profile.directory))
                 detailRow("Account", Array(Set(entry.keys.map { keyAccountSummary($0) })).sorted().joined(separator: "\n"))
-                detailRow("Alias line", (try? SavedToolCommands.alias(entry.profile)) ?? "", last: true)
+                detailRow("Alias line", (try? SavedToolCommands.alias(entry.profile, in: profiles)) ?? "", last: true)
             }
             .background(Color.panel, in: .rect(cornerRadius: 14, style: .continuous))
             .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Color.panelEdge))
@@ -576,6 +584,7 @@ struct ToolLaunchesPane: View {
             Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange)
             Text(verbatim: error).font(.system(size: 12)).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 0)
+            Button("Retry") { model.secrets.retryLoadingTools() }.buttonStyle(.appSecondarySmall)
             Button("Reset Setups…") { resetting = true }.buttonStyle(.appSecondarySmall)
         }.padding(.horizontal, 18).padding(.bottom, 14)
     }
@@ -587,7 +596,7 @@ struct ToolLaunchesPane: View {
     }
     private func copyAlias(_ profile: SecretsProfile) {
         do {
-            model.copyPlain(try SavedToolCommands.alias(profile))
+            model.copyPlain(try SavedToolCommands.alias(profile, in: profiles))
             model.flash(String(localized: "Alias copied. Add it to ~/.zshrc, then open a new terminal."))
         } catch { model.flash(error.localizedDescription) }
     }

@@ -1,74 +1,6 @@
 import Foundation
 import TriCrypto
 
-/// What the palette's query asks for: plain words, plus scopes —
-/// `>` (commands only), `#folder`, `@account` and `type:` (`login:`, `card:`, `note:`, `identity:`, `ssh:`).
-/// A `#…` or `@…` that names no folder or account stays part of the text, so searching for "@gmail" still works.
-struct PaletteQuery: Equatable {
-    var text = ""
-    var commandsOnly = false
-    /// A folder path (as the sidebar shows it).
-    var folder: String?
-    /// An account id.
-    var account: String?
-    var kind: VaultItem.Kind?
-
-    /// One scope, as a chip; `token` is the text it was typed as.
-    struct Scope: Identifiable, Equatable {
-        var id: String { token }
-        let label: String
-        let symbol: String
-        let token: String
-    }
-    private(set) var scopes: [Scope] = []
-
-    static let kinds: [String: VaultItem.Kind] = [
-        "login": .login, "logins": .login, "card": .card, "cards": .card, "note": .note, "notes": .note,
-        "identity": .identity, "identities": .identity, "ssh": .sshKey, "key": .sshKey, "keys": .sshKey,
-    ]
-
-    init(_ raw: String, folders: [String] = [], accounts: [(id: String, email: String)] = []) {
-        var s = raw.trimmingCharacters(in: .whitespaces)
-        if s.hasPrefix(">") {
-            commandsOnly = true
-            s.removeFirst()
-            scopes.append(Scope(label: String(localized: "Commands"), symbol: "command", token: ">"))
-        }
-        var words: [String] = []
-        for token in s.split(separator: " ").map(String.init) {
-            let body = String(token.dropFirst())
-            if token.count > 1, token.hasPrefix("#"), folder == nil,
-               let path = folders.first(where: { Self.fold($0).hasPrefix(Self.fold(body)) })
-                ?? folders.first(where: { Self.fold($0).contains(Self.fold(body)) }) {
-                folder = path
-                scopes.append(Scope(label: path, symbol: "folder", token: token))
-            } else if token.count > 1, token.hasPrefix("@"), account == nil,
-                      let match = accounts.first(where: { Self.fold($0.email).hasPrefix(Self.fold(body)) })
-                        ?? accounts.first(where: { Self.fold($0.email).contains(Self.fold(body)) }) {
-                account = match.id
-                scopes.append(Scope(label: match.email, symbol: "person.crop.circle", token: token))
-            } else if token.count > 1, token.hasSuffix(":"), kind == nil, let k = Self.kinds[token.dropLast().lowercased()] {
-                kind = k
-                scopes.append(Scope(label: k.paletteLabel, symbol: k.paletteSymbol, token: token))
-            } else {
-                words.append(token)
-            }
-        }
-        text = words.joined(separator: " ")
-    }
-
-    /// Whether an item is inside the scopes (the text is ranked separately).
-    func admits(_ item: VaultItem) -> Bool {
-        if let kind, item.kind != kind { return false }
-        if let account, item.accountId != account { return false }
-        if let folder, !(item.folderName == folder || item.folderName?.hasPrefix(folder + "/") == true) { return false }
-        return true
-    }
-
-    /// Case and accent blind, for matching.
-    static func fold(_ s: String) -> String { s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: .current) }
-}
-
 /// Orders items for a query: an exact name, then the name's start, a word's start, the website, anywhere in the name,
 /// the username, every word somewhere, and last a loose match ("gthb" → GitHub).
 enum PaletteRank {
@@ -200,35 +132,5 @@ enum PaletteCreate {
         let host = String(bare.split(separator: "/").first ?? Substring(bare))
         let name = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
         return EditItemSheet.Prefill(name: name, uri: "https://" + host)
-    }
-}
-
-extension VaultItem.Kind {
-    var paletteLabel: String {
-        switch self {
-        case .unsupported: String(localized: "Unsupported item")
-        case .login: String(localized: "Logins")
-        case .note: String(localized: "Secure Notes")
-        case .card: String(localized: "Cards")
-        case .identity: String(localized: "Identities")
-        case .sshKey: String(localized: "SSH Keys")
-        case .bankAccount: String(localized: "Bank Accounts")
-        case .driversLicense: String(localized: "Driver's Licences")
-        case .passport: String(localized: "Passports")
-        }
-    }
-
-    var paletteSymbol: String {
-        switch self {
-        case .unsupported: "questionmark.square"
-        case .login: "key"
-        case .note: "note.text"
-        case .card: "creditcard"
-        case .identity: "person.crop.rectangle"
-        case .sshKey: "terminal"
-        case .bankAccount: "building.columns"
-        case .driversLicense: "car"
-        case .passport: "globe.americas"
-        }
     }
 }
