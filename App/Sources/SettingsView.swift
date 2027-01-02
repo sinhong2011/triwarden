@@ -467,7 +467,7 @@ private struct GeneralSettings: View {
                     get: { IconStore.enabled },
                     set: { on in
                         UserDefaults.standard.set(on, forKey: Pref.showIcons)
-                        if !on { IconStore.shared.clear() }
+                        if on { IconStore.shared.reload() } else { IconStore.shared.clear() }
                     }))
             } footer: {
                 Text("Icons come from your own server (or Bitwarden for bitwarden.com accounts), so no one else learns which sites you use. Cached icons are encrypted.")
