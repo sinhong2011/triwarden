@@ -36,6 +36,33 @@ import TriCrypto
         #expect(patched["lastKnownRevisionDate"] as? String == original["revisionDate"] as? String)
     }
 
+    @Test func loginEditsNeverCollapseTheWebsiteListToItsLegacyMirror() throws {
+        let site = "https://login.example.org"
+        let extra = site + "/work"
+        let encrypted = try EncString.encrypt(Data(site.utf8), with: key).description
+        let second = try EncString.encrypt(Data(extra.utf8), with: key).description
+        let raw = try JSONSerialization.data(withJSONObject: [
+            "id": "known", "type": 1, "name": "encrypted",
+            "login": ["uri": encrypted, "uris": [["uri": encrypted, "match": 3], ["uri": second]]]
+        ] as [String: Any])
+        func patched(_ edit: CipherEdit) throws -> [String] {
+            let data = try CipherEditor.updatedCipher(raw: raw, edit: edit, key: key)
+            let body = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+            let login = try #require(body["login"] as? [String: Any])
+            #expect(login["uri"] == nil)
+            let rows = try #require(login["uris"] as? [[String: Any]])
+            return try rows.map { row in
+                let value = try #require(row["uri"] as? String)
+                return try EncString(value).decryptString(with: key)
+            }
+        }
+        var combined = CipherEdit()
+        combined.uris = [extra, site]
+        #expect(try patched(combined) == [extra, site])
+        #expect(try patched(CipherEdit(notes: "Only a note")) == [site, extra])
+        #expect(try patched(CipherEdit(uri: "")) == [extra])
+    }
+
     /// Issue #294: Bitwarden's cloud returns the fields again as a `data` blob and prefers it over `login` on save, so
     /// sending it back answered 200 while keeping the old password and passkey.
     @Test func editsNeverSendTheServersDataBlobBack() throws {

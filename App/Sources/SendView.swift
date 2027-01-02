@@ -2,6 +2,15 @@ import SwiftUI
 import UniformTypeIdentifiers
 import VaultwardenAPI
 
+extension SendItem {
+    struct Reference: Hashable {
+        let accountID: String
+        let sendID: String
+    }
+
+    var reference: Reference { .init(accountID: accountId, sendID: id) }
+}
+
 /// Sidebar › Send: share text or a file through an end-to-end encrypted link that expires.
 struct SendsPane: View {
     @Environment(AppModel.self) private var model
@@ -65,13 +74,13 @@ struct SendsPane: View {
 
                 ScrollView {
                     LazyVStack(spacing: 2) {
-                        ForEach(scopedSends) { send in
-                            SendRow(send: send, selected: send.id == model.selectedSendID && !model.composingSend && model.editingSend == nil,
+                        ForEach(scopedSends, id: \.reference) { send in
+                            SendRow(send: send, selected: send.reference == model.selectedSendReference && !model.composingSend && model.editingSend == nil,
                                     highlight: query)
-                                .onTapGesture { model.closeSendComposer(); model.selectedSendID = send.id }
+                                .onTapGesture { model.closeSendComposer(); model.selectedSendReference = send.reference }
                                 .accessibilityElement(children: .combine)
-                                .accessibilityAddTraits(send.id == model.selectedSendID ? [.isButton, .isSelected] : .isButton)
-                                .accessibilityAction { model.closeSendComposer(); model.selectedSendID = send.id }
+                                .accessibilityAddTraits(send.reference == model.selectedSendReference ? [.isButton, .isSelected] : .isButton)
+                                .accessibilityAction { model.closeSendComposer(); model.selectedSendReference = send.reference }
                                 .transition(.opacity.combined(with: .scale(scale: 0.96)))
                                 .appContextMenu(model.sendContextActions(send))
                         }
@@ -99,11 +108,11 @@ struct SendsPane: View {
 
             Group {
                 if model.composingSend || model.editingSend != nil {
-                    SendComposer(editing: model.editingSend)
-                        .id(model.editingSend?.id ?? model.newSendNonce.uuidString)
+                    SendComposer(editing: model.editingSend, requestID: model.newSendNonce)
+                        .id(model.newSendNonce)
                         .transition(.opacity.combined(with: .offset(y: 8)))
-                } else if let send = model.sends.first(where: { $0.id == model.selectedSendID }) {
-                    SendDetail(send: send).id(send.id)
+                } else if let send = model.selectedSend {
+                    SendDetail(send: send).id(send.reference)
                         .transition(.opacity.combined(with: .offset(y: 8)))
                 } else {
                     VStack(spacing: 14) {
@@ -140,9 +149,9 @@ struct SendsPane: View {
     /// What the right panel is showing: changes whenever it should cross over to something else.
     private var rightPanelKey: String {
         if model.composingSend || model.editingSend != nil {
-            "composer-\(model.editingSend?.id ?? model.newSendNonce.uuidString)"
-        } else if let send = model.sends.first(where: { $0.id == model.selectedSendID }) {
-            "send-\(send.id)"
+            "composer-\(model.newSendNonce.uuidString)"
+        } else if let send = model.selectedSend {
+            "send-\(send.accountId)-\(send.id)"
         } else {
             "empty"
         }
@@ -155,12 +164,7 @@ struct SendsPane: View {
     private var emptyAreaActions: [ActionMenuEntry] {
         func newSend(_ kind: SendComposer.Kind, _ title: String) -> ActionMenuEntry {
             ActionMenuEntry(title: title, symbol: "paperplane", enabled: !model.composingSend && model.editingSend == nil) {
-                model.sendContextAccountIDs = nil
-                model.newSendKind = kind
-                model.newSendNonce = UUID()
-                model.editingSend = nil
-                model.composingSend = true
-                model.expiredSendsOnly = false
+                model.composeNewSend(kind: kind)
             }
         }
         return [
@@ -417,7 +421,7 @@ struct SendCreatedSheet: View {
         .frame(width: 520)
         .background(Color.windowBase)
         .interactiveDismissDisabled()
-        .onDisappear { model.createdSend = nil }
+        .onDisappear { if model.createdSend?.id == created.id { model.createdSend = nil } }
     }
 }
 
@@ -731,6 +735,7 @@ struct SendComposer: View {
     @Environment(AppModel.self) private var model
     /// Set to change an existing Send (same link) instead of making a new one.
     var editing: SendItem?
+    var requestID: UUID? = nil
     /// Snapshots only: open a new Send with the expiry controls already unfolded, so their date field is in the
     /// render.
     var opensExpiry = false
@@ -753,13 +758,16 @@ struct SendComposer: View {
     @State private var password = ""
     @State private var hideEmail = false
     @State private var notes = ""
-    @State private var accountId: String?
     @State private var picking = false
     @State private var saving = false
     @State private var showGenerator = false
     @State private var dropTargeted = false
 
     private var destinationSessions: [AccountSession] { model.sessions.filter { model.sendContextAccountIDs?.contains($0.id) ?? true } }
+    private var current: Bool { requestID == model.newSendNonce }
+    private var destination: Binding<String?> {
+        Binding(get: { model.sendDestinationAccountID }, set: { if current { model.sendDestinationAccountID = $0 } })
+    }
 
     /// What the closed disclosure says: the date the link stops working, in the app's own words.
     private var expirationSummary: String {
@@ -793,18 +801,18 @@ struct SendComposer: View {
     }
 
     private var ready: Bool {
-        accountId != nil && !name.trimmingCharacters(in: .whitespaces).isEmpty && (kind == .text ? !text.isEmpty : (file != nil || editing != nil))
+        current && destinationSessions.contains { $0.id == model.sendDestinationAccountID }
+            && !name.trimmingCharacters(in: .whitespaces).isEmpty && (kind == .text ? !text.isEmpty : (file != nil || editing != nil))
     }
 
     private func dismiss() {
+        guard current else { return }
         model.closeSendComposer()
     }
 
     private func prefill() {
         guard let send = editing else {
             kind = model.newSendKind
-            if let ids = model.sendContextAccountIDs { accountId = ids.count == 1 ? ids.first : nil }
-            else { accountId = model.defaultAccountId }
             if opensExpiry { expires = true; showExpiry = true }
             // "Share by Link…" from an item: its name and fields, hidden until the recipient reveals them. No
             // password: the link is a bearer token for a real secret, but pre-filling one would be a decision the
@@ -814,7 +822,6 @@ struct SendComposer: View {
                 name = prefill.name
                 text = prefill.text
                 hideText = true
-                if let id = prefill.accountId, destinationSessions.contains(where: { $0.id == id }) { accountId = id }
             }
             return
         }
@@ -827,7 +834,6 @@ struct SendComposer: View {
         deletionDate = send.deletionDate ?? deletionDate
         if let expiration = send.expirationDate { expires = true; showExpiry = true; self.expiration = expiration }
         if let max = send.maxAccessCount { limitViews = true; maxViews = max }
-        accountId = send.accountId
     }
 
     var body: some View {
@@ -845,10 +851,11 @@ struct SendComposer: View {
                             .accessibilityLabel(Text("Type"))
                             .frame(maxWidth: 260)
                         Spacer()
-                        if editing == nil && destinationSessions.count > 1 {
-                            SoftMenu(options: [(nil, String(localized: "Choose an account…"))] + destinationSessions.map { (String?.some($0.id), $0.account.email) }, selection: $accountId,
+                        if editing == nil && (destinationSessions.count > 1 || (!destinationSessions.isEmpty && model.sendDestinationAccountID == nil)) {
+                            SoftMenu(options: [(nil, String(localized: "Choose an account…"))] + destinationSessions.map { (String?.some($0.id), $0.account.email) }, selection: destination,
                                      accessibilityLabel: "Account")
                                 .frame(maxWidth: 240)
+                                .disabled(saving)
                         }
                     }
                     }
@@ -1028,6 +1035,7 @@ struct SendComposer: View {
     }
 
     private func create() async {
+        guard ready, !saving, let accountId = model.sendDestinationAccountID else { return }
         saving = true
         defer { saving = false }
         if let editing {
@@ -1060,6 +1068,6 @@ struct SendComposer: View {
         draft.password = password.isEmpty ? nil : password
         draft.hideEmail = hideEmail
         draft.notes = notes
-        if await model.createSend(draft, accountId: accountId) { dismiss() }
+        if await model.createSend(draft, accountId: accountId, requestID: requestID) { dismiss() }
     }
 }

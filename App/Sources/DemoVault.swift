@@ -349,7 +349,7 @@ enum DemoShots {
 
             // The vault, an item with a one-time code and a passkey open.
             model.requestedSection = .section(.all)
-            model.selectedID = "2"
+            model.selectedReference = VaultItem.Reference.unique("2", in: model.items)
             try? await Task.sleep(for: .seconds(2.5))
             await capture([window], dir.appending(path: "vault-\(scheme).png"))
 
@@ -361,14 +361,14 @@ enum DemoShots {
             model.searchFilters = SearchFilters(type: .login)
             model.requestedFilter = "north" // one search over both: Alex's own work logins and Northwind's
             try? await Task.sleep(for: .seconds(0.5))
-            model.selectedID = model.vaultItems.first { $0.organizationId != nil && $0.hasTOTP && $0.kind == .login }?.id
+            model.selectedReference = model.vaultItems.first { $0.organizationId != nil && $0.hasTOTP && $0.kind == .login }?.reference
             try? await Task.sleep(for: .seconds(2))
             await capture([window], dir.appending(path: "search-\(scheme).png"))
             model.vaultFilter = .all
             model.searchFilters = SearchFilters()
             model.requestedFilter = ""
             UserDefaults.standard.set(foldersOpen, forKey: "sidebarFoldersExpanded")
-            model.selectedID = "2"
+            model.selectedReference = VaultItem.Reference.unique("2", in: model.items)
 
             // As if opened over github.com in Safari (not whatever app is really in front).
             model.foreground = ForegroundContext(app: "Safari", bundleID: "com.apple.Safari", pid: 0, host: "github.com")
@@ -425,14 +425,14 @@ enum DemoShots {
             let into = Date.now.timeIntervalSince1970.truncatingRemainder(dividingBy: 30)
             try? await Task.sleep(for: .seconds(30 - into + 1.5))
             await capture([window], dir.appending(path: "codes-\(scheme).png"))
-            model.breachCounts = Dictionary(uniqueKeysWithValues: model.items.compactMap { item in
-                DemoVault.breached[item.name].map { (item.id, $0) }
-            })
+            model.breachCheck.preview(Dictionary(uniqueKeysWithValues: model.items.compactMap { item in
+                DemoVault.breached[item.name].map { (item.watchtowerID, $0) }
+            }))
             model.requestedSection = .watchtower
             try? await Task.sleep(for: .seconds(2))
             await capture([window], dir.appending(path: "watchtower-\(scheme).png"))
             model.requestedSection = .section(.all)
-            model.selectedID = "2"
+            model.selectedReference = VaultItem.Reference.unique("2", in: model.items)
             try? await Task.sleep(for: .seconds(1.5))
 
             // The command palette over it, with a search typed in.

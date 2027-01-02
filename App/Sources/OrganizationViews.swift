@@ -5,7 +5,7 @@ struct SelectionBar: View {
     @Environment(AppModel.self) private var model
     let items: [VaultItem]
 
-    private var ids: [String] { items.map(\.id) }
+    private var ids: [VaultItem.Reference] { items.map(\.reference) }
     private var inTrash: Bool { items.allSatisfy(\.isDeleted) }
     /// Personal items of one account can move into that account's organizations together.
     private var shareable: Bool {
@@ -14,13 +14,9 @@ struct SelectionBar: View {
         return !session.organizations.isEmpty
     }
 
-    /// Folders that can receive the selected items: the items' own account when all belong to one, else the focused scope.
-    private var targetFolders: [Grouping] {
-        let accountIDs = Set(items.map(\.accountId))
-        if accountIDs.count == 1, let id = accountIDs.first, let session = model.session(for: id) {
-            return session.folders
-        }
-        return model.visibleFolders
+    // Each account can have a different identifier for the same folder path.
+    private var targetFolders: [String: [Grouping]] {
+        FolderScope.commonDestinations(in: model.folders, for: Set(items.map(\.accountId)))
     }
 
     var body: some View {
@@ -34,15 +30,20 @@ struct SelectionBar: View {
                 Menu {
                     Button("No Folder") { model.confirmBulk(.move(folderId: nil), ids, then: clear) }
                     Divider()
-                    ForEach(targetFolders) { folder in
-                        Button { model.confirmBulk(.move(folderId: folder.id), ids, then: clear) } label: {
-                            Text(verbatim: folder.name.replacingOccurrences(of: "/", with: " › "))
+                    let folders = targetFolders
+                    ForEach(folders.keys.sorted(), id: \.self) { name in
+                        Button {
+                            guard let destinations = folders[name] else { return }
+                            Task { await model.move(itemIDs: ids, toFolderIn: destinations) }
+                        } label: {
+                            Text(verbatim: name.replacingOccurrences(of: "/", with: " › "))
                         }
                     }
                 } label: {
                     icon("folder")
                 }
                 .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize()
+                .disabled(items.contains { $0.organizationId != nil })
                 .help(Text("Move to Folder"))
                 .accessibilityLabel(Text("Move to Folder"))
                 if shareable {
@@ -113,12 +114,12 @@ struct CollectionChecklist: View {
 struct MoveToOrganizationSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let itemIDs: [String]
+    let itemIDs: [VaultItem.Reference]
     @State private var orgId: String?
     @State private var chosen: Set<String> = []
     @State private var saving = false
 
-    private var items: [VaultItem] { model.items.filter { itemIDs.contains($0.id) } }
+    private var items: [VaultItem] { VaultTargets(itemIDs).resolve(in: model.items, inTrash: false) ?? [] }
     private var organizations: [Grouping] {
         if let live = items.first.flatMap({ model.session(for: $0.accountId)?.organizations }) { return live }
         // Previews and `--demo` have no sessions: the model's own list is the vault's.
@@ -158,10 +159,10 @@ struct MoveToOrganizationSheet: View {
             }
             .thinScroller()
             FormFooter(action: "Move", busy: saving, disabled: orgId == nil || chosen.isEmpty, cancel: { dismiss() }) {
-                guard let orgId else { return }
+                guard let orgId, let account = items.first?.accountId, items.allSatisfy({ $0.accountId == account }) else { return }
                 saving = true
                 Task {
-                    if await model.share(itemIDs, organizationId: orgId, collectionIds: Array(chosen)) {
+                    if await model.share(itemIDs.map(\.itemID), organizationId: orgId, collectionIds: Array(chosen), accountID: account) {
                         model.multiSelection = []
                         dismiss()
                     }
@@ -190,12 +191,12 @@ struct MoveToOrganizationSheet: View {
 struct CollectionsSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let itemID: String
+    let itemID: VaultItem.Reference
     @State private var chosen: Set<String> = []
     @State private var saving = false
 
-    private var item: VaultItem? { model.items.first { $0.id == itemID } }
-    private var organization: Grouping? { model.organizations.first { $0.id == item?.organizationId } }
+    private var item: VaultItem? { model.items.first { $0.reference == itemID } }
+    private var organization: Grouping? { (model.session(for: itemID.accountID)?.organizations ?? model.organizations).first { $0.id == item?.organizationId } }
 
     var body: some View {
         VStack(spacing: 0) {

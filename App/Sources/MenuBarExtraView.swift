@@ -14,7 +14,7 @@ struct MenuBarContent: View {
     @State private var footerHovering = false
     @State private var footerLabelWidth: CGFloat = 0
 
-    private var footerLabelShown: Bool { footerHovering || model.hasSyncError || model.isSyncing }
+    private var footerLabelShown: Bool { footerHovering || model.hasSyncError || model.isSyncing || model.hasPartialSync }
 
     /// The account in focus (from the switcher) is open; with none in focus, any is.
     private var focusedOpen: Bool { model.focusedAccountID.map(model.isUnlocked) ?? true }
@@ -134,8 +134,7 @@ struct MenuBarContent: View {
                     .accessibilityLabel(Text(verbatim: statusSpoken))
                     .accessibilityAddTraits(.isStaticText)
             }
-            // The state word only on hover: the dot already says it, and the row stays quiet the rest of the time.
-            // Trouble (a sync error) always shows, hover or not.
+            // A pending or failed sync needs an explanation even without hover.
             Text(verbatim: statusString)
             .accessibilityHidden(true)
             .font(.system(size: 12)).foregroundStyle(.secondary).lineLimit(1)
@@ -169,6 +168,7 @@ struct MenuBarContent: View {
     private var statusString: String {
         if model.isSyncing { return String(localized: "Syncing…") }
         if model.hasSyncError { return String(localized: "Couldn't sync") }
+        if model.hasPartialSync { return String(localized: "Full sync pending") }
         if let synced = model.lastSynced { return String(localized: "Synced \(synced.formatted(.relative(presentation: .named)))") }
         if model.isSignedOut { return String(localized: "Not signed in") }
         return model.hasOpenVault ? String(localized: "Offline · saved vault") : String(localized: "Locked")

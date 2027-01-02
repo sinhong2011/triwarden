@@ -11,7 +11,8 @@ extension IconStore {
         // ad-hoc build gets a new code hash each time, so macOS would ask for the Keychain password after every rebuild.
         let args = CommandLine.arguments
         if args.contains(where: { arg in ["--selftest", "--snapshot", "--bench", "--demo"].contains { arg.hasPrefix($0) } }) {
-            let allowIcons = !args.contains("--selftest-compatibility")
+            let allowIcons = !args.contains("--selftest-compatibility") && !args.contains("--selftest-vault-boundaries")
+                && !args.contains("--selftest-cloud")
             return IconStore(cacheDir: FileManager.default.temporaryDirectory.appending(path: UUID().uuidString),
                              key: SymmetricKey(size: .bits256), iconsEnabled: { allowIcons && enabled })
         }
@@ -32,6 +33,30 @@ extension IconStore {
         let key = SymmetricKey(size: .bits256)
         Keychain.write(key.withUnsafeBytes { Data($0) }, service: service)
         return key
+    }
+}
+
+/// The vault's site tile without the loading task. In particular, previewing
+/// a file must never send a domain from that file to an icon service.
+struct SiteIcon: View {
+    let name: String
+    let host: String?
+    let size: CGFloat
+
+    var body: some View {
+        if let host, let image = IconStore.shared.image(for: host) {
+            Image(nsImage: image)
+                .resizable()
+                .interpolation(.high)
+                .scaledToFit()
+                .padding(size * 0.16)
+                .frame(width: size, height: size)
+                .background(.white, in: .rect(cornerRadius: size * 0.29, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: size * 0.29, style: .continuous).strokeBorder(.black.opacity(0.08)))
+                .transition(.opacity)
+        } else {
+            Monogram(name: name, size: size)
+        }
     }
 }
 

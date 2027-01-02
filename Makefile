@@ -72,8 +72,9 @@ selftest: build ## In-app self-test against the dev server (isolated storage)
 	"$(BIN)" --selftest http://$(DEV_IP):18880 usagi@chiikawarden.test $(DEV_PASSWORD) \
 		hachiware@chiikawarden.test $(DEV_PASSWORD) 2>&1
 
-selftest-compatibility: build ## Offline checks for unsupported item types (synthetic data, isolated storage)
+selftest-compatibility: build ## Offline checks for unsupported items, account selection and locking
 	@"$(BIN)" --selftest-compatibility
+	@"$(BIN)" --selftest-vault-boundaries
 
 selftest-ssh-locked: build ## Offline: git signing while the vault is locked (real ssh-keygen, isolated storage)
 	@"$(BIN)" --selftest-ssh-locked

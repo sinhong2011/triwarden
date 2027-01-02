@@ -73,7 +73,7 @@ final class AppModel {
         /// Two or more vaults (keys as above).
         case several(Set<String>)
 
-        static let personalKey = "personal"
+        static let personalKey = VaultSelection.personalKey
 
         /// "personal", "org:<id>", "set:<key>,<key>", or nil for all: how it's saved, and how the Focus filter names it.
         init(raw: String?) {
@@ -158,7 +158,11 @@ final class AppModel {
         return names.count <= 2 ? names.joined(separator: " + ") : String(localized: "\(names.count) vaults")
     }
     var vaultFilter = AppModel.keepsSearchFilters ? VaultFilter(raw: UserDefaults.standard.string(forKey: "vaultFilter")) : .all {
-        didSet { sidebarSearchScope = nil; if Self.keepsSearchFilters { UserDefaults.standard.set(vaultFilter.raw, forKey: "vaultFilter") } }
+        didSet {
+            if vaultFilter != oldValue { breachCheck.reset() }
+            sidebarSearchScope = nil
+            if Self.keepsSearchFilters { UserDefaults.standard.set(vaultFilter.raw, forKey: "vaultFilter") }
+        }
     }
 
     /// The vault list's search filters (type, folder, favorites, codes, passkeys, Watchtower issues), kept between
@@ -175,23 +179,7 @@ final class AppModel {
     var wantsToolsSearchFocus = false
     var wantsAccessSearchFocus = false
     var requestedToolSelection: String?
-    struct VaultItemDestination: Equatable {
-        let accountID: String
-        let itemID: String
-    }
-    var requestedVaultItem: VaultItemDestination?
-
-    /// Whether an item passes the search filters (the vault itself is `vaultFilter`'s).
-    func passesSearchFilters(_ item: VaultItem) -> Bool {
-        let f = searchFilters
-        if let type = f.type, item.kind != VaultItem.Kind(type) { return false }
-        if let folder = f.folder, !(item.folderName == folder || item.folderName?.hasPrefix(folder + "/") == true) { return false }
-        if f.favorites, !item.favorite { return false }
-        if f.hasCode, !item.hasTOTP { return false }
-        if f.hasPasskey, !item.hasPasskey { return false }
-        if f.hasIssue, item.passwordIssue(breaches: breachCounts) == nil { return false }
-        return true
-    }
+    var requestedVaultItem: VaultItem.Reference?
 
     /// Clears every search filter and shows every vault again.
     func clearSearchFilters() {
@@ -219,6 +207,7 @@ final class AppModel {
     var accountFocus: String? = UserDefaults.standard.string(forKey: "accountFocus") {
         didSet {
             sidebarSearchScope = nil
+            if accountFocus != oldValue { breachCheck.reset() }
             UserDefaults.standard.set(accountFocus, forKey: "accountFocus")
             if let id = focusedAccountID, isUnlocked(id), let folder = searchFilters.folder,
                !FolderScope.containsPath(folder, in: visibleFolders) {
@@ -269,48 +258,48 @@ final class AppModel {
         return session(for: id)?.organizations ?? []
     }
 
-    /// Whether an item is in the vault the filter (and the account in focus) shows.
-    func inVault(_ item: VaultItem) -> Bool {
-        if let focus = focusedAccountID, item.accountId != focus { return false }
-        return switch vaultFilter {
-        case .all: true
-        case .personal: item.organizationId == nil
-        case .organization(let id): item.organizationId == id
-        case .several(let keys): keys.contains(item.organizationId ?? VaultFilter.personalKey)
-        }
+    private var vaultSelection: VaultSelection {
+        VaultSelection(accountID: focusedAccountID, vaultKeys: vaultFilter.keys)
     }
 
     /// Every open account's equivalent domains.
     var equivalentDomains: EquivalentDomains { EquivalentDomains(groups: sessions.flatMap(\.equivalents.groups)) }
 
     /// The items in the chosen vault.
-    var vaultItems: [VaultItem] { vaultFilter == .all && focusedAccountID == nil ? items : items.filter(inVault) }
+    var vaultItems: [VaultItem] { vaultSelection.items(in: items) }
     /// True while adding another account from an unlocked vault (login screen can be cancelled).
     var addingAccount = false
     var items: [VaultItem] = [] {
-        didSet { frontTabMatches = nil; titleMatchCache = nil }
+        didSet {
+            frontTabMatches = nil
+            titleMatchCache = nil
+            if breachCheck.isChecking || breachCheck.counts != nil {
+                breachCheck.itemsChanged(from: vaultSelection.items(in: oldValue), to: vaultItems)
+            }
+        }
     }
     /// Only offsets into the current vault. Never keep a second copy of credentials after lock.
     @ObservationIgnored var frontTabMatches: (host: String, page: URL?, groups: [Set<String>], indices: [Int])?
     /// The same for the window's title (see WindowTitleRules).
     @ObservationIgnored var titleMatchCache: (title: String, general: AutoTypeRule?, matches: [WindowTitleMatch])?
     /// Items picked together in the list (⌘-click, ⇧-click, ⌘A) for one action on all of them.
-    var multiSelection: Set<String> = []
+    var multiSelection: Set<VaultItem.Reference> = []
 
     /// Moving items into an organization, or changing an organization item's collections.
-    enum OrganizationSheet: Identifiable {
-        case share([String]), collections(String)
-        var id: String {
-            switch self { case .share(let ids): "share:" + ids.joined(separator: ","); case .collections(let id): "collections:" + id }
-        }
+    enum OrganizationSheet: Identifiable, Hashable {
+        case share([VaultItem.Reference]), collections(VaultItem.Reference)
+        var id: Self { self }
     }
     var organizationSheet: OrganizationSheet?
     /// The organization whose event log is open.
     var eventLogFor: String?
 
     /// Selected item, shared by the list, detail and the Item menu commands.
-    var selectedID: VaultItem.ID?
-    var selectedItem: VaultItem? { items.first { $0.id == selectedID } }
+    var selectedReference: VaultItem.Reference?
+    var selectedItem: VaultItem? {
+        guard let selectedReference else { return nil }
+        return items.first { $0.reference == selectedReference }
+    }
     /// True while the New Folder prompt is showing.
     var promptingNewFolder = false
     /// Set to open the Keyboard Shortcuts window (from the palette); the root view opens it and clears this.
@@ -329,21 +318,31 @@ final class AppModel {
         promptingNewFolder = true
     }
     /// Non-nil while an item form is open in the detail panel (new, clone, or edit).
-    var editing: EditRequest?
+    private var editor = VaultEditorState<EditRequest>()
+    var editing: EditRequest? { editor.request }
+    var editingAccountID: String? {
+        get { editor.destination }
+        set { if editing != nil { editor.destination = newValue } }
+    }
     /// A credential reference for guided local tool setup; never a copied key value.
     var toolLaunchReference: ToolLaunchReference?
     /// The form in the detail panel, if one is open.
     var newItemForm: EditRequest? { editing }
     /// The form has input in it (it reports this), so leaving it asks first.
-    var newItemFormDirty = false
+    var newItemFormDirty: Bool {
+        get { editor.dirty }
+        set { if editing != nil { editor.dirty = newValue } }
+    }
     /// What to do once "Discard this new item?" is answered with Discard.
-    var pendingLeave: (() -> Void)?
-    /// The item selected before the new-item form opened, shown again if it's cancelled.
-    private var selectionBeforeForm: VaultItem.ID?
+    var pendingLeave: (() -> Void)? {
+        get { editor.pendingLeave }
+        set { editor.pendingLeave = newValue }
+    }
 
     /// Opens an item form in the detail panel. A new item or clone steps the list's selection aside; an edit keeps
     /// that item selected. Leaving a form with input in it asks first.
     func beginEditing(_ originalRequest: EditRequest) {
+        guard hasOpenVault else { return }
         var request = originalRequest
         if case .create(.login) = request.mode, let browserPrefill = foreground.flatMap(PaletteCreate.prefill) {
             if var prefill = request.prefill {
@@ -356,22 +355,24 @@ final class AppModel {
             }
         }
         switch request.mode {
-        case .edit(let item), .clone(let item): guard item.isSupported, allowMutation([item.id]) else { return }
+        case .edit(let item), .clone(let item): guard item.isSupported, allowMutation([item.id], accountID: item.accountId) else { return }
         case .create: break
         }
         leaveNewItemForm { [self] in
             switch request.mode {
-            case .edit(let item), .clone(let item): guard allowMutation([item.id]) else { return }
+            case .edit(let item), .clone(let item): guard allowMutation([item.id], accountID: item.accountId) else { return }
             case .create: break
             }
-            if case .edit(let item) = request.mode {
-                selectionBeforeForm = nil
-                selectedID = item.id
-            } else {
-                selectionBeforeForm = selectedID
-                selectedID = nil
+            let source: String?
+            switch request.mode {
+            case .edit(let item), .clone(let item): source = item.accountId
+            case .create: source = nil
             }
-            editing = request
+            let destination = request.prefill?.accountIDs.flatMap { $0.count == 1 ? $0.first : nil } ?? defaultAccountId
+            editor.open(request, source: source, destination: source ?? destination,
+                        previous: request.mode.isEdit ? nil : selectedReference)
+            if case .edit(let item) = request.mode { selectedReference = item.reference }
+            else { selectedReference = nil }
         }
     }
 
@@ -395,10 +396,8 @@ final class AppModel {
     func closeNewItemForm(restoringSelection: Bool = true) {
         guard let editing else { return }
         let restore = restoringSelection && !editing.mode.isEdit
-        self.editing = nil
-        newItemFormDirty = false
-        if restore, selectedID == nil { selectedID = selectionBeforeForm }
-        selectionBeforeForm = nil
+        if restore, selectedReference == nil { selectedReference = editor.previous }
+        editor = .init()
     }
     /// The import or export sheet; an import may start with a file (dropped on the window) or Credential Exchange.
     var transfer: Transfer?
@@ -479,13 +478,19 @@ final class AppModel {
         let action: () -> Void
     }
     var repromptRequest: RepromptRequest?
-    /// Items confirmed a moment ago: reveal then copy shouldn't ask twice.
-    private var repromptPassed: [String: Date] = [:]
+    /// Two unlocked servers can assign the same item ID. Confirmation belongs only
+    /// to the account that verified it and ends when that session does.
+    private var repromptPassed: [String: [String: Date]] = [:]
+
+    private func clearReprompts(for accountID: String) {
+        repromptPassed[accountID] = nil
+        if repromptRequest?.item.accountId == accountID { repromptRequest = nil }
+    }
 
     /// Runs `action` at once, unless the item asks for the master password first (Bitwarden's "master password
     /// re-prompt"): then after it's entered (or Touch ID), and for the next minute without asking again.
     func guarded(_ item: VaultItem, _ action: @escaping () -> Void) {
-        guard item.reprompt, repromptPassed[item.id].map({ Date.now.timeIntervalSince($0) > 60 }) ?? true else {
+        guard !isRepromptPassed(item) else {
             action(); return
         }
         bringToFront()
@@ -493,13 +498,14 @@ final class AppModel {
     }
 
     func passReprompt(_ request: RepromptRequest) {
-        repromptPassed[request.item.id] = .now
+        guard repromptRequest?.id == request.id else { return }
+        repromptPassed[request.item.accountId, default: [:]][request.item.id] = .now
         repromptRequest = nil
         request.action()
     }
 
     func isRepromptPassed(_ item: VaultItem) -> Bool {
-        !item.reprompt || (repromptPassed[item.id].map { Date.now.timeIntervalSince($0) <= 60 } ?? false)
+        !item.reprompt || (repromptPassed[item.accountId]?[item.id].map { Date.now.timeIntervalSince($0) <= 60 } ?? false)
     }
 
     func verifyMasterPassword(_ password: String, accountId: String) -> Bool {
@@ -507,6 +513,7 @@ final class AppModel {
     }
     /// True while ⌥ is held: reveals masked fields.
     var optionHeld = false
+    var hasPartialSync: Bool { sessions.contains(where: \.hasPartialSync) }
     var hasSyncError: Bool { sessions.contains { $0.lastSyncError != nil } }
     var isOnline: Bool {
         !sessions.isEmpty && sessions.allSatisfy {
@@ -515,7 +522,21 @@ final class AppModel {
     }
     var folders: [Grouping] = []
     var sends: [SendItem] = []
-    var selectedSendID: SendItem.ID?
+    var selectedSendReference: SendItem.Reference?
+    var selectedSend: SendItem? {
+        guard let selectedSendReference else { return nil }
+        return sends.first { $0.reference == selectedSendReference }
+    }
+    #if DEBUG
+    /// Snapshot fixtures may select by server ID alone when it identifies exactly one Send.
+    var selectedSendID: SendItem.ID? {
+        get { selectedSendReference?.sendID }
+        set {
+            let matches = sends.filter { $0.id == newValue }
+            selectedSendReference = matches.count == 1 ? matches.first?.reference : nil
+        }
+    }
+    #endif
     var composingSend = false
     /// The Send being edited in the composer.
     var editingSend: SendItem?
@@ -557,7 +578,10 @@ final class AppModel {
     var previewUnlocked = false
 
     /// Most recent successful sync across accounts; nil while showing cached data only.
-    var lastSynced: Date? { sessions.compactMap(\.lastSynced).max() }
+    var lastSynced: Date? {
+        let dates = sessions.compactMap(\.lastSynced)
+        return dates.count == sessions.count ? dates.min() : nil
+    }
     var isSyncing: Bool { sessions.contains(where: \.isSyncing) }
     /// Whether any locked account can be opened with Touch ID (unlock screen).
     var touchIDEnabled = false
@@ -649,28 +673,34 @@ final class AppModel {
 
     // MARK: Watchtower
 
-    /// Item id → times seen in breaches; nil until the user runs a check.
-    var breachCounts: [String: Int]?
-    var breachesCheckedAt: Date?
-    var isCheckingBreaches = false
+    let breachCheck = WatchtowerBreachCheck()
+    var breachCounts: [String: Int]? { breachCheck.counts }
 
-    func checkBreaches() async {
-        isCheckingBreaches = true
-        defer { isCheckingBreaches = false }
-        let logins = items.filter { !$0.isDeleted && $0.password != nil }
-        do {
-            let counts = try await PwnedPasswords.check(Set(logins.compactMap(\.password)), session: makeSession())
-            breachCounts = Dictionary(logins.map { ($0.id, counts[$0.password!] ?? 0) }, uniquingKeysWith: { a, _ in a })
-            breachesCheckedAt = .now
-        } catch {
-            flash(String(localized: "Couldn't reach Have I Been Pwned. Try again later."))
+    var watchtowerScopeTitle: String {
+        let account = focusedAccountID.flatMap { id in accounts.first { $0.id == id } }
+        let label = account.map { $0.email + " · " + $0.serverSummary } ?? String(localized: "All unlocked accounts")
+        return accounts.count > 1 ? label + " · " + vaultFilterTitle : vaultFilterTitle
+    }
+
+    @discardableResult
+    func checkBreaches() -> Task<Void, Never>? {
+        let session = makeSession()
+        return breachCheck.start(in: vaultItems) { passwords in
+            try await PwnedPasswords.check(passwords, session: session)
+        } onFailure: { [weak self] in
+            self?.flash(String(localized: "Couldn't reach Have I Been Pwned. Try again later."))
         }
     }
 
-    /// Logins with any locally-detectable issue (sidebar badge).
-    var watchtowerIssueCount: Int { WatchtowerReport.countProblems(in: items, breaches: breachCounts) }
+    var watchtowerIssueCount: Int { WatchtowerReport.countProblems(in: vaultItems, breaches: breachCounts) }
 
     #if DEBUG
+    /// Offline session fixtures for the account-boundary regression test.
+    func installBoundarySessions(_ fixtures: [AccountSession]) {
+        precondition(AccountStore.namespace.hasPrefix("VaultBoundarySelfTest-") && fixtures.allSatisfy { $0.client == nil })
+        sessions = fixtures
+    }
+
     /// Snapshot/demo only: pretend these accounts are saved.
     /// Previews, snapshots and `--demo`: in-memory accounts, no Touch ID (it would prompt for real).
     func setPreviewAccounts(_ accounts: [SavedAccount]) {
@@ -743,11 +773,11 @@ final class AppModel {
         folders = sessions.flatMap(\.folders)
         organizations = sessions.flatMap(\.organizations)
         sends = sessions.flatMap(\.sends)
-        if let id = selectedSendID, !sends.contains(where: { $0.id == id }) { selectedSendID = nil }
+        if let id = selectedSendReference, !sends.contains(where: { $0.reference == id }) { selectedSendReference = nil }
         skippedOrgItems = sessions.reduce(0) { $0 + $1.hiddenCount }
         if !multi { accountFilter = nil }
         pruneVaultFilter()
-        if let id = selectedID, !items.contains(where: { $0.id == id }) { selectedID = nil }
+        if let id = selectedReference, !items.contains(where: { $0.reference == id }) { selectedReference = nil }
         AutoFillIdentities.publish(items, equivalents: equivalentDomains)
         if sessions.isEmpty { signInWatch?.cancel(); signInWatch = nil } else { watchSignIns() }
     }
@@ -860,6 +890,8 @@ final class AppModel {
     var sendSearchRequest = UUID()
     var newSendKind = SendComposer.Kind.text
     var newSendNonce = UUID()
+    /// Source and destination can differ when sharing an item from one account through another.
+    var sendDestinationAccountID: String?
     /// "Share by Link…": the composer opens already filled in from an item; cleared when it dismisses.
     var newSendPrefill: SendPrefill?
     var expiredSendsOnly = false
@@ -871,7 +903,7 @@ final class AppModel {
 
     /// Opens Watchtower at an item's issue.
     func showInWatchtower(_ item: VaultItem) {
-        watchtowerFocus = item.id
+        watchtowerFocus = item.watchtowerID
         requestedSection = .watchtower
     }
 
@@ -883,8 +915,8 @@ final class AppModel {
 
     /// Keeps this login's password and hands the rest of its group the change.
     func keepReused(_ item: VaultItem, group: [VaultItem]) {
-        reuseKeepers.subtract(group.map(\.id))
-        reuseKeepers.insert(item.id)
+        reuseKeepers.subtract(group.map(\.watchtowerID))
+        reuseKeepers.insert(item.watchtowerID)
     }
 
     /// Opens the login's editor with the password generator showing; once saved, it waits under "Finish on each
@@ -892,7 +924,7 @@ final class AppModel {
     func newPasswordForReused(_ item: VaultItem) {
         guarded(item) { [weak self] in
             guard let self else { return }
-            if !reuseFollowUps.contains(item.id) { reuseFollowUps.append(item.id) }
+            if !reuseFollowUps.contains(item.watchtowerID) { reuseFollowUps.append(item.watchtowerID) }
             beginEditing(EditRequest(mode: .edit(item), prefill: EditItemSheet.Prefill(openGenerator: true)))
         }
     }
@@ -910,9 +942,14 @@ final class AppModel {
         let run: @MainActor () async -> Void
     }
     var confirming: ConfirmRequest?
+    private(set) var vaultGeneration = 0
 
     func confirm(_ title: String, message: String, action: String, destructive: Bool = true, run: @escaping @MainActor () async -> Void) {
-        confirming = ConfirmRequest(title: title, message: message, action: action, destructive: destructive, run: run)
+        let generation = vaultGeneration
+        confirming = ConfirmRequest(title: title, message: message, action: action, destructive: destructive) { [weak self] in
+            guard self?.vaultGeneration == generation else { return }
+            await run()
+        }
     }
 
     func removalMessage(_ message: String, items: [VaultItem], permanent: Bool = false) -> String {
@@ -921,19 +958,27 @@ final class AppModel {
 
     /// Asks, then moves the item to Trash (the toast and ⌘Z can still take it back). Every delete asks first.
     func confirmTrash(_ item: VaultItem) {
-        guard allowMutation([item.id]) else { return }
+        let target = VaultTargets([item.reference])
+        guard writableItems(target, inTrash: false) != nil else { return }
         let message = isCloud(item.accountId) ? String(localized: "You can restore it from Trash for \(Self.cloudTrashDays) days.")
                                     : String(localized: "You can restore it from Trash later.")
         confirm(String(localized: "Move “\(item.name)” to Trash?"), message: removalMessage(message, items: [item]),
-                action: String(localized: "Move to Trash")) { [weak self] in await self?.trash(item) }
+                action: String(localized: "Move to Trash")) { [weak self] in
+            guard let current = self?.writableItems(target, inTrash: false)?.first else { return }
+            await self?.trash(current)
+        }
     }
 
     /// Asks, then deletes a trashed item for good.
     func confirmDeleteForever(_ item: VaultItem) {
-        guard allowMutation([item.id]) else { return }
+        let target = VaultTargets([item.reference])
+        guard writableItems(target, inTrash: true) != nil else { return }
         confirm(String(localized: "Delete “\(item.name)” forever?"),
                 message: removalMessage(String(localized: "This can't be undone."), items: [item], permanent: true),
-                action: String(localized: "Delete Forever")) { [weak self] in await self?.deleteForever(item) }
+                action: String(localized: "Delete Forever")) { [weak self] in
+            guard let current = self?.writableItems(target, inTrash: true)?.first else { return }
+            await self?.deleteForever(current)
+        }
     }
 
     /// Asks, then deletes a Send (its link stops working).
@@ -943,10 +988,17 @@ final class AppModel {
     }
 
     /// Asks, then deletes a folder; its items stay, with no folder.
-    func confirmDeleteFolder(name: String, ids: [String]) {
+    func confirmDeleteFolder(name: String, folders: [Grouping]) {
+        let generation = vaultGeneration
         confirm(String(localized: "Delete the folder “\(name)”?"), message: String(localized: "Its items aren't deleted; they move out of the folder."),
                 action: String(localized: "Delete Folder")) { [weak self] in
-            for id in ids { await self?.deleteFolder(id) }
+            guard let self, folders.allSatisfy({ folder in
+                folder.accountId.flatMap { self.session(for: $0) }?.folders.contains(folder) == true
+            }) else { self?.selectionChanged(); return }
+            for folder in folders {
+                guard generation == vaultGeneration, let owner = folder.accountId else { return }
+                await deleteFolder(folder.id, accountID: owner)
+            }
         }
     }
 
@@ -1047,10 +1099,12 @@ final class AppModel {
     }
 
     /// Selects an item in the vault list.
-    func showItem(_ id: String) {
+    func showItem(_ id: VaultItem.Reference) {
+        guard items.contains(where: { $0.reference == id }) else { return }
+        if let focus = focusedAccountID, focus != id.accountID { accountFocus = id.accountID }
         bringToFront()
         requestedSection = .section(.all)
-        selectedID = id
+        selectedReference = id
     }
 
     /// Transient confirmation shown after copying.
@@ -1070,7 +1124,7 @@ final class AppModel {
     /// The pasteboard's change count right after our copy: anything newer was copied by someone else, so it stays.
     @ObservationIgnored private var copiedChange = 0
     /// The item just created, for its row to pop as it lands in the list.
-    var arrivedID: String?
+    var arrivedID: VaultItem.Reference?
     private var toastTask: Task<Void, Never>?
     private var clearTask: Task<Void, Never>?
 
@@ -1089,7 +1143,7 @@ final class AppModel {
     func appDidBecomeActive() {
         // AutoFill may have just been switched on in System Settings.
         if isUnlocked { AutoFillIdentities.publish(items, equivalents: equivalentDomains) }
-        for session in sessions where session.lastSynced.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true {
+        for session in sessions where session.hasPartialSync || (session.lastSynced.map({ Date.now.timeIntervalSince($0) > 60 }) ?? true) {
             session.scheduleSync()
         }
         announceInbox()
@@ -1141,7 +1195,7 @@ final class AppModel {
             banners.append(InboxBanner(id: "update-\(version)", title: String(localized: "Update \(version) is ready"),
                                        body: String(localized: "Install when you're ready.")))
         }
-        let report = WatchtowerReport(items: items, breaches: breachCounts)
+        let report = WatchtowerReport(items: vaultItems, breaches: breachCounts)
         let breached = report.issues[.breached]?.count ?? 0
         if breached > 0 {
             let body = breached == 1
@@ -1211,10 +1265,13 @@ final class AppModel {
     func logOut(_ accountId: String? = nil) {
         secrets?.reset()
         guard let id = accountId ?? unlockTarget?.id else { return }
+        invalidateVaultActions(for: id)
+        if focusedAccountID == nil || focusedAccountID == id { breachCheck.reset() }
         accessUnlock.cancel(accountID: id)
         sshAgent?.accountWillLock(id)
         cli?.browserCards.reset(account: id)
         sshAgent?.forgetPublicKeys(accountID: id)
+        clearReprompts(for: id)
         if let session = session(for: id) { session.close() }
         sessions.removeAll { $0.id == id }
         syncAutoFillSessions()
@@ -1667,6 +1724,7 @@ final class AppModel {
     }
 
     private func publish(_ session: AccountSession) {
+        clearReprompts(for: session.id)
         if let existing = self.session(for: session.id) { existing.close() }
         sessions.removeAll { $0.id == session.id }
         session.onChange = { [weak self] in self?.rebuild() }
@@ -1953,8 +2011,33 @@ final class AppModel {
         return Calendar.current.date(byAdding: .day, value: Self.cloudTrashDays, to: deleted)
     }
 
+    /// Drop any retained credential or deferred action before starting the lock animation.
+    private func invalidateVaultActions(for id: String? = nil) {
+        vaultGeneration &+= 1
+        invalidateSendActions(for: id)
+        editor.invalidate(accountID: id)
+        if id == nil || selectedReference?.accountID == id { selectedReference = nil }
+        if id == nil || arrivedID?.accountID == id { arrivedID = nil }
+        if id == nil || requestedVaultItem?.accountID == id { requestedVaultItem = nil }
+        if id == nil || toolLaunchReference?.accountID == id ||
+            toolLaunchReference?.initialBindings.contains(where: { $0.accountID == id }) == true {
+            toolLaunchReference = nil
+        }
+        multiSelection = []
+        confirming = nil
+        organizationSheet = nil
+        toastAction = nil
+        toast = nil
+        forgetUndo()
+        previewURL = nil
+        LargeType.close()
+    }
+
     /// Locks one account; the others stay open.
     func lock(_ accountId: String) {
+        invalidateVaultActions(for: accountId)
+        clearReprompts(for: accountId)
+        if focusedAccountID == nil || focusedAccountID == accountId { breachCheck.reset() }
         accessUnlock.cancel(accountID: accountId)
         sshAgent?.accountWillLock(accountId)
         cli?.browserCards.reset(account: accountId)
@@ -1973,17 +2056,36 @@ final class AppModel {
     /// Recheck the current items at execution, including keyboard shortcuts and delayed callbacks.
     @discardableResult
     func allowMutation(_ ids: [String], accountID: String? = nil) -> Bool {
-        let chosen = items.filter { ids.contains($0.id) && (accountID == nil || $0.accountId == accountID) }
+        let refs = ids.compactMap { id in
+            accountID.map { VaultItem.Reference(accountID: $0, itemID: id) } ?? VaultItem.Reference.unique(id, in: items)
+        }
+        guard refs.count == ids.count else { selectionChanged(); return false }
+        return writableItems(VaultTargets(refs)) != nil
+    }
+
+    func selectionChanged() {
+        flash(String(localized: "The selection changed. Select the items again and retry."))
+    }
+
+    func writableItems(_ targets: VaultTargets, inTrash: Bool? = nil) -> [VaultItem]? {
+        guard let chosen = targets.resolve(in: items, inTrash: inTrash) else { selectionChanged(); return nil }
         guard chosen.allSatisfy(\.isSupported) else {
             flash(String(localized: "This item type is not supported yet. Use an updated Bitwarden client to make changes."))
-            return false
+            return nil
         }
+        if sessions.isEmpty, previewUnlocked { return chosen }
         do {
-            for session in sessions {
-                try session.requireWritableItems(chosen.filter { $0.accountId == session.id }.map(\.id))
+            for (account, ids) in targets.accounts {
+                guard let session = session(for: account) else { selectionChanged(); return nil }
+                if let inTrash {
+                    let wanted = Set(ids)
+                    let current = session.items.filter { wanted.contains($0.id) && $0.isDeleted == inTrash }
+                    guard current.count == ids.count else { selectionChanged(); return nil }
+                }
+                try session.requireWritableItems(ids)
             }
-        } catch { return failed(error) }
-        return true
+        } catch { _ = failed(error); return nil }
+        return chosen
     }
 
     // MARK: Editing
@@ -2013,36 +2115,68 @@ final class AppModel {
         await createItemID(kind, edit: edit, accountId: accountId, organizationId: organizationId, collectionIds: collectionIds) != nil
     }
 
-    /// Creates an item and returns the server ID. Forms that stage follow-up work, such as attachments, need the
-    /// ID while the ordinary callers only care whether creation succeeded.
+    /// The server ID is available even if we haven't downloaded the new item yet.
     func createItemID(_ kind: NewItemKind, edit: CipherEdit, accountId: String? = nil, organizationId: String? = nil, collectionIds: [String] = []) async -> String? {
-        guard let session = (accountId ?? defaultAccountId).flatMap(session(for:)) else { _ = offline(); return nil }
+        await createItemResult(kind, edit: edit, accountId: accountId, organizationId: organizationId, collectionIds: collectionIds).receipt?.itemID
+    }
+
+    func createItemResult(_ kind: NewItemKind, edit: CipherEdit, accountId: String? = nil, organizationId: String? = nil, collectionIds: [String] = []) async -> ItemSaveOutcome {
+        guard let session = (accountId ?? defaultAccountId).flatMap(session(for:)) else { _ = offline(); return .failed }
         do {
-            let id = try await session.create(kind.editorKind, edit: edit, organizationId: organizationId, collectionIds: collectionIds)
-            selectedID = id
-            arrivedID = id
-            Task {
-                try? await Task.sleep(for: .seconds(1.5))
-                if arrivedID == id { arrivedID = nil }
+            let result = try await ItemSave.commit(in: session) {
+                try await session.create(kind.editorKind, edit: edit, organizationId: organizationId, collectionIds: collectionIds)
             }
-            flash(String(localized: "Item created"))
-            return id
-        } catch { _ = failed(error); return nil }
+            guard self.session(for: session.id) === session else { return .saved(result) }
+            if result.isSynced {
+                let id = VaultItem.Reference(accountID: result.accountID, itemID: result.itemID)
+                selectedReference = id
+                arrivedID = id
+                Task {
+                    try? await Task.sleep(for: .seconds(1.5))
+                    if arrivedID == id { arrivedID = nil }
+                }
+                flash(String(localized: "Item created"))
+            } else { showPendingSync(session) }
+            return .saved(result)
+        } catch { return saveFailure(error, in: session) }
+    }
+
+    private func saveFailure(_ error: Error, in session: AccountSession) -> ItemSaveOutcome {
+        guard self.session(for: session.id) === session else { return .failed }
+        guard ItemSaveOutcome.isUnconfirmed(error) else { _ = failed(error); return .failed }
+        showPendingSync(session, message: ItemSaveOutcome.unconfirmedMessage)
+        return .unconfirmed(accountID: session.id)
+    }
+
+    private func showPendingSync(_ session: AccountSession, message: String = String(localized: "Saved to the server. Sync to see your changes on this Mac.")) {
+        flash(message,
+              action: ToastAction(title: String(localized: "Sync Now")) { [weak self, weak session] in
+            guard let session, self?.session(for: session.id) === session else { return }
+            session.scheduleSync()
+        })
     }
 
     private func session(for item: VaultItem) -> AccountSession? {
-        session(for: item.accountId) ?? sessions.first { s in s.items.contains { $0.id == item.id } }
+        session(for: item.accountId)
     }
 
     @discardableResult
     func updateItem(_ id: String, edit: CipherEdit, accountID: String? = nil) async -> Bool {
-        guard allowMutation([id], accountID: accountID) else { return false }
+        await updateItemResult(id, edit: edit, accountID: accountID).receipt != nil
+    }
+
+    func updateItemResult(_ id: String, edit: CipherEdit, accountID: String? = nil) async -> ItemSaveOutcome {
+        guard allowMutation([id], accountID: accountID) else { return .failed }
         guard let item = items.first(where: { $0.id == id && (accountID == nil || $0.accountId == accountID) }),
-              let session = session(for: item.accountId) else { return offline() }
+              let session = session(for: item.accountId) else { _ = offline(); return .failed }
         do {
-            try await session.update(id, edit: edit)
-            return true
-        } catch { return failed(error) }
+            let result = try await ItemSave.commit(in: session) {
+                try await session.update(id, edit: edit)
+                return id
+            }
+            if !result.isSynced, self.session(for: session.id) === session { showPendingSync(session) }
+            return .saved(result)
+        } catch { return saveFailure(error, in: session) }
     }
 
     /// Creates a folder ("Parent/Child" nests) in the filtered or first account.
@@ -2083,32 +2217,34 @@ final class AppModel {
         return true
     }
 
-    func deleteFolder(_ id: String) async {
-        guard let session = sessions.first(where: { $0.folders.contains { $0.id == id } }) else { return }
+    func deleteFolder(_ id: String, accountID: String? = nil) async {
+        let owners = sessions.filter { session in
+            (accountID == nil || session.id == accountID) && session.folders.contains { $0.id == id }
+        }
+        guard owners.count == 1, let session = owners.first else { selectionChanged(); return }
         do { try await session.deleteFolder(id) } catch { _ = failed(error) }
     }
 
     /// Moves items into a folder using one bulk request per account. A folder belongs to one account, so only that
     /// account's personal items move.
-    func move(itemIDs: [String], toFolderIn folderIds: [String]) async {
-        var seen = Set<String>()
-        let uniqueIDs = itemIDs.filter { seen.insert($0).inserted }
-        guard !uniqueIDs.isEmpty, allowMutation(uniqueIDs) else { return }
+    func move(itemIDs: [VaultItem.Reference], toFolderIn destinations: [Grouping]) async {
+        let targets = VaultTargets(itemIDs)
+        guard let chosen = writableItems(targets, inTrash: false) else { return }
         // `--demo` / previews have no server: move the items here, as Trash and Archive do.
         if sessions.isEmpty, previewUnlocked {
-            guard let folder = folders.first(where: { folderIds.contains($0.id) }) else { return }
-            let movable = items.filter { uniqueIDs.contains($0.id) && $0.organizationId == nil && $0.folderId != folder.id }
+            guard let folder = folders.first(where: destinations.contains) else { return }
+            let movable = chosen.filter { $0.organizationId == nil && $0.folderId != folder.id }
             guard !movable.isEmpty else { return }
-            for item in movable { optimistic(item.id) { $0.folderId = folder.id; $0.folderName = folder.name } }
-            clearMovedSelection(movable.map(\.id))
+            for item in movable { optimistic(item.reference) { $0.folderId = folder.id; $0.folderName = folder.name } }
+            clearMovedSelection(movable.map(\.reference))
             flash(String(localized: "Moved \(movable.count) item(s)"))
             return
         }
         var batches: [(session: AccountSession, folderId: String, folderName: String, items: [VaultItem])] = []
         for session in sessions {
-            guard let folder = session.folders.first(where: { folderIds.contains($0.id) }) else { continue }
-            let movable = items.filter {
-                uniqueIDs.contains($0.id) && $0.accountId == session.id && $0.organizationId == nil && $0.folderId != folder.id
+            guard let folder = session.folders.first(where: { $0.accountId == session.id && destinations.contains($0) }) else { continue }
+            let movable = chosen.filter {
+                $0.accountId == session.id && $0.organizationId == nil && $0.folderId != folder.id
             }
             if !movable.isEmpty { batches.append((session, folder.id, folder.name, movable)) }
         }
@@ -2116,23 +2252,27 @@ final class AppModel {
         guard !moved.isEmpty else { return }
         for batch in batches {
             for item in batch.items {
-                optimistic(item.id) { $0.folderId = batch.folderId; $0.folderName = batch.folderName }
+                optimistic(item.reference) { $0.folderId = batch.folderId; $0.folderName = batch.folderName }
             }
         }
+        let generation = vaultGeneration
         do {
             for batch in batches {
+                guard generation == vaultGeneration else { revert(); return }
                 try await batch.session.bulk(.move(folderId: batch.folderId), ids: batch.items.map(\.id))
             }
-            clearMovedSelection(moved.map(\.id))
+            guard generation == vaultGeneration else { return }
+            let originals = moved.map { ($0.reference, $0.folderId) }
+            clearMovedSelection(moved.map(\.reference))
             offerUndo(String(localized: "Moved \(moved.count) item(s)"), actionName: String(localized: "Move")) { [weak self] in
-                await self?.moveBack(moved)
+                await self?.moveBack(originals)
             }
         } catch {
             revert(); _ = failed(error)
         }
     }
 
-    private func clearMovedSelection(_ movedIDs: [String]) {
+    private func clearMovedSelection(_ movedIDs: [VaultItem.Reference]) {
         guard !multiSelection.isEmpty else { return }
         withAnimation(.snappy(duration: 0.2)) {
             multiSelection.subtract(movedIDs)
@@ -2144,13 +2284,17 @@ final class AppModel {
 
     /// Moves personal items into an organization's collections (one request each; the server needs every item
     /// re-encrypted with the organization key).
-    func share(_ itemIDs: [String], organizationId: String, collectionIds: [String]) async -> Bool {
-        guard allowMutation(itemIDs) else { return false }
+    func share(_ itemIDs: [String], organizationId: String, collectionIds: [String], accountID: String? = nil) async -> Bool {
+        guard allowMutation(itemIDs, accountID: accountID),
+              let owner = accountID ?? itemIDs.first.flatMap({ VaultItem.Reference.unique($0, in: items)?.accountID }),
+              let session = session(for: owner) else { return false }
+        let targets = VaultTargets(itemIDs.map { .init(accountID: owner, itemID: $0) })
+        guard let chosen = writableItems(targets, inTrash: false), chosen.allSatisfy({ $0.organizationId == nil }) else { return false }
         var moved = 0
-        for id in itemIDs {
-            guard let item = items.first(where: { $0.id == id }), let session = session(for: item) else { continue }
+        for item in chosen {
+            guard self.session(for: owner) === session else { return false }
             do {
-                try await session.share(id, organizationId: organizationId, collectionIds: collectionIds)
+                try await session.share(item.id, organizationId: organizationId, collectionIds: collectionIds)
                 moved += 1
             } catch CipherEditor.ShareError.hasAttachments {
                 flash(String(localized: "“\(item.name)” has an old-style attachment; move it from the web vault."))
@@ -2160,14 +2304,14 @@ final class AppModel {
             }
         }
         if moved > 0 {
-            let org = organizations.first { $0.id == organizationId }?.name ?? ""
+            let org = session.organizations.first { $0.id == organizationId }?.name ?? ""
             flash(String(localized: "Moved \(moved) item(s) to \(org)"))
         }
         return true
     }
 
     func setCollections(_ item: VaultItem, collectionIds: [String]) async -> Bool {
-        guard allowMutation([item.id]) else { return false }
+        guard allowMutation([item.id], accountID: item.accountId) else { return false }
         guard let session = session(for: item) else { return offline() }
         do {
             try await session.setCollections(item.id, collectionIds: collectionIds)
@@ -2176,37 +2320,56 @@ final class AppModel {
         } catch { return failed(error) }
     }
 
-    /// The same action on many items, one request per account; shown at once and rolled back if it fails.
-    func bulk(_ action: AccountSession.Bulk, _ itemIDs: [String], undoable: Bool = true) async {
-        guard allowMutation(itemIDs) else { return }
-        let chosen = items.filter { itemIDs.contains($0.id) }
+    private func bulkItems(_ targets: VaultTargets, action: AccountSession.Bulk) -> [VaultItem]? {
+        let inTrash: Bool
+        switch action {
+        case .delete, .restore: inTrash = true
+        case .trash, .archive, .move: inTrash = false
+        }
+        guard let chosen = writableItems(targets, inTrash: inTrash) else { return nil }
+        if case .move(let folder) = action {
+            guard chosen.allSatisfy({ $0.organizationId == nil }),
+                  folder == nil || targets.accounts.keys.allSatisfy({ account in
+                      (session(for: account)?.folders ?? (previewUnlocked ? folders : [])).contains { $0.id == folder }
+                  }) else { selectionChanged(); return nil }
+        }
+        return chosen
+    }
+
+    func bulk(_ action: AccountSession.Bulk, _ references: [VaultItem.Reference], undoable: Bool = true) async {
+        await bulk(action, targets: VaultTargets(references), undoable: undoable)
+    }
+
+    /// Validate the entire frozen batch again before changing even one row or sending a request.
+    private func bulk(_ action: AccountSession.Bulk, targets: VaultTargets, undoable: Bool = true) async {
+        guard let chosen = bulkItems(targets, action: action) else { return }
+        let ids = targets.references
+        let selected = Set(ids)
+        let generation = vaultGeneration
         withAnimation(.snappy(duration: 0.3)) {
             switch action {
-            case .trash: for i in items.indices where itemIDs.contains(items[i].id) { items[i].isDeleted = true }
-            case .restore: for i in items.indices where itemIDs.contains(items[i].id) { items[i].isDeleted = false }
-            case .archive: for i in items.indices where itemIDs.contains(items[i].id) { items[i].archived = .now }
-            case .delete: items.removeAll { itemIDs.contains($0.id) }
-            case .move: break
+            case .trash: for i in items.indices where selected.contains(items[i].reference) { items[i].isDeleted = true }
+            case .restore: for i in items.indices where selected.contains(items[i].reference) { items[i].isDeleted = false }
+            case .archive: for i in items.indices where selected.contains(items[i].reference) { items[i].archived = .now }
+            case .delete: items.removeAll { selected.contains($0.reference) }
+            case .move: return
             }
-            // Items that leave the current list take the selection with them (a move keeps them listed).
-            var stays = false
-            if case .move = action { stays = true }
-            if !stays, let id = selectedID, itemIDs.contains(id) { selectedID = nil }
+            if let id = selectedReference, selected.contains(id) { selectedReference = nil }
         }
         if sessions.isEmpty, previewUnlocked { return }
         do {
-            for session in sessions {
-                let ids = chosen.filter { $0.accountId == session.id }.map(\.id)
-                if case .move(let folderId) = action {
-                    // A folder belongs to one account; only that account's personal items move.
-                    guard folderId == nil || session.folders.contains(where: { $0.id == folderId }) else { continue }
-                    try await session.bulk(action, ids: chosen.filter { $0.accountId == session.id && $0.organizationId == nil }.map(\.id))
-                } else {
-                    try await session.bulk(action, ids: ids)
+            for account in targets.accounts.keys.sorted() {
+                guard generation == vaultGeneration, let session = session(for: account),
+                      let batch = targets.accounts[account] else { revert(); return }
+                if case .delete = action {
+                    let wanted = Set(batch)
+                    guard session.items.count(where: { wanted.contains($0.id) && $0.isDeleted }) == batch.count
+                    else { revert(); selectionChanged(); return }
                 }
+                try await session.bulk(action, ids: batch)
             }
-            let n = chosen.count
-            let ids = chosen.map(\.id)
+            guard generation == vaultGeneration else { return }
+            let n = ids.count
             switch action {
             case .trash where undoable:
                 offerUndo(String(localized: "Moved \(n) item(s) to Trash"), actionName: String(localized: "Move to Trash")) { [weak self] in
@@ -2217,12 +2380,13 @@ final class AppModel {
             case .delete: flash(String(localized: "Deleted \(n) item(s) permanently"))
             case .archive where undoable:
                 offerUndo(String(localized: "Archived \(n) item(s)"), actionName: String(localized: "Archive")) { [weak self] in
-                    await self?.unarchive(chosen)
+                    await self?.unarchive(ids)
                 }
             case .archive: flash(String(localized: "Archived \(n) item(s)"))
             case .move where undoable:
+                let originals = chosen.map { ($0.reference, $0.folderId) }
                 offerUndo(String(localized: "Moved \(n) item(s)"), actionName: String(localized: "Move")) { [weak self] in
-                    await self?.moveBack(chosen)
+                    await self?.moveBack(originals)
                 }
             case .move: flash(String(localized: "Moved \(n) item(s)"))
             }
@@ -2232,49 +2396,60 @@ final class AppModel {
     }
 
     /// Takes items out of the archive (undoing a bulk archive; the server has no bulk unarchive).
-    private func unarchive(_ chosen: [VaultItem]) async {
-        guard allowMutation(chosen.map(\.id)) else { return }
-        for item in chosen { optimistic(item.id) { $0.archived = nil } }
+    private func unarchive(_ ids: [VaultItem.Reference]) async {
+        guard let chosen = writableItems(VaultTargets(ids), inTrash: false) else { return }
+        let generation = vaultGeneration
+        for item in chosen { optimistic(item.reference) { $0.archived = nil } }
         do {
-            for item in chosen { try await session(for: item)?.unarchive(item.id) }
+            for item in chosen {
+                guard generation == vaultGeneration, let session = session(for: item) else { revert(); return }
+                try await session.unarchive(item.id)
+            }
             flash(String(localized: "Moved \(chosen.count) item(s) out of the archive"))
         } catch { revert(); _ = failed(error) }
     }
 
     /// Puts moved items back in the folders they came from.
-    private func moveBack(_ chosen: [VaultItem]) async {
-        for (folderId, group) in Dictionary(grouping: chosen, by: \.folderId) {
-            await bulk(.move(folderId: folderId), group.map(\.id), undoable: false)
+    private func moveBack(_ originals: [(VaultItem.Reference, String?)]) async {
+        let generation = vaultGeneration
+        for (folderId, group) in Dictionary(grouping: originals, by: { $0.1 }) {
+            guard generation == vaultGeneration else { return }
+            await bulk(.move(folderId: folderId), group.map { $0.0 }, undoable: false)
         }
     }
 
-    func confirmBulk(_ action: AccountSession.Bulk, _ itemIDs: [String], then done: @escaping () -> Void = {}) {
-        guard allowMutation(itemIDs) else { return }
-        let n = itemIDs.count
-        func warning(_ text: String, permanent: Bool = false) -> String {
-            let ids = Set(itemIDs)
-            return removalMessage(text, items: items.filter { ids.contains($0.id) }, permanent: permanent)
+    func confirmBulk(_ action: AccountSession.Bulk, _ references: [VaultItem.Reference], then done: @escaping () -> Void = {}) {
+        let targets = VaultTargets(references)
+        guard let chosen = bulkItems(targets, action: action) else { return }
+        let n = chosen.count
+        let generation = vaultGeneration
+        let perform: @MainActor () async -> Void = { [weak self] in
+            guard let self, generation == vaultGeneration else { return }
+            await bulk(action, targets: targets)
+            if generation == vaultGeneration { done() }
         }
         switch action {
         case .trash:
             confirm(String(localized: "Move \(n) item(s) to Trash?"),
-                    message: warning(String(localized: "You can restore them from Trash later.")),
-                    action: String(localized: "Move to Trash")) { [weak self] in await self?.bulk(.trash, itemIDs); done() }
+                    message: removalMessage(String(localized: "You can restore them from Trash later."), items: chosen),
+                    action: String(localized: "Move to Trash"), run: perform)
         case .delete:
             confirm(String(localized: "Delete \(n) item(s) forever?"),
-                    message: warning(String(localized: "This can't be undone."), permanent: true),
-                    action: String(localized: "Delete Forever")) { [weak self] in await self?.bulk(.delete, itemIDs); done() }
+                    message: removalMessage(String(localized: "This can't be undone."), items: chosen, permanent: true),
+                    action: String(localized: "Delete Forever"), run: perform)
         default:
-            Task { await bulk(action, itemIDs); done() }
+            Task { await perform() }
         }
     }
 
-    func leaveOrganization(_ id: String) {
-        guard let org = organizations.first(where: { $0.id == id }),
-              let session = sessions.first(where: { $0.organizations.contains { $0.id == id } }) else { return }
+    func leaveOrganization(_ org: Grouping) {
+        let id = org.id
+        guard let owner = org.accountId, let session = session(for: owner),
+              session.organizations.contains(org) else { return }
         confirm(String(localized: "Leave “\(org.name)”?"),
                 message: String(localized: "Its items leave this Mac. An admin has to invite you again to get them back."),
                 action: String(localized: "Leave Shared Vault")) { [weak self] in
+            guard self?.session(for: owner) === session, session.organizations.contains(org) else { return }
             do {
                 try await session.leaveOrganization(id)
                 if let self, let keys = self.vaultFilter.keys, keys.contains(id) {
@@ -2290,6 +2465,12 @@ final class AppModel {
     /// Opens the composer for a new Send. Every "New Send" goes through here, and only "Share by Link…" passes a
     /// `prefill`, so the previous item's fields and passphrase can never leak into the next blank Send.
     func composeNewSend(kind: SendComposer.Kind = .text, accountIDs: [String]? = nil, prefill: SendPrefill? = nil) {
+        if let source = prefill?.accountId, !isUnlocked(source), !(previewUnlocked && sessions.isEmpty) { return }
+        if let accountIDs {
+            sendDestinationAccountID = accountIDs.count == 1 ? accountIDs.first : nil
+        } else {
+            sendDestinationAccountID = prefill?.accountId ?? defaultAccountId
+        }
         newSendPrefill = prefill
         sendContextAccountIDs = accountIDs
         newSendKind = kind
@@ -2302,14 +2483,34 @@ final class AppModel {
 
     /// Closes the composer and drops a "Share by Link…" prefill, so the item's secrets stop living in the model.
     func closeSendComposer() {
+        newSendNonce = UUID()
         composingSend = false
         editingSend = nil
         newSendPrefill = nil
+        sendContextAccountIDs = nil
+        sendDestinationAccountID = nil
+    }
+
+    private func invalidateSendActions(for id: String?) {
+        let lastSession = sessions.count == 1 && sessions.first?.id == id
+        if id == nil || lastSession || editingSend?.accountId == id || newSendPrefill?.accountId == id || sendDestinationAccountID == id {
+            closeSendComposer()
+            if requestedSection == .sends { requestedSection = nil }
+        }
+        if id == nil || selectedSendReference?.accountID == id { selectedSendReference = nil }
+        if let id {
+            if createdSend?.accountIDs.contains(id) == true { createdSend = nil }
+        } else {
+            createdSend = nil
+        }
+        if id == nil || downloadingSend?.accountId == id { downloadingSend = nil }
     }
 
     /// Opens an existing Send in the composer (the same link). Drops any prefill, which belongs to a new Send.
     func editSend(_ send: SendItem) {
-        newSendPrefill = nil
+        guard isUnlocked(send.accountId) || (previewUnlocked && sessions.isEmpty) else { return }
+        closeSendComposer()
+        sendDestinationAccountID = send.accountId
         editingSend = send
     }
 
@@ -2317,32 +2518,48 @@ final class AppModel {
         guard let session = session(for: send.accountId) else { return offline() }
         do {
             try await session.updateSend(send, draft: draft, removePassword: removePassword)
+            guard self.session(for: send.accountId) === session else { return false }
             flash(String(localized: "Send updated — the link is the same"))
             return true
-        } catch { return failed(error) }
+        } catch { return self.session(for: send.accountId) === session ? failed(error) : false }
     }
 
     func sendLink(_ send: SendItem) -> URL? {
         session(for: send.accountId)?.environment?.sendLink(accessId: send.accessId, keyMaterial: send.keyMaterial)
     }
 
-    /// Creates a Send, copies its link and selects it.
+    /// Use only the chosen account. A closed or replaced composer cannot publish its result.
     @discardableResult
-    func createSend(_ draft: SendDraft, accountId: String?) async -> Bool {
-        guard let session = accountId.flatMap({ session(for: $0) }) ?? sessions.first else { return offline() }
+    func createSend(_ draft: SendDraft, accountId: String?, requestID: UUID? = nil,
+                    using create: @MainActor (AccountSession, SendDraft) async throws -> URL? = { try await $0.createSend($1) }) async -> Bool {
+        guard let accountId, let session = session(for: accountId) else { return offline() }
+        func current() -> Bool {
+            guard self.session(for: accountId) === session else { return false }
+            guard let requestID else { return true }
+            return requestID == newSendNonce && composingSend && sendDestinationAccountID == accountId
+        }
+        guard current() else { return false }
+        var owners: Set<String> = [accountId]
+        if requestID != nil, let source = newSendPrefill?.accountId {
+            guard isUnlocked(source) else { return false }
+            owners.insert(source)
+        }
         do {
-            let link = try await session.createSend(draft)
-            selectedSendID = sends.first { $0.name == draft.name && link?.absoluteString.contains($0.accessId) == true }?.id
+            let link = try await create(session, draft)
+            guard current() else { return false }
+            selectedSendReference = sends.first {
+                $0.accountId == accountId && $0.name == draft.name && link?.absoluteString.contains($0.accessId) == true
+            }?.reference
             // Nothing is copied here: a password-protected Send's passphrase can never be shown again (the server
             // keeps a one-way hash), so both it and the link are shown once, in a sheet, for the sender to copy
             // deliberately. Copying the link alone would leave a link nobody can open.
             if let link {
                 createdSend = CreatedSend(link: link.absoluteString,
                                           passphrase: draft.password?.isEmpty == false ? draft.password : nil,
-                                          name: draft.name)
+                                          name: draft.name, accountIDs: owners)
             }
             return true
-        } catch { return failed(error) }
+        } catch { return current() ? failed(error) : false }
     }
 
     /// What to show once after a Send is made: its link, and the passphrase if it has one. Held only until the
@@ -2352,14 +2569,15 @@ final class AppModel {
         let link: String
         let passphrase: String?
         let name: String
+        var accountIDs: Set<String> = []
     }
     var createdSend: CreatedSend?
 
     func deleteSend(_ send: SendItem) async {
         guard let session = session(for: send.accountId) else { _ = offline(); return }
         withAnimation(.snappy(duration: 0.3)) {
-            sends.removeAll { $0.id == send.id }
-            if selectedSendID == send.id { selectedSendID = nil }
+            sends.removeAll { $0.reference == send.reference }
+            if selectedSendReference == send.reference { selectedSendReference = nil }
         }
         do {
             try await session.deleteSend(send.id)
@@ -2373,6 +2591,7 @@ final class AppModel {
 
     /// Saves a file Send's contents, asking first only when there's something to ask.
     func downloadSendFile(_ send: SendItem) {
+        guard isUnlocked(send.accountId) else { return }
         if send.hasPassword || send.maxAccessCount != nil {
             downloadingSend = send
         } else {
@@ -2387,12 +2606,14 @@ final class AppModel {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = fileName
         // Chosen before downloading, so cancelling here doesn't use up a view.
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard panel.runModal() == .OK, let url = panel.url, self.session(for: send.accountId) === session else { return }
         sendFileBusy.insert(send.id)
         defer { sendFileBusy.remove(send.id) }
         noteActivity()
         do {
-            try await session.sendFileContents(send, password: password).write(to: url, options: .atomic)
+            let data = try await session.sendFileContents(send, password: password)
+            guard self.session(for: send.accountId) === session else { return }
+            try data.write(to: url, options: .atomic)
             flash(String(localized: "Saved “\(fileName)”"))
         } catch { _ = failed(error); return }
         // The view count just changed. The file is already saved, so a failed sync isn't worth an error.
@@ -2428,12 +2649,15 @@ final class AppModel {
         attachmentBusy.insert(attachment.id)
         defer { attachmentBusy.remove(attachment.id) }
         noteActivity()
-        do { return try await session.attachmentContents(item.id, attachment) } catch { _ = failed(error); return nil }
+        do {
+            let data = try await session.attachmentContents(item.id, attachment)
+            return self.session(for: item) === session ? data : nil
+        } catch { _ = failed(error); return nil }
     }
 
     @discardableResult
     func addAttachments(_ urls: [URL], to item: VaultItem) async -> Bool {
-        guard allowMutation([item.id]) else { return false }
+        guard allowMutation([item.id], accountID: item.accountId) else { return false }
         guard let session = session(for: item) else { return offline() }
         attachmentBusy.insert(item.id)
         defer { attachmentBusy.remove(item.id) }
@@ -2456,7 +2680,7 @@ final class AppModel {
     /// Adds one chosen file using the name from the editor, which may differ from the file on disk.
     @discardableResult
     func addAttachment(_ url: URL, named name: String, to item: VaultItem) async -> Bool {
-        guard allowMutation([item.id]) else { return false }
+        guard allowMutation([item.id], accountID: item.accountId) else { return false }
         guard let session = session(for: item) else { return offline() }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -2483,7 +2707,7 @@ final class AppModel {
     /// old one is removed, so a failed upload never destroys the user's existing copy.
     @discardableResult
     func replaceAttachment(_ attachment: VaultItem.Attachment, of item: VaultItem, with url: URL, named name: String) async -> Bool {
-        guard allowMutation([item.id]) else { return false }
+        guard allowMutation([item.id], accountID: item.accountId) else { return false }
         guard let session = session(for: item) else { return offline() }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
@@ -2511,7 +2735,7 @@ final class AppModel {
     /// attachment key, uploads that copy, and only then removes the old encrypted attachment.
     @discardableResult
     func renameAttachment(_ attachment: VaultItem.Attachment, of item: VaultItem, to name: String) async -> Bool {
-        guard allowMutation([item.id]) else { return false }
+        guard allowMutation([item.id], accountID: item.accountId) else { return false }
         guard let session = session(for: item) else { return offline() }
         attachmentBusy.formUnion([item.id, attachment.id])
         defer { attachmentBusy.subtract([item.id, attachment.id]) }
@@ -2526,7 +2750,7 @@ final class AppModel {
 
     @discardableResult
     func deleteAttachment(_ attachment: VaultItem.Attachment, of item: VaultItem) async -> Bool {
-        guard allowMutation([item.id]) else { return false }
+        guard allowMutation([item.id], accountID: item.accountId) else { return false }
         guard let session = session(for: item) else { return offline() }
         do {
             try await session.deleteAttachment(item.id, attachment.id)
@@ -2537,49 +2761,52 @@ final class AppModel {
 
     /// Shows a change at once, with animation, while the server catches up; the next rebuild (after the server's
     /// answer) replaces it with the real state, or puts it back if the write failed.
-    private func optimistic(_ id: String, _ change: (inout VaultItem) -> Void) {
-        guard let i = items.firstIndex(where: { $0.id == id }) else { return }
+    private func optimistic(_ id: VaultItem.Reference, _ change: (inout VaultItem) -> Void) {
+        guard let i = items.firstIndex(where: { $0.reference == id }) else { return }
         withAnimation(.snappy(duration: 0.3)) { change(&items[i]) }
     }
 
-    private func optimisticRemove(_ id: String) {
+    private func optimisticRemove(_ id: VaultItem.Reference) {
         withAnimation(.snappy(duration: 0.3)) {
-            items.removeAll { $0.id == id }
-            if selectedID == id { selectedID = nil }
+            items.removeAll { $0.reference == id }
+            if selectedReference == id { selectedReference = nil }
         }
     }
 
     func toggleFavorite(_ item: VaultItem) async {
-        guard allowMutation([item.id]) else { return }
-        optimistic(item.id) { $0.favorite.toggle() }
+        guard allowMutation([item.id], accountID: item.accountId) else { return }
+        optimistic(item.reference) { $0.favorite.toggle() }
         // `--demo` / previews have no server: the change above is all there is.
         if sessions.isEmpty, previewUnlocked { return }
-        if !(await updateItem(item.id, edit: CipherEdit(favorite: !item.favorite))) { revert() }
+        if !(await updateItem(item.id, edit: CipherEdit(favorite: !item.favorite), accountID: item.accountId)) { revert() }
     }
 
     func trash(_ item: VaultItem) async {
-        guard allowMutation([item.id]) else { return }
+        guard allowMutation([item.id], accountID: item.accountId) else { return }
         if sessions.isEmpty, previewUnlocked { // demo vault: no server
-            optimistic(item.id) { $0.isDeleted = true }
+            optimistic(item.reference) { $0.isDeleted = true }
             offerUndo(String(localized: "Moved “\(item.name)” to Trash"), actionName: String(localized: "Move to Trash")) { [weak self] in
-                self?.optimistic(item.id) { $0.isDeleted = false }
+                self?.optimistic(item.reference) { $0.isDeleted = false }
             }
             return
         }
         guard let session = session(for: item) else { _ = offline(); return }
-        optimistic(item.id) { $0.isDeleted = true }
+        optimistic(item.reference) { $0.isDeleted = true }
         do {
             try await session.trash(item.id)
+            guard self.session(for: item) === session else { return }
+            let reference = item.reference
             offerUndo(String(localized: "Moved “\(item.name)” to Trash"), actionName: String(localized: "Move to Trash")) { [weak self] in
-                await self?.restore(item)
+                guard let current = self?.writableItems(VaultTargets([reference]), inTrash: true)?.first else { return }
+                await self?.restore(current)
             }
         } catch { revert(); _ = failed(error) }
     }
 
     func restore(_ item: VaultItem) async {
-        guard allowMutation([item.id]) else { return }
+        guard allowMutation([item.id], accountID: item.accountId) else { return }
         guard let session = session(for: item) else { _ = offline(); return }
-        optimistic(item.id) { $0.isDeleted = false }
+        optimistic(item.reference) { $0.isDeleted = false }
         do {
             try await session.restore(item.id)
             flash(String(localized: "Restored"))
@@ -2591,18 +2818,21 @@ final class AppModel {
 
     /// Archive: keep the item, but out of the lists, search and AutoFill. Unarchive brings it back.
     func setArchived(_ item: VaultItem, _ archived: Bool) async {
-        guard allowMutation([item.id]) else { return }
-        if sessions.isEmpty, previewUnlocked, let i = items.firstIndex(where: { $0.id == item.id }) {
+        guard allowMutation([item.id], accountID: item.accountId) else { return }
+        if sessions.isEmpty, previewUnlocked, let i = items.firstIndex(where: { $0.reference == item.reference }) {
             withAnimation(.snappy(duration: 0.3)) { items[i].archived = archived ? .now : nil } // demo vault: no server
             return
         }
         guard let session = session(for: item) else { _ = offline(); return }
-        optimistic(item.id) { $0.archived = archived ? .now : nil }
+        optimistic(item.reference) { $0.archived = archived ? .now : nil }
         do {
             if archived { try await session.archive(item.id) } else { try await session.unarchive(item.id) }
+            guard self.session(for: item) === session else { return }
             if archived {
+                let reference = item.reference
                 offerUndo(String(localized: "Archived “\(item.name)”"), actionName: String(localized: "Archive")) { [weak self] in
-                    await self?.setArchived(item, false)
+                    guard let current = self?.writableItems(VaultTargets([reference]), inTrash: false)?.first else { return }
+                    await self?.setArchived(current, false)
                 }
             } else {
                 flash(String(localized: "Moved out of the archive"))
@@ -2619,9 +2849,9 @@ final class AppModel {
     }
 
     func deleteForever(_ item: VaultItem) async {
-        guard allowMutation([item.id]) else { return }
+        guard allowMutation([item.id], accountID: item.accountId) else { return }
         guard let session = session(for: item) else { _ = offline(); return }
-        optimisticRemove(item.id)
+        optimisticRemove(item.reference)
         do {
             try await session.deleteForever(item.id)
             flash(String(localized: "Deleted permanently"))
@@ -2832,13 +3062,13 @@ final class AppModel {
     /// Locks every account. `animated` (a lock the user asked for): the keys go at once, but the vault's contents stay
     /// on screen a moment longer, so the door can close over them before they're cleared.
     func lock(animated: Bool = false) {
+        invalidateVaultActions()
         accessUnlock.cancel()
+        // An open Credential Exchange preview carries the decrypted source items.
+        if case .importPreview = transfer { transfer = nil }
         IconStore.shared.clearMemory()
         let transition = beginGateTransition()
         accountDoor = nil
-        previewURL = nil
-        forgetUndo()
-        LargeType.close()
         generatorHistory = []
         AttachmentFiles.wipe()
         sshAgent?.reset()
@@ -2847,8 +3077,7 @@ final class AppModel {
         hiddenInbox = []
         reuseKeepers = []
         reuseFollowUps = []
-        breachCounts = nil
-        breachesCheckedAt = nil
+        breachCheck.reset()
         sessions.forEach { $0.close() }
         sessions = []
         syncAutoFillSessions()
@@ -2914,13 +3143,13 @@ final class AppModel {
     private func clearVaultContents() {
         IconStore.shared.clearMemory()
         ItemSort.forgetLetters()
-        selectedID = nil
+        selectedReference = nil
         repromptPassed = [:]
         repromptRequest = nil
         accountFilter = nil
         items = []
         sends = []
-        selectedSendID = nil
+        selectedSendReference = nil
         folders = []
         organizations = []
         // The Send composer holds decrypted fields (a "Share by Link…" prefill) and the one-time passphrase of a

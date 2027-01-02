@@ -84,12 +84,13 @@ enum CompatibilitySelfTest {
                 check(decodedSend?.kind == .item && decodedSend?.itemFields.contains { $0.value == "bob" } == true
                       && decodedSend?.itemFields.contains { $0.secret && $0.value == "pw" } == true,
                       "Item Send unseals its V2 cipher blob into readable fields")
-                let multi = Set(["a", "c", "b"])
-                check(VaultItemDrag.itemIDs(dragging: "b", multiSelection: multi, ordered: ["a", "b", "c", "d"]) == ["a", "b", "c"]
-                      && VaultItemDrag.count(dragging: "b", multiSelection: multi) == 3,
+                let ordered = ["a", "b", "c", "d"].map { VaultItem.Reference(accountID: "work", itemID: $0) }
+                let multi = Set(ordered.prefix(3))
+                check(VaultItemDrag.itemIDs(dragging: ordered[1], multiSelection: multi, ordered: ordered) == Array(ordered.prefix(3))
+                      && VaultItemDrag.count(dragging: ordered[1], multiSelection: multi) == 3,
                       "dragging a multi-selected item carries all selected items in list order")
-                check(VaultItemDrag.itemIDs(dragging: "d", multiSelection: multi, ordered: ["a", "b", "c", "d"]) == ["d"]
-                      && VaultItemDrag.count(dragging: "d", multiSelection: multi) == 1,
+                check(VaultItemDrag.itemIDs(dragging: ordered[3], multiSelection: multi, ordered: ordered) == [ordered[3]]
+                      && VaultItemDrag.count(dragging: ordered[3], multiSelection: multi) == 1,
                       "dragging an unselected item carries only that item")
                 let preset = APIKeyTemplate.fields
                 check(preset.contains { $0.name == APIKeyTemplate.environmentField && $0.kind == .text && $0.value == "API_KEY" },
@@ -242,7 +243,7 @@ enum CompatibilitySelfTest {
                 check(model.editing == nil, "edit form cannot open")
                 model.beginEditing(EditRequest(mode: .clone(item)))
                 check(model.editing == nil, "clone form cannot open")
-                await model.bulk(.trash, ["known-1", "future"])
+                await model.bulk(.trash, decoded.items.filter { ["known-1", "future"].contains($0.id) }.map(\.reference))
                 await model.toggleFavorite(item)
                 await model.setArchived(item, true)
                 check(model.items == decoded.items, "mixed batch and single actions cannot optimistically mutate unsupported items")
@@ -369,6 +370,157 @@ enum CompatibilitySelfTest {
                 check(false, "synthetic compatibility fixture: \(error)")
             }
             print("Compatibility self-test: \(failures) failure(s)")
+            exit(failures == 0 ? 0 : 1)
+        }
+    }
+}
+#endif
+
+#if DEBUG
+/// AppModel integration checks, with no configured server or user accounts.
+@MainActor
+enum VaultBoundarySelfTest {
+    static func runIfRequested() {
+        guard CommandLine.arguments.contains("--selftest-vault-boundaries") else { return }
+        AccountStore.namespace = "VaultBoundarySelfTest-" + UUID().uuidString
+        AutoFillIdentities.isEnabled = false
+        Task {
+            var failures = 0
+            func check(_ condition: Bool, _ label: String) {
+                print(condition ? "PASS" : "FAIL", label)
+                if !condition { failures += 1 }
+            }
+            let root = AccountStore.metadataURL("fixture").deletingLastPathComponent()
+            let model = AppModel()
+            model.previewUnlocked = true
+            let left = UUID().uuidString, right = UUID().uuidString
+            func item(_ account: String, _ id: String = "same") -> VaultItem {
+                VaultItem(id: id, accountId: account, name: "Sample", username: nil, host: nil,
+                          password: "synthetic-only", totp: nil, notes: nil, favorite: false, isDeleted: true)
+            }
+            var a = item(left), b = item(right)
+            let other = item(right, "other")
+            for order in [[a, b, other], [other, b, a]] {
+                model.items = order
+                model.selectedReference = b.reference
+                check(model.selectedItem == b, "details show the selected account")
+                let targets = [b.reference, other.reference]
+                model.confirmBulk(.delete, targets)
+                let request = model.confirming
+                model.confirming = nil
+                await request?.run()
+                check(request != nil && model.items == [a], "deleting B's two records leaves A unchanged")
+                model.items = order
+                model.confirmBulk(.delete, targets)
+                let stale = model.confirming
+                model.confirming = nil
+                model.items[model.items.firstIndex { $0.reference == b.reference }!].isDeleted = false
+                let before = model.items
+                await stale?.run()
+                check(stale != nil && model.items == before, "a restored target cancels the entire delete")
+            }
+            a.isDeleted = false
+            b.isDeleted = false
+            @MainActor func fixture(_ id: String) throws -> AccountSession {
+                let account = SavedAccount(id: id, email: "sample@example.invalid", serverKind: "selfHosted",
+                                           serverURL: "https://example.invalid", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")
+                return AccountSession(account: account, userKey: try SymmetricKeyPair(combined: Data(repeating: 2, count: 64)),
+                                      makeClient: { _ in preconditionFailure("offline only") }, makeSession: { .shared })
+            }
+            func send(_ account: String) -> SendItem {
+                SendItem(id: "shared", accountId: account, accessId: "access", kind: .text, name: "Sample", notes: nil,
+                         text: "synthetic-only", hideText: true, fileName: nil, sizeName: nil, keyMaterial: Data(count: 16),
+                         accessCount: 0, maxAccessCount: nil, hasPassword: true, disabled: false,
+                         deletionDate: .now.addingTimeInterval(3600), expirationDate: nil)
+            }
+            var draft = SendDraft(name: "Sample", content: .text("synthetic-only", hidden: true),
+                                  deletionDate: .now.addingTimeInterval(3600))
+            draft.password = "sample-passphrase"
+            let link = URL(string: "https://example.invalid/#/send/access")
+            do {
+                for mode in [EditItemSheet.Mode.edit(a), .clone(a), .edit(b), .clone(b)] {
+                    for event in ["lock", "sign out", "lock all"] {
+                        model.installBoundarySessions(try [fixture(left), fixture(right)])
+                        model.items = [a, b, other]
+                        let source = mode == .edit(a) || mode == .clone(a) ? a : b
+                        model.shareItemByLink(source)
+                        let sendRequest = model.newSendNonce
+                        check(model.newSendPrefill?.accountId == source.accountId &&
+                              model.sendDestinationAccountID == source.accountId, "Send starts with its item's account")
+                        // A's prefill remains tied to A even when the user chooses to share through B.
+                        model.sendDestinationAccountID = right
+                        let openSessions = model.sessions
+                        model.installBoundarySessions([])
+                        model.beginEditing(EditRequest(mode: mode, prefill: .init(password: "synthetic-only")))
+                        let original = model.editing?.id
+                        model.newItemFormDirty = true
+                        var ran = false
+                        model.leaveNewItemForm { ran = true }
+                        model.confirmBulk(.delete, [other.reference])
+                        let stale = model.confirming
+                        check(original != nil && stale != nil && model.pendingLeave != nil, "created pending actions")
+                        model.installBoundarySessions(openSessions)
+                        let published = await model.createSend(draft, accountId: right, requestID: sendRequest) { session, _ in
+                            check(session.id == right, "Send targets the chosen destination")
+                            switch event {
+                            case "lock": model.lock(left)
+                            case "sign out": model.logOut(left)
+                            default: model.lock(animated: true)
+                            }
+                            return link
+                        }
+                        let keep = event != "lock all" && (mode == .edit(b) || mode == .clone(b))
+                        check(published == keep && (sendRequest == model.newSendNonce) == keep &&
+                              model.composingSend == keep && model.newSendPrefill?.accountId == (keep ? right : nil) &&
+                              model.createdSend?.passphrase == (keep ? draft.password : nil),
+                              "\(event) invalidates only the affected Send prefill and completion")
+                        model.closeSendComposer()
+                        model.createdSend = nil
+                        check(model.editing?.id == (keep ? original : nil) && model.newItemFormDirty == keep,
+                              "\(event) preserves only the unrelated draft")
+                        model.installBoundarySessions([])
+                        model.items = [b, other]
+                        await stale?.run()
+                        check(!ran && model.pendingLeave == nil && model.confirming == nil && model.items == [b, other],
+                              "old navigation and deletion cannot run after \(event)")
+                        model.closeNewItemForm()
+                    }
+                }
+                model.installBoundarySessions(try [fixture(left), fixture(right)])
+                model.sends = [send(left), send(right)]
+                model.selectedSendReference = send(right).reference
+                check(model.selectedSend?.accountId == right, "identical Send IDs select the intended account")
+                model.editSend(send(right))
+                let editRequest = model.newSendNonce
+                model.lock(left)
+                check(model.editingSend?.accountId == right && model.newSendNonce == editRequest, "unrelated Send edit survives")
+                var dispatched = false
+                for missing in [left, nil] {
+                    _ = await model.createSend(draft, accountId: missing) { _, _ in dispatched = true; return link }
+                }
+                check(!dispatched && model.createdSend == nil, "missing Send destination never falls back to another account")
+                model.installBoundarySessions(try [fixture(left), fixture(right)])
+                model.logOut(right)
+                check(model.editingSend == nil && model.newSendNonce != editRequest, "logout clears the matching Send edit")
+                model.installBoundarySessions(try [fixture(left), fixture(right)])
+                model.items = [a, b]
+                model.shareItemByLink(a)
+                model.sendDestinationAccountID = right
+                let old = model.newSendNonce
+                let created = await model.createSend(draft, accountId: right, requestID: old) { _, _ in link }
+                check(created && model.createdSend?.accountIDs == [left, right], "Send result belongs to source and destination")
+                model.closeSendComposer()
+                model.lock(left)
+                check(model.createdSend == nil, "locking the source drops the one-time link and passphrase")
+                model.installBoundarySessions(try [fixture(left), fixture(right)])
+                model.composeNewSend(accountIDs: [right])
+                _ = await model.createSend(draft, accountId: right, requestID: old) { _, _ in dispatched = true; return link }
+                check(!dispatched && model.createdSend == nil, "a stale Send callback cannot target a new composer")
+                model.lock(right)
+                check(!model.composingSend && model.sendDestinationAccountID == nil, "locking a blank Send destination clears it")
+            } catch { check(false, "offline session fixture") }
+            if root.lastPathComponent == AccountStore.namespace { try? FileManager.default.removeItem(at: root) }
+            print("Vault boundary self-test: \(failures) failure(s)")
             exit(failures == 0 ? 0 : 1)
         }
     }

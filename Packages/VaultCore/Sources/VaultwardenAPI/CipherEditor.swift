@@ -231,7 +231,7 @@ public enum CipherEditor {
         if let totp = edit.totp { login["totp"] = try enc(totp) }
         if let password = edit.password {
             let old = dec(login["password"])
-            if let old, old != password {
+            if let old, !old.isEmpty, !old.utf8.elementsEqual(password.utf8) {
                 // Keep what was there: the previous password goes to history (newest first, capped at 5).
                 var history = dict["passwordHistory"] as? [[String: Any]] ?? []
                 history.insert(["password": try enc(old), "lastUsedDate": ISO8601DateFormatter().string(from: now)], at: 0)
@@ -239,6 +239,11 @@ public enum CipherEditor {
                 login["passwordRevisionDate"] = ISO8601DateFormatter().string(from: now)
             }
             login["password"] = try enc(password)
+        }
+        // Bitwarden returns the first URI twice. Sending the legacy field
+        // back can collapse the list even when only editing notes.
+        if edit.uris != nil || edit.uri != nil || (login["uris"] as? [Any])?.isEmpty == false {
+            login.removeValue(forKey: "uri")
         }
         if let uris = edit.uris {
             let existing = login["uris"] as? [[String: Any]] ?? []

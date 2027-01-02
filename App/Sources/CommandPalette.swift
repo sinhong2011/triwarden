@@ -161,7 +161,7 @@ struct CommandPalette: View {
     @State private var scopeTokens: [String] = []
     @State private var index = 0
     /// The item ↑ / ↓ chose, so it stays chosen when the window's title adds rows above it.
-    @State private var chosenItemID: String?
+    @State private var chosenItemID: VaultItem.Reference?
     /// Where the pointer was when the rows last changed. A row that moves under a pointer at rest isn't chosen by it.
     @State private var restingPointer = NSEvent.mouseLocation
     /// ↵ that came before the window's title did, and the result it was for.
@@ -189,7 +189,7 @@ struct CommandPalette: View {
         case ssh(SSHPaletteChoice)
         var id: String {
             switch self {
-            case .item(let i): "i-" + i.id
+            case .item(let i): "i-" + i.accountId + ":" + i.id
             case .command(let c): "c-" + c.id
             case .generated: "generated"
             case .ssh(let choice): choice.id
@@ -256,16 +256,16 @@ struct CommandPalette: View {
             var site: [VaultItem] = []
             if let context {
                 let titled = model.titleMatches(in: context).map { model.items[$0.index] }
-                let titledIDs = Set(titled.map(\.id))
-                let candidates = (titled + context.items(in: model).filter { !titledIDs.contains($0.id) }).prefix(6).filter(pq.admits)
+                let titledIDs = Set(titled.map(\.reference))
+                let candidates = (titled + context.items(in: model).filter { !titledIDs.contains($0.reference) }).prefix(6).filter(pq.admits)
                 site = pq.text.isEmpty ? candidates : PaletteRank.rank(candidates, pq.text, recents: recents)
             }
             if !site.isEmpty {
                 out.append(Section(title: context?.host != nil ? String(localized: "On \(context!.label)") : String(localized: "For \(context!.label)"),
                                    entries: site.map(Entry.item)))
             }
-            let siteIDs = Set(site.map(\.id))
-            let rest = live.filter { !siteIDs.contains($0.id) }
+            let siteIDs = Set(site.map(\.reference))
+            let rest = live.filter { !siteIDs.contains($0.reference) }
             var picked: [VaultItem]
             var title: String
             if pq.text.isEmpty && pq.scopes.isEmpty {
@@ -727,13 +727,13 @@ struct CommandPalette: View {
     }
 
     private func rememberChoice() {
-        if case .item(let item)? = highlightedEntry { chosenItemID = item.id } else { chosenItemID = nil }
+        if case .item(let item)? = highlightedEntry { chosenItemID = item.reference } else { chosenItemID = nil }
     }
 
     /// Follows the chosen item to its new row.
     private func keepChoice() {
         guard let chosenItemID else { return }
-        index = entries.firstIndex { if case .item(let item) = $0 { item.id == chosenItemID } else { false } } ?? 0
+        index = entries.firstIndex { if case .item(let item) = $0 { item.reference == chosenItemID } else { false } } ?? 0
     }
 
     /// ⌘1–⌘9 run that result; ⌘R makes a new generated value.
@@ -762,7 +762,7 @@ struct CommandPalette: View {
     private func closeActions() {
         guard let item = actionsFor else { return }
         withAnimation(.snappy(duration: 0.2)) { actionsFor = nil }
-        index = entries.firstIndex { if case .item(let i) = $0 { i.id == item.id } else { false } } ?? 0
+        index = entries.firstIndex { if case .item(let i) = $0 { i.reference == item.reference } else { false } } ?? 0
         announceHighlighted()
     }
 
@@ -921,7 +921,7 @@ struct CommandPalette: View {
             } else if modifiers.contains(.command), item.password != nil {
                 finish(item, announcement: String(localized: "Password copied")) { model.copyPassword(item) }
             } else {
-                finish(item) { model.showItem(item.id) }
+                finish(item) { model.showItem(item.reference) }
             }
         }
     }
@@ -1070,7 +1070,7 @@ struct CommandPalette: View {
             })
         }
         list.append(PaletteCommand(id: "show", title: String(localized: "Open in Vault"), symbol: "macwindow", shortcut: context == nil ? "↵" : nil) {
-            finish(item) { model.showItem(item.id) }
+            finish(item) { model.showItem(item.reference) }
         })
         guard item.isSupported else { return list }
         list.append(PaletteCommand(id: "edit", title: String(localized: "Edit"), symbol: "pencil") {

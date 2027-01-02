@@ -103,6 +103,9 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
 - Global shortcuts you set in Settings › Shortcuts: the palette, fill the page or app you're in (⌥⌘\\ types its
   only login), show the window, copy a new password, lock. Menu shortcuts change in System Settings like any app's.
 - A menu bar panel with the item you need, one-time codes and the generator.
+- In **One-Time Codes**, choose **Add Code**. Scan the site's QR code or paste its setup key, then check the
+  website and username before choosing **Save & Copy Code**. Paste the code into the site to finish setup.
+  Logins with a saved code stay visible but cannot be overwritten here.
 - Create a login from the active browser tab to prefill its name and website.
 - Two-finger swipes between sidebar, list and item on narrow windows.
 

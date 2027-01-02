@@ -31,7 +31,7 @@ enum PreviewModels {
         model.phase = .vault
         model.items = Snapshot.demoItems
         model.previewUnlocked = true
-        model.selectedID = Snapshot.demoItems.first { $0.kind == .login }?.id
+        model.selectedReference = Snapshot.demoItems.first { $0.kind == .login }?.reference
         model.rememberGenerated("correct-Horse-battery-staple4", kind: "passphrase")
         model.rememberGenerated("k#9vR!2mWq$7zLp", kind: "password")
         return model

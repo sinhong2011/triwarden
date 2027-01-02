@@ -135,7 +135,10 @@ enum VaultDecoder {
                 ?? (cipher.login?.uris ?? []).compactMap { entry in dec(entry.uri).map { ($0, entry.match) } }
             let uris = websites.map(\.uri)
             let fullURI = uris.first
-            let totpSecret = blob != nil ? blob?.login?.totp : dec(cipher.login?.totp)
+            // Keep decryption failures distinct from fields that decrypt to an empty string.
+            let encryptedTOTP = blob == nil ? cipher.login?.totp : nil
+            let decryptedTOTP = encryptedTOTP.flatMap { try? EncString($0).decryptString(with: key) }
+            let totpSecret = blob?.login?.totp ?? decryptedTOTP.flatMap { $0.isEmpty ? nil : $0 }
             let itemName = blob.map { $0.name.isEmpty ? "—" : $0.name } ?? (dec(cipher.name) ?? "—")
             var item = VaultItem(
                 id: cipher.id,
@@ -148,6 +151,7 @@ enum VaultDecoder {
                 totp: totpSecret.flatMap(TOTP.init),
                 notes: blob != nil ? blob?.notes : dec(cipher.notes),
                 totpSecret: totpSecret,
+                hasUnreadableTOTP: encryptedTOTP?.isEmpty == false && decryptedTOTP == nil,
                 uri: fullURI,
                 uris: uris,
                 favorite: cipher.favorite ?? false,

@@ -24,6 +24,8 @@ struct VaultItem: Identifiable, Hashable {
     let totp: TOTP?
     let notes: String?
     var totpSecret: String?
+    /// A stored code that couldn't be decrypted must not be treated as an empty slot.
+    var hasUnreadableTOTP = false
     /// The first website. The full list is `uris`.
     var uri: String?
     /// Every website on the login, in order.
@@ -145,7 +147,8 @@ struct VaultItem: Identifiable, Hashable {
     static func == (a: Self, b: Self) -> Bool {
         a.id == b.id && a.revised == b.revised && a.favorite == b.favorite && a.isDeleted == b.isDeleted
             && a.archived == b.archived && a.name == b.name && a.username == b.username && a.password == b.password
-            && a.notes == b.notes && a.totpSecret == b.totpSecret && a.uri == b.uri && a.uris == b.uris && a.uriMatches == b.uriMatches && a.folderId == b.folderId
+            && a.notes == b.notes && a.totpSecret == b.totpSecret && a.hasUnreadableTOTP == b.hasUnreadableTOTP
+            && a.uri == b.uri && a.uris == b.uris && a.uriMatches == b.uriMatches && a.folderId == b.folderId
             && a.folderName == b.folderName && a.organizationId == b.organizationId && a.collectionIds == b.collectionIds
             && a.reprompt == b.reprompt && a.properties == b.properties && a.customFields == b.customFields
             && a.attachments == b.attachments && a.passwordHistory == b.passwordHistory && a.passwordRevised == b.passwordRevised && a.deleted == b.deleted && a.reuseCount == b.reuseCount
@@ -155,7 +158,7 @@ struct VaultItem: Identifiable, Hashable {
 }
 
 /// A folder, organization or collection shown in the sidebar.
-struct Grouping: Identifiable, Hashable {
+struct Grouping: Identifiable, Hashable, Sendable {
     let id: String
     let name: String
     var children: [Grouping] = []

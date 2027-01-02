@@ -7,21 +7,6 @@ import VaultwardenAPI
 // `vault:personal`) or picked from the filter menu; each shows as a chip under the field, and ⌫ in an empty field
 // takes the last one off.
 
-extension VaultItem.Kind {
-    init(_ type: SearchFilters.ItemType) {
-        switch type {
-        case .login: self = .login
-        case .card: self = .card
-        case .identity: self = .identity
-        case .note: self = .note
-        case .sshKey: self = .sshKey
-        case .bankAccount: self = .bankAccount
-        case .driversLicense: self = .driversLicense
-        case .passport: self = .passport
-        }
-    }
-}
-
 /// One filter as a chip: the search filters' tokens, plus the vault (which the vault switcher holds).
 enum SearchChip: Identifiable, Equatable {
     case filter(SearchToken)
@@ -137,16 +122,8 @@ extension AppModel {
             }
     }
 
-    /// Whether an item matches the typed text: every word in its name, username, website or folder.
     static func searchMatches(_ item: VaultItem, _ query: String) -> Bool {
-        let words = query.split(separator: " ")
-        guard !words.isEmpty else { return true }
-        return words.allSatisfy { word in
-            item.name.localizedStandardContains(word)
-                || (item.username?.localizedStandardContains(word) ?? false)
-                || (item.host?.localizedStandardContains(word) ?? false)
-                || item.websites.contains { $0.localizedStandardContains(word) }
-        }
+        VaultListSearch.matchesText(item, query)
     }
 }
 

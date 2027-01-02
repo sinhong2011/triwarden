@@ -36,6 +36,161 @@ struct FormHeader: View {
     }
 }
 
+/// Both the login editor and One-Time Codes use the same scan control.
+struct QRScanButton: View {
+    @Environment(AppModel.self) private var model
+    @Binding var scan: QRScanner.Scan
+    @Binding var problem: String?
+    let canScan: () -> Bool
+    let apply: (CodeSetupInput) -> Void
+    @State private var capture: Task<Void, Never>?
+
+    var body: some View {
+        Menu {
+            Button("Scan a Window…", systemImage: "macwindow") { start(.window) }
+            Button("Scan Clipboard Image", systemImage: "clipboard") { start(.clipboard) }
+        } label: {
+            Group {
+                if scan.capturingImage { ProgressView().controlSize(.small) } else { Image(systemName: "qrcode.viewfinder") }
+            }
+            .font(.system(size: 14, weight: .medium))
+            .frame(width: 38, height: 38)
+            .background(Color.formInputFill, in: .rect(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
+            .contentShape(.rect)
+        }
+        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden)
+        .disabled(scan.capturingImage)
+        .help(Text("Scan the QR code from a window on screen, or from a copied image"))
+        .accessibilityLabel(Text("Scan QR code"))
+        .popover(isPresented: Binding(get: { !scan.choices.isEmpty }, set: { if !$0 { cancel() } }),
+                 arrowEdge: .bottom) {
+            QRChoices(choices: scan.choices, cancel: cancel) { choice in
+                guard canScan(), let input = scan.choose(choice) else { return }
+                apply(input)
+            }
+        }
+        .onChange(of: model.vaultGeneration) { cancel() }
+        .onDisappear { cancel() }
+    }
+
+    private func start(_ source: QRScanner.Source) {
+        guard !scan.active, canScan() else { return }
+        problem = nil
+        scan = .capturing
+        let generation = model.vaultGeneration
+        capture = Task { @MainActor in
+            do {
+                let result = try await QRScanner.scan(from: source)
+                guard !Task.isCancelled, generation == model.vaultGeneration, canScan() else { return }
+                if let input = scan.receive(result) { apply(input) }
+            } catch {
+                guard !Task.isCancelled, generation == model.vaultGeneration, canScan() else { return }
+                scan = .idle
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    private func cancel() {
+        capture?.cancel()
+        capture = nil
+        scan = .idle
+    }
+}
+
+/// Keep the choice next to the field. The popover never receives the setup links.
+private struct QRChoices: View {
+    let choices: [QRScanner.Choice]
+    let cancel: () -> Void
+    let choose: (QRScanner.Choice) -> Void
+    @State private var highlighted: Int?
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            HStack {
+                Text("Choose a QR code").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Cancel", action: cancel).buttonStyle(.appSecondarySmall).keyboardShortcut(.cancelAction)
+            }
+            .padding(.horizontal, 6)
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(choices.enumerated()), id: \.element.id) { index, choice in
+                            Button { choose(choice) } label: {
+                                Text(verbatim: choice.label)
+                                    .font(.system(size: 13)).lineLimit(1).truncationMode(.middle)
+                                    .padding(.horizontal, 10)
+                                    .frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                                    .contentShape(.rect)
+                            }
+                            .buttonStyle(.plain)
+                            .background(highlighted == index ? Color.rowSelected : .clear, in: .rect(cornerRadius: 8))
+                            .onHover { if $0 { highlighted = index } }
+                            .help(Text(verbatim: choice.label))
+                            .accessibilityAddTraits(highlighted == index ? .isSelected : [])
+                            .id(index)
+                        }
+                    }
+                }
+                .thinScroller()
+                .frame(height: CGFloat(min(choices.count, 6)) * 34)
+                .onChange(of: highlighted) { _, row in if let row { proxy.scrollTo(row) } }
+            }
+            .focusable().focusEffectDisabled().focused($focused)
+            .onAppear { focused = true }
+            .onKeyPress(.downArrow) { step(1); return .handled }
+            .onKeyPress(.upArrow) { step(-1); return .handled }
+            .onKeyPress(.return) {
+                if let highlighted, choices.indices.contains(highlighted) { choose(choices[highlighted]) }
+                return .handled
+            }
+        }
+        .padding(8)
+        .frame(width: 340)
+    }
+
+    private func step(_ direction: Int) {
+        guard !choices.isEmpty else { return }
+        let start = highlighted ?? (direction > 0 ? -1 : choices.count)
+        highlighted = min(max(0, start + direction), choices.count - 1)
+    }
+}
+
+/// Vault-style identity without requiring a decrypted item or fetching a favicon.
+struct LoginIdentityLabel: View {
+    let name: String
+    let username: String?
+    let host: String?
+    var itemNumber: Int?
+    var query = ""
+    var compact = false
+
+    var body: some View {
+        let detail = [username, host].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        HStack(spacing: compact ? 10 : 12) {
+            SiteIcon(name: name, host: host, size: compact ? 30 : 38)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 6) {
+                    Text(Highlight.marked(name, query))
+                        .font(.system(size: compact ? 13 : 14, weight: compact ? .semibold : .bold))
+                    if let itemNumber {
+                        Text("Item \(itemNumber)").font(.caption).foregroundStyle(.secondary).fixedSize()
+                    }
+                }
+                if !detail.isEmpty {
+                    Text(Highlight.marked(detail, query)).font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .lineLimit(1).truncationMode(.middle)
+        }
+    }
+}
+
 /// A group of fields on a card.
 struct FormCard<Content: View>: View {
     var title: LocalizedStringKey?

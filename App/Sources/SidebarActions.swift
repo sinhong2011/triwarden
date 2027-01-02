@@ -83,8 +83,10 @@ extension AppModel {
                     self.sidebarSearchScope = scope
                     self.requestedSection = destination == .codes ? .section(.logins) : destination
                     // Tool navigation settles before opening the detail form.
+                    let generation = self.vaultGeneration
                     Task { @MainActor in
                         await Task.yield()
+                        guard generation == self.vaultGeneration else { return }
                         self.beginEditing(EditRequest(mode: .create(kind), prefill: prefill))
                     }
                 }
@@ -138,7 +140,7 @@ extension AppModel {
             if let organization {
                 if organization.canManage { result.append(action(String(localized: "Event Log…"), "list.bullet.rectangle") { self.eventLogFor = organization.id }) }
                 result.append(SidebarContextAction(title: String(localized: "Leave Shared Vault…"), symbol: "rectangle.portrait.and.arrow.right",
-                    destructive: true, separatorBefore: true) { self.leaveOrganization(organization.id) })
+                    destructive: true, separatorBefore: true) { self.leaveOrganization(organization) })
             }
             return result
         case .collection:
@@ -177,16 +179,16 @@ extension AppModel {
             func issue(_ value: WatchtowerReport.Issue, _ title: String) -> SidebarContextAction {
                 action(title, value.symbol) { self.watchtowerIssueFilter = value; self.requestedSection = .watchtower }
             }
-            return [action(String(localized: "Run Checks"), "arrow.clockwise") { self.watchtowerIssueFilter = nil; self.requestedSection = .watchtower; Task { await self.checkBreaches() } },
+            return [action(String(localized: "Run Checks"), "arrow.clockwise") { self.watchtowerIssueFilter = nil; self.requestedSection = .watchtower; self.checkBreaches() },
                 issue(.weak, String(localized: "View Weak Passwords")), issue(.reused, String(localized: "View Reused Passwords")), issue(.breached, String(localized: "View Breached Passwords"))]
         case .folders:
             return [action(String(localized: "New Folder…"), "folder.badge.plus", enabled: !ids.isEmpty) { self.promptNewFolder(accountIDs: ids) }, search()]
         case .folder(let path):
-            let folderIDs = sessions.filter { ids.contains($0.id) }.flatMap(\.folders).filter { $0.name == path }.map(\.id)
+            let folders = sessions.filter { ids.contains($0.id) }.flatMap(\.folders).filter { $0.name == path }
             return [newMenu(), action(String(localized: "New Subfolder…"), "folder.badge.plus", enabled: !ids.isEmpty) { self.promptNewFolder(in: path, accountIDs: ids) }, search(),
                 action(String(localized: "Rename…"), "pencil") { self.folderContextAccountIDs = ids; self.renamingFolder = path },
-                SidebarContextAction(title: String(localized: "Delete Folder…"), symbol: "folder.badge.minus", destructive: true, separatorBefore: true, enabled: !folderIDs.isEmpty) {
-                    self.confirmDeleteFolder(name: path, ids: folderIDs)
+                SidebarContextAction(title: String(localized: "Delete Folder…"), symbol: "folder.badge.minus", destructive: true, separatorBefore: true, enabled: !folders.isEmpty) {
+                    self.confirmDeleteFolder(name: path, folders: folders)
                 }]
         case .section(.archive), .section(.trash):
             let chosen = items.filter(scope.contains).map { (id: $0.id, accountID: $0.accountId) }
@@ -202,13 +204,15 @@ extension AppModel {
     }
 
     func confirmSidebarBulk(_ chosen: [VaultItem], scope: SidebarScope, delete: Bool) {
-        guard !chosen.isEmpty else { return }
+        let generation = vaultGeneration
+        let targets = VaultTargets(chosen.map(\.reference))
+        guard let chosen = writableItems(targets), chosen.allSatisfy(scope.contains) else { return }
         let groupedItems = Dictionary(grouping: chosen, by: { $0.accountId })
         let groups = groupedItems.mapValues { $0.map(\.id) }
         let details = groups.keys.sorted().map { id in
             let email = accounts.first { $0.id == id }?.email ?? id
             let vaults = Set(groupedItems[id, default: []].map { item in
-                item.organizationId.flatMap { oid in organizations.first { $0.id == oid }?.name } ?? String(localized: "My vault")
+                item.organizationId.flatMap { oid in organizations.first { $0.id == oid && $0.accountId == item.accountId }?.name } ?? String(localized: "My vault")
             }).sorted().joined(separator: ", ")
             return "\(email) — \(vaults): \(groups[id, default: []].count)"
         }.joined(separator: "\n")
@@ -217,16 +221,23 @@ extension AppModel {
                 ? removalMessage(String(localized: "This can't be undone."), items: chosen, permanent: true)
                 : String(localized: "Only the items counted above will be restored.")),
             action: delete ? String(localized: "Delete Forever") : String(localized: "Restore"), destructive: delete) {
+                guard let current = self.writableItems(targets, inTrash: scope.destination == .section(.trash)),
+                      current.allSatisfy(scope.contains) else { self.selectionChanged(); return }
                 var completed = 0
                 var errors: [String] = []
                 for id in groups.keys.sorted() {
+                    guard generation == self.vaultGeneration else { return }
                     guard let session = self.session(for: id) else { errors.append("\(id): " + String(localized: "Account is locked")); continue }
                     let frozen = Set(groups[id, default: []])
                     // Account + item association and eligibility are checked again; no newly arrived items are added.
                     let eligible = session.items.filter { item in frozen.contains(item.id) && scope.contains(item) }
-                    if eligible.count != frozen.count { errors.append("\(session.account.email): " + String(localized: "Some items changed; they were skipped.")) }
+                    if eligible.count != frozen.count {
+                        errors.append("\(session.account.email): " + String(localized: "Some items changed; they were skipped."))
+                        break
+                    }
                     if scope.destination == .section(.archive) {
                         for item in eligible {
+                            guard generation == self.vaultGeneration else { return }
                             do { try await session.unarchive(item.id); completed += 1 }
                             catch { errors.append("\(session.account.email): \(error.localizedDescription)") }
                         }
@@ -235,6 +246,7 @@ extension AppModel {
                         catch { errors.append("\(session.account.email): \(error.localizedDescription)") }
                     }
                 }
+                guard generation == self.vaultGeneration else { return }
                 self.flash(String(localized: "Completed for \(completed) item(s)"))
                 if !errors.isEmpty { self.sidebarActionError = String(localized: "Completed for \(completed) item(s)") + "\n\n" + errors.joined(separator: "\n") + "\n\n" + String(localized: "Sync and inspect your vault before trying failed actions again.") }
             }

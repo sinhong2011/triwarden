@@ -464,7 +464,7 @@ enum Snapshot {
                                     name: "Future item", username: nil, host: nil, password: nil, totp: nil, notes: nil,
                                     favorite: false)
         unsupportedModel.items = [unsupported]
-        unsupportedModel.selectedID = unsupported.id
+        unsupportedModel.selectedReference = unsupported.reference
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             render(desktop(VaultView().environment(unsupportedModel).tint(.brand), dark: name == "dark"),
                    size: CGSize(width: 1180, height: 760), appearance: appearance,
@@ -504,13 +504,13 @@ enum Snapshot {
             UserDefaults.standard.set(true, forKey: typesKey)
             for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
                 documents.requestedSection = nil
-                documents.selectedID = documentSamples.first { $0.kind == .bankAccount }?.id
+                documents.selectedReference = documentSamples.first { $0.kind == .bankAccount }?.reference
                 // All Items first (a bank account open), then Documents: a section is picked by a change.
                 renderWindow(VaultView().environment(documents).tint(.brand), size: CGSize(width: 1180, height: 900),
                              appearance: appearance, to: dir.appending(path: "vault-documents-all-\(name).png"),
                              thenChange: {
                                  documents.requestedSection = .section(.documents)
-                                 documents.selectedID = documentSamples.first { $0.kind == .passport }?.id
+                                 documents.selectedReference = documentSamples.first { $0.kind == .passport }?.reference
                              }, to: dir.appending(path: "vault-documents-\(name).png"))
             }
             UserDefaults.standard.set(savedTypes, forKey: typesKey)
@@ -534,7 +534,7 @@ enum Snapshot {
             renderWindow(VaultView().environment(vault).tint(.brand), size: CGSize(width: 1180, height: 760),
                          appearance: appearance, to: dir.appending(path: "window-bell-badge-\(name).png"))
             vault.updates.noteAvailableVersion(nil)
-            let selected = vault.selectedID
+            let selected = vault.selectedReference
             vault.beginEditing(EditRequest(mode: .create(.sshKey)))
             renderWindow(VaultView().environment(vault).tint(.brand), size: CGSize(width: 1180, height: 760),
                          appearance: appearance, to: dir.appending(path: "window-new-item-\(name).png"))
@@ -546,7 +546,7 @@ enum Snapshot {
             renderWindow(VaultView().environment(vault).tint(.brand), size: CGSize(width: 1180, height: 760),
                          appearance: appearance, to: dir.appending(path: "window-new-ssh-from-generator-\(name).png"))
             vault.closeNewItemForm()
-            vault.selectedID = selected
+            vault.selectedReference = selected
             for (page, slug) in [(SidebarSelection.codes, "codes"), (.generator, "generator"), (.watchtower, "watchtower")] {
                 renderWindow(VaultView(initialSection: page).environment(vault).tint(.brand), size: CGSize(width: 1180, height: 760),
                              appearance: appearance, to: dir.appending(path: "window-page-\(slug)-\(name).png"))
@@ -644,10 +644,10 @@ enum Snapshot {
                          thenChange: { vault.requestedSection = .codes },
                          to: dir.appending(path: "codes-many-vaults-\(name).png"))
             vault.organizations = sharedVaults
-            vault.selectedID = "5" // in two shared folders: each a pill
+            vault.selectedReference = VaultItem.Reference.unique("5", in: vault.items) // in two shared folders: each a pill
             renderWindow(VaultView(initialSelection: "5").environment(vault).tint(.brand), size: CGSize(width: 1180, height: 860),
                          appearance: appearance, to: dir.appending(path: "vault-shared-two-\(name).png"))
-            vault.selectedID = "1"
+            vault.selectedReference = VaultItem.Reference.unique("1", in: vault.items)
             // The vault picker: every vault shown, then My vault and Northwind checked.
             render(VaultSwitcherPicker().environment(vault).tint(.brand).background(Color.windowBase), size: CGSize(width: 300, height: 220),
                    appearance: appearance, to: dir.appending(path: "vault-shared-picker-all-\(name).png"))
@@ -660,9 +660,9 @@ enum Snapshot {
             renderWindow(VaultView(initialSelection: "1").environment(vault).tint(.brand), size: CGSize(width: 1180, height: 860),
                          appearance: appearance, to: dir.appending(path: "vault-shared-several-\(name).png"))
             vault.vaultFilter = .all
-            render(MoveToOrganizationSheet(itemIDs: ["2"]).environment(vault).tint(.brand), size: CGSize(width: 520, height: 600),
+            render(MoveToOrganizationSheet(itemIDs: vault.items.filter { $0.id == "2" }.map(\.reference)).environment(vault).tint(.brand), size: CGSize(width: 520, height: 600),
                    appearance: appearance, to: dir.appending(path: "vault-shared-move-\(name).png"))
-            render(CollectionsSheet(itemID: "1").environment(vault).tint(.brand), size: CGSize(width: 480, height: 420),
+            render(CollectionsSheet(itemID: vault.items.first { $0.id == "1" }!.reference).environment(vault).tint(.brand), size: CGSize(width: 480, height: 420),
                    appearance: appearance, to: dir.appending(path: "vault-shared-folders-\(name).png"))
             // The edit form's own Vault and Shared Folders: a personal item that can move, and a shared item whose
             // vault is read-only and whose shared folders are checked.
@@ -680,7 +680,7 @@ enum Snapshot {
             Grouping(id: "col-only", name: "Family", canWrite: true),
             Grouping(id: "col-locked", name: "Payroll", canWrite: false)])]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
-            render(MoveToOrganizationSheet(itemIDs: ["2"]).environment(vault).tint(.brand), size: CGSize(width: 520, height: 600),
+            render(MoveToOrganizationSheet(itemIDs: vault.items.filter { $0.id == "2" }.map(\.reference)).environment(vault).tint(.brand), size: CGSize(width: 520, height: 600),
                    appearance: appearance, to: dir.appending(path: "vault-shared-move-single-\(name).png"))
         }
         vault.organizations = manyCollections
@@ -1002,7 +1002,6 @@ enum Snapshot {
             render(AutoFillView(state: register).background(Color.windowBase), size: CGSize(width: 440, height: 520),
                    appearance: appearance, to: dir.appending(path: "autofill-passkey-\(name).png"))
         }
-        vault.breachCounts = ["4": 1203]
         // The reminders too: a card about to expire, a login saved twice, a password from years ago.
         let demoVault = vault.items
         var expiring = demoItems.first { $0.kind == .card }!
@@ -1019,7 +1018,8 @@ enum Snapshot {
                                host: "router.example.net", password: nas.password, totp: nil, notes: nil, favorite: false)
         router.reuseCount = 1
         vault.items = vault.items.map { $0.id == expiring.id ? expiring : $0.id == old.id ? old : $0 } + [twice, router]
-        vault.reuseKeepers = [nas.id]
+        vault.breachCheck.preview([nas.watchtowerID: 1203])
+        vault.reuseKeepers = [nas.watchtowerID]
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             render(desktop(WatchtowerView(onOpen: { _ in }).environment(vault).tint(.brand), dark: name == "dark"),
                    size: CGSize(width: 820, height: 1400), appearance: appearance,
@@ -1027,7 +1027,7 @@ enum Snapshot {
         }
         vault.items = demoVault
         vault.reuseKeepers = []
-        vault.breachCounts = nil
+        vault.breachCheck.reset()
         for (name, appearance) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
             render(LargeTypeView(text: "m7Kq#vR2!tLp 0O1lI|"), size: CGSize(width: 1000, height: 420), appearance: appearance,
                    to: dir.appending(path: "largetype-\(name).png"))
@@ -1548,7 +1548,7 @@ enum SelfTest {
             check(names(.weak).contains("Weak example") && names(.reused).isSuperset(of: ["Synology NAS", "Router"])
                   && !names(.insecure).contains("Router"),
                   "watchtower: weak, reused, private-IP http not flagged")
-            await model.checkBreaches()
+            await model.checkBreaches()?.value
             let breached = Set(WatchtowerReport(items: model.items, breaches: model.breachCounts).issues[.breached, default: []].map(\.name))
             check(breached.contains("Weak example") && !breached.contains("GitHub"), "breach check (k-anonymity) flags 123456 only among known")
 
@@ -1557,7 +1557,7 @@ enum SelfTest {
             let childID = await model.createFolder(name: "Selftest/Nested")
             _ = await model.createItem(.login, edit: CipherEdit(name: "Folder Test Item", username: "f", password: "x"))
             if let item = model.items.first(where: { $0.name == "Folder Test Item" }), let childID {
-                await model.move(itemIDs: [item.id], toFolderIn: [childID])
+                await model.move(itemIDs: [item.reference], toFolderIn: model.folders.filter { $0.id == childID && $0.accountId == item.accountId })
                 let movedItem = model.items.first { $0.id == item.id }
                 let tree = FolderNode.tree(model.folders)
                 let parentNode = tree.first { $0.path == "Selftest" }
@@ -1577,7 +1577,7 @@ enum SelfTest {
             // Editing lifecycle through the app model.
             let created = await model.createItem(.login, edit: CipherEdit(name: "Selftest Item", username: "u", password: "p-old", uri: "https://example.org"))
             let new = model.items.first { $0.name == "Selftest Item" }
-            check(created && new != nil && model.selectedID == new?.id, "create login (selected after save)")
+            check(created && new != nil && model.selectedReference == new?.reference, "create login (selected after save)")
             if let new {
                 await model.updateItem(new.id, edit: CipherEdit(name: "Selftest Edited", password: "p-new"))
                 let edited = model.items.first { $0.id == new.id }
@@ -1735,16 +1735,17 @@ enum SelfTest {
 
             // Many at once: trash, restore, move to a folder, delete forever — one request each.
             for n in 1...3 { _ = await model.createItem(.secureNote, edit: CipherEdit(name: "Selftest bulk \(n)", notes: "b")) }
-            let bulkIDs = model.items.filter { $0.name.hasPrefix("Selftest bulk") }.map(\.id)
+            let bulkIDs = model.items.filter { $0.name.hasPrefix("Selftest bulk") }.map(\.reference)
             await model.bulk(.trash, bulkIDs)
-            check(bulkIDs.count == 3 && bulkIDs.allSatisfy { id in model.items.first { $0.id == id }?.isDeleted == true }, "bulk move to Trash")
+            check(bulkIDs.count == 3 && bulkIDs.allSatisfy { id in model.items.first { $0.reference == id }?.isDeleted == true }, "bulk move to Trash")
             await model.bulk(.restore, bulkIDs)
-            check(bulkIDs.allSatisfy { id in model.items.first { $0.id == id }?.isDeleted == false }, "bulk restore")
+            check(bulkIDs.allSatisfy { id in model.items.first { $0.reference == id }?.isDeleted == false }, "bulk restore")
             if let folderID = await model.createFolder(name: "Selftest bulk folder") {
                 await model.bulk(.move(folderId: folderID), bulkIDs)
-                check(bulkIDs.allSatisfy { id in model.items.first { $0.id == id }?.folderId == folderID }, "bulk move to a folder")
+                check(bulkIDs.allSatisfy { id in model.items.first { $0.reference == id }?.folderId == folderID }, "bulk move to a folder")
+                await model.bulk(.trash, bulkIDs)
                 await model.bulk(.delete, bulkIDs)
-                check(!model.items.contains { bulkIDs.contains($0.id) }, "bulk delete forever")
+                check(!model.items.contains { bulkIDs.contains($0.reference) }, "bulk delete forever")
                 await model.deleteFolder(folderID)
             }
 
@@ -2310,8 +2311,8 @@ enum SelfTest {
                 check(held, "browser: a locked destination cannot fall back to the remaining account")
                 await pending?.run()
                 let restored = model.items.first { $0.name == "Sidebar bulk A" }
-                check(a && b && restored?.isDeleted == false && model.sidebarActionError != nil,
-                      "scoped restore continues past locked account and reports partial failure")
+                check(a && b && restored?.isDeleted == true,
+                      "locking an account invalidates the entire pending restore")
                 let late = model.items.first { $0.name == "Sidebar bulk late arrival" }
                 check(late?.isDeleted == true, "bulk restore excludes items arriving after confirmation")
                 if let late { await model.deleteForever(late) }
