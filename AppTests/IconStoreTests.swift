@@ -1,6 +1,7 @@
 import AppKit
 import CryptoKit
 import Observation
+import SwiftUI
 import XCTest
 import VaultwardenAPI
 
@@ -56,6 +57,7 @@ final class IconStoreTests: XCTestCase {
         XCTAssertNil(store.images["b.test"])
         XCTAssertNotNil(store.images["a.test"])
         XCTAssertLessThanOrEqual(store.memoryCost, store.memoryBudget)
+        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == 3 }
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         XCTAssertEqual(files.count, 3)
         for file in files {
@@ -65,14 +67,14 @@ final class IconStoreTests: XCTestCase {
             XCTAssertEqual(try AES.GCM.open(AES.GCM.SealedBox(combined: encrypted), using: key), data)
         }
         store.request(host: "b.test", environment: environment)
-        XCTAssertNotNil(store.images["b.test"])
+        await eventually { store.images["b.test"] != nil }
         XCTAssertEqual(downloads, 3, "An evicted entry must refill from disk")
         store.clearMemory()
         XCTAssertTrue(store.images.isEmpty)
         XCTAssertEqual(store.memoryCost, 0)
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 3)
         store.request(host: "b.test", environment: environment)
-        XCTAssertNotNil(store.image(for: "b.test"))
+        await eventually { store.image(for: "b.test") != nil }
         XCTAssertEqual(downloads, 3, "A memory miss must refill from encrypted disk without a download")
         store.clear()
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path).count, 0)
@@ -242,5 +244,166 @@ final class IconStoreTests: XCTestCase {
 
     func testThumbnailRejectsUndecodableInput() {
         XCTAssertNil(IconStore.thumbnail(Data([1, 2, 3])))
+    }
+
+    func testPinnedHostsEvictedAfterUnpinnedWhileRespectingBudget() async throws {
+        let data = png()
+        let store = IconStore(memoryBudget: 2 * 128 * 128 * 4, cacheDir: try directory(), key: SymmetricKey(size: .bits256),
+                              iconsEnabled: { true }) { url, _ in
+            (url.path.contains("triwarden-no-icon.invalid") ? Data([0]) : data,
+             HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        store.request(host: "a.test", environment: environment)
+        await eventually { store.images["a.test"] != nil }
+        store.request(host: "b.test", environment: environment)
+        await eventually { store.images["b.test"] != nil }
+
+        // Pin the older entry (a.test): inserting c.test must evict unpinned b.test first.
+        store.pin("a.test")
+        store.request(host: "c.test", environment: environment)
+        await eventually { store.images["c.test"] != nil }
+        XCTAssertNotNil(store.images["a.test"])
+        XCTAssertNil(store.images["b.test"])
+        XCTAssertLessThanOrEqual(store.memoryCost, store.memoryBudget)
+
+        // When every cached entry is pinned, memoryBudget still wins by evicting the oldest pinned entry.
+        store.pin("c.test")
+        store.request(host: "d.test", environment: environment)
+        await eventually { store.images["d.test"] != nil }
+        XCTAssertNil(store.images["a.test"])
+        XCTAssertNotNil(store.images["c.test"])
+        XCTAssertLessThanOrEqual(store.memoryCost, store.memoryBudget)
+
+        store.unpin("a.test")
+        store.unpin("c.test")
+    }
+
+    func testReloadTokenBumpsOnClearAndReloadNotOnLRUEviction() async throws {
+        let data = png()
+        let store = IconStore(memoryBudget: 2 * 128 * 128 * 4, cacheDir: try directory(), key: SymmetricKey(size: .bits256),
+                              iconsEnabled: { true }) { url, _ in
+            (url.path.contains("triwarden-no-icon.invalid") ? Data([0]) : data,
+             HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        final class Flag: @unchecked Sendable { var fired = false }
+        let onEviction = Flag()
+        withObservationTracking { _ = store.reloadToken } onChange: { onEviction.fired = true }
+        let initial = store.reloadToken
+
+        for host in ["a.test", "b.test", "c.test"] {
+            store.request(host: host, environment: environment)
+            await eventually { store.images[host] != nil }
+        }
+        XCTAssertNil(store.images["a.test"], "LRU eviction should have occurred")
+        XCTAssertEqual(store.reloadToken, initial, "LRU eviction must not bump reloadToken")
+        XCTAssertFalse(onEviction.fired, "LRU eviction must not invalidate reloadToken observers")
+
+        store.clearMemory()
+        XCTAssertNotEqual(store.reloadToken, initial)
+        XCTAssertTrue(onEviction.fired, "clearMemory must notify mounted views to reload")
+
+        let afterClear = store.reloadToken
+        let onReload = Flag()
+        withObservationTracking { _ = store.reloadToken } onChange: { onReload.fired = true }
+        store.reload()
+        XCTAssertNotEqual(store.reloadToken, afterClear)
+        XCTAssertTrue(onReload.fired)
+    }
+
+    /// Regression test for #375: mounting more icon views than `memoryBudget` holds must never loop between LRU
+    /// eviction and `.task(id:)` refills, while an explicit `clearMemory()` still reloads mounted views once.
+    func testMountedViewsOverBudgetDoNotThrash() async throws {
+        let dir = try directory(), key = SymmetricKey(size: .bits256), data = png()
+        let hosts = (0..<6).map { "thrash\($0).test" }
+        let store = IconStore(memoryBudget: 3 * 128 * 128 * 4, cacheDir: dir, key: key, iconsEnabled: { true }) { url, _ in
+            (url.path.contains("triwarden-no-icon.invalid") ? Data([0]) : data,
+             HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        // Populate encrypted disk cache for all 6 hosts, then clear memory so every view refills from disk.
+        for host in hosts {
+            store.request(host: host, environment: environment)
+            await eventually { store.images[host] != nil }
+        }
+        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == hosts.count }
+        store.clearMemory()
+
+        @MainActor final class Counter { var taskRuns = 0 }
+        let counter = Counter()
+
+        struct RowIcon: View {
+            let store: IconStore
+            let host: String
+            let counter: Counter
+            @State private var pinnedHost: String?
+
+            private struct LoadID: Hashable {
+                let host: String
+                let generation: UInt64
+            }
+
+            private func updatePin(_ target: String?) {
+                guard pinnedHost != target else { return }
+                if let old = pinnedHost { store.unpin(old) }
+                if let target { store.pin(target) }
+                pinnedHost = target
+            }
+
+            var body: some View {
+                let image = store.image(for: host)
+                let load = LoadID(host: host, generation: store.reloadToken)
+                Group {
+                    if let image { Image(nsImage: image) } else { Color.clear }
+                }
+                .frame(width: 38, height: 38)
+                .onAppear { updatePin(host) }
+                .onDisappear { updatePin(nil) }
+                .task(id: load) {
+                    counter.taskRuns += 1
+                    store.request(host: host, environment: nil)
+                }
+            }
+        }
+
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 200, height: 400),
+                              styleMask: [.titled], backing: .buffered, defer: false)
+        window.contentView = NSHostingView(rootView: VStack {
+            ForEach(hosts, id: \.self) { host in
+                RowIcon(store: store, host: host, counter: counter)
+            }
+        })
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil); window.contentView = nil }
+
+        await eventually { counter.taskRuns == hosts.count && store.images.count == 3 }
+        try await Task.sleep(for: .milliseconds(250))
+        XCTAssertEqual(counter.taskRuns, hosts.count, "LRU eviction must not re-trigger .task(id:) reloads")
+        XCTAssertLessThanOrEqual(store.memoryCost, store.memoryBudget)
+
+        // An explicit clearMemory() (e.g. locking another account) must still trigger exactly one reload wave.
+        store.clearMemory()
+        await eventually { counter.taskRuns == hosts.count * 2 && store.images.count == 3 }
+        try await Task.sleep(for: .milliseconds(200))
+        XCTAssertEqual(counter.taskRuns, hosts.count * 2)
+    }
+
+    func testDiskRefillRunsOffMainActorAndRespectsClear() async throws {
+        let dir = try directory(), key = SymmetricKey(size: .bits256), data = png()
+        let store = IconStore(cacheDir: dir, key: key, iconsEnabled: { true }) { url, _ in
+            (url.path.contains("triwarden-no-icon.invalid") ? Data([0]) : data,
+             HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
+        }
+        store.request(host: "async.test", environment: environment)
+        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == 1 }
+        store.clearMemory()
+
+        // Requesting a disk-cached host must return immediately without synchronously decoding on MainActor.
+        store.request(host: "async.test", environment: nil)
+        XCTAssertNil(store.images["async.test"], "Disk refill should decode asynchronously off the main actor")
+        store.clearMemory()
+        try await Task.sleep(for: .milliseconds(50))
+        XCTAssertNil(store.images["async.test"], "Cancelled disk refill must not repopulate after clearMemory")
+
+        store.request(host: "async.test", environment: nil)
+        await eventually { store.images["async.test"] != nil }
     }
 }

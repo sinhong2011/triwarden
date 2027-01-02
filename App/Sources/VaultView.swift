@@ -2971,7 +2971,9 @@ private struct ItemColumn: View {
         }
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
-        .environment(\.defaultMinListRowHeight, 1)
+        // ItemRow is always at least 56 pt tall (38 pt icon + 9 pt padding each side). Setting 1 pt here made
+        // NSTableView estimate ~720 rows per viewport and eagerly mount hundreds of off-screen rows on unlock (#375).
+        .environment(\.defaultMinListRowHeight, 56)
         .id(listID) // another section starts at the top
         .modifier(NoListAnimation())
         // ↑/↓ come from the table; the filter field hands focus here with ↓ too.

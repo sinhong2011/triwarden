@@ -40,22 +40,34 @@ struct ItemIcon: View {
     @Environment(AppModel.self) private var model
     let item: VaultItem
     let size: CGFloat
+    @State private var pinnedHost: String?
 
     private struct LoadID: Hashable {
         let host: String?
-        let cached: Bool
+        let generation: UInt64
         let unlocked: Bool
+    }
+
+    private var activeHost: String? { item.kind == .card ? nil : item.host }
+
+    private func updatePin(_ target: String?) {
+        guard pinnedHost != target else { return }
+        if let old = pinnedHost { IconStore.shared.unpin(old) }
+        if let target { IconStore.shared.pin(target) }
+        pinnedHost = target
     }
 
     var body: some View {
         let store = IconStore.shared
-        let load = LoadID(host: item.host, cached: item.host.flatMap(store.image(for:)) != nil,
+        let host = activeHost
+        let image = host.flatMap(store.image(for:))
+        let load = LoadID(host: host, generation: store.reloadToken,
                           unlocked: model.isUnlocked && !model.lockClosing)
         Group {
             if item.kind == .card, let brand = item.properties["brand"]?.nilIfEmpty {
                 CardBrandIcon(brand: brand, size: size)
                     .transition(.opacity)
-            } else if let host = item.host, let image = store.image(for: host) {
+            } else if let image {
                 Image(nsImage: image)
                     .resizable()
                     .interpolation(.high)
@@ -69,10 +81,13 @@ struct ItemIcon: View {
                 Monogram(name: item.name, size: size)
             }
         }
-        .animation(.easeOut(duration: 0.2), value: item.host.flatMap(store.image(for:)) != nil)
+        .animation(.easeOut(duration: 0.2), value: image != nil)
+        .onAppear { updatePin(host) }
+        .onChange(of: host) { _, new in updatePin(new) }
+        .onDisappear { updatePin(nil) }
         .task(id: load) {
-            // A visible row can lose its image to LRU eviction or another account being locked.
-            guard load.unlocked, !load.cached, item.kind != .card, let host = load.host else { return }
+            // Re-runs when the host, unlock state, or IconStore clear/enable generation changes — never on LRU eviction.
+            guard load.unlocked, let host = load.host else { return }
             store.request(host: host, environment: model.session(for: item.accountId)?.environment ?? store.fallbackEnvironment)
         }
     }
