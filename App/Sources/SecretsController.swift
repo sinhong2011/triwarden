@@ -16,7 +16,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
         struct Credential: Identifiable {
             let name: String
             let account: String
-            let field: String
+            let source: ToolCredentialSource
             let variable: String
             var id: String { variable }
         }
@@ -38,6 +38,8 @@ final class SecretsController: NSObject, NSWindowDelegate {
     }
     private(set) var profiles: [SecretsProfile] = []
     private(set) var lastError: String?
+    private(set) var rotation: KeyRotation.Progress?
+    @ObservationIgnored private var rotationKeys: [RotationKey] = []
     private(set) var pending: Prompt?
     private(set) var authenticating = false
     @ObservationIgnored private weak var model: AppModel?
@@ -85,8 +87,8 @@ final class SecretsController: NSObject, NSWindowDelegate {
             try store.requireApprovedRevision(confirmation.read(), profiles: existing)
         }
         reset()
-        let intendedRevision = try store.save(profile, basedOn: existing)
-        try confirm(intendedRevision)
+        defer { reload() }
+        try store.save(profile, basedOn: existing) { [confirmation] in try confirmation.write($0) }
     }
 
     func remove(_ name: String) throws {
@@ -94,29 +96,32 @@ final class SecretsController: NSObject, NSWindowDelegate {
         let existing = try store.loadAll()
         try store.requireApprovedRevision(confirmation.read(), profiles: existing)
         reset()
-        let intendedRevision = try store.remove(named: name, basedOn: existing)
-        try confirm(intendedRevision)
+        defer { reload() }
+        try store.remove(named: name, basedOn: existing) { [confirmation] in try confirmation.write($0) }
     }
 
     func clearSetups() throws {
         guard configurationAllowed else { throw SecretsFailure("Resetting tool settings is disabled in preview mode.") }
         reset()
-        let intendedRevision = try store.clear()
-        try confirm(intendedRevision)
+        defer { reload() }
+        try store.clear { [confirmation] in try confirmation.write($0) }
     }
 
-    private func confirm(_ intendedRevision: String) throws {
-        do { try confirmation.write(intendedRevision) }
-        catch { reload(); throw error }
+    func retryLoadingTools() {
+        guard configurationAllowed else { return }
+        reset()
         reload()
     }
 
     private func reload() {
+        defer { checkRotation() }
         do {
+            let approved = confirmation.read()
+            try store.recoverConfirmedChange(approved: approved)
             profiles = try store.loadAll()
             lastError = nil
             guard !profiles.isEmpty else { stopServer(); return }
-            try store.requireApprovedRevision(confirmation.read(), profiles: profiles)
+            try store.requireApprovedRevision(approved, profiles: profiles)
             guard profiles.contains(where: \.enabled) else { stopServer(); return }
             guard server == nil else { return }
             let socket = try store.bindSocketURL()
@@ -130,7 +135,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
             try store.publishSocket(socket.path)
         } catch {
             // Missing settings are normal on first run; other failures appear in Secrets.
-            if FileManager.default.fileExists(atPath: store.fileURL.path) { lastError = error.localizedDescription }
+            lastError = error.localizedDescription
             stopServer()
         }
     }
@@ -147,6 +152,12 @@ final class SecretsController: NSObject, NSWindowDelegate {
         grants.reset()
         refreshWork?.cancel()
         complete(nil)
+    }
+
+    func vaultWillLock() {
+        reset()
+        model?.keyRotation = nil
+        endRotation()
     }
 
     private func currentSetup(_ request: SecretsRunRequest, peer: SecretsPeer) -> Bool {
@@ -173,7 +184,8 @@ final class SecretsController: NSObject, NSWindowDelegate {
         try await Task.detached(priority: .userInitiated) { try request.launch.verify(request.profile) }.value
         let caller = try peer.caller()
         let count = request.profile.bindings.count
-        let keys = count == 1 ? String(localized: "1 key") : String(localized: "\(count) keys")
+        let apiKeys = request.profile.bindings.allSatisfy { $0.field == .hidden(APIKeyTemplate.keyField) }
+        let keys = apiKeys ? (count == 1 ? String(localized: "1 key") : String(localized: "\(count) keys")) : String(localized: "Credentials")
         let launcher = caller.map { Self.display($0.label) } ?? String(localized: "Launcher not verified")
         let isCurrent: @MainActor () -> Bool = { [weak self] in
             ContinuousClock.now < deadline && self?.currentSetup(request, peer: peer) == true
@@ -184,7 +196,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
         for id in accountIDs where !model.isUnlocked(id) {
             guard isCurrent() else { throw cancelled }
             let result = await model.requestAccessUnlock(id: request.nonce, accountID: id, title: request.profile.title,
-                subtitle: launcher + " · " + keys, deadline: deadline, allowNotch: caller != nil && count == 1,
+                subtitle: launcher + " · " + keys, deadline: deadline, allowNotch: apiKeys && caller != nil && count == 1,
                 isCurrent: isCurrent)
             guard result != .cancelled, model.isUnlocked(id), isCurrent() else { throw cancelled }
             authenticated = result == .authenticated
@@ -273,7 +285,7 @@ final class SecretsController: NSObject, NSWindowDelegate {
                 let credentials = zip(request.profile.bindings, selected).map { binding, item in
                     let account = sessions.first { $0.id == binding.accountID }!.account
                     return Prompt.Credential(name: Self.display(item.name), account: Self.display(account.email + " · " + account.serverSummary),
-                                             field: Self.display(binding.field.label), variable: binding.variable)
+                                             source: .init(field: binding.field, isAPIKey: item.isAPIKey), variable: binding.variable)
                 }
                 choice = await requestApproval(Prompt(request: request, credential: credentials[0].name, account: credentials[0].account,
                                                        helper: peer.executable.path, deadline: deadline, caller: caller, credentials: credentials,
@@ -303,6 +315,8 @@ final class SecretsController: NSObject, NSWindowDelegate {
             // Main actor: lock/reset cannot run between this check and the nonblocking send.
             if peer.reply(.init(nonce: request.nonce, revision: request.revision, values: values)) {
                 if cached == nil, let binding { grants.grant(choice, for: binding) }
+                checkRotation()
+                rotation?.recordDelivery(of: request.profile, revision: request.revision)
                 #if DEBUG
                 lastDeliveryDuration = choice
                 #endif
@@ -408,9 +422,9 @@ final class SecretsController: NSObject, NSWindowDelegate {
         switch duration {
         case .once:
             reason = prompt.isPractice ? String(localized: "let the built-in tool check a sample key once")
-                : String(localized: "provide the selected API credentials to the saved development command once")
-        case .tenMinutes: reason = String(localized: "allow the saved development command to use the selected API credentials for 10 minutes")
-        case .untilLock: reason = String(localized: "allow the saved development command to use the selected API credentials until Triwarden locks")
+                : String(localized: "provide the selected credentials to the saved development command once")
+        case .tenMinutes: reason = String(localized: "allow the saved development command to use the selected credentials for 10 minutes")
+        case .untilLock: reason = String(localized: "allow the saved development command to use the selected credentials until Triwarden locks")
         }
         Task { [weak self] in
             let allowed = (try? await context.evaluatePolicy(.deviceOwnerAuthentication,
@@ -454,10 +468,10 @@ final class SecretsController: NSObject, NSWindowDelegate {
 
     @ObservationIgnored private var windowRequested = false
 
-    /// A single key for a verified launcher can be answered in the notch. More keys, or a launcher Triwarden
-    /// couldn't verify, always get the full card.
+    /// A password or custom field needs the full card, even for a single verified request.
     private func presentApproval() {
-        guard let prompt = pending, !windowRequested, prompt.caller != nil, prompt.request.profile.bindings.count == 1,
+        guard let prompt = pending, !windowRequested, prompt.request.profile.bindings.count == 1,
+              ToolCredentialSource.allowsCompactApproval(prompt.credentials.map(\.source), verifiedLauncher: prompt.caller != nil),
               let notch = model?.notchForApprovals else { showPanel(); return }
         let profile = prompt.request.profile, id = prompt.request.nonce
         notch.present(NotchRequest(id: id, kind: .tool, symbol: ToolGlyph.symbol(profile), title: profile.title,
@@ -516,4 +530,115 @@ final class SecretsController: NSObject, NSWindowDelegate {
 private final class SecretsAccessPanel: NSPanel {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { false }
+}
+
+extension SecretsController {
+    /// Pin the exact choice for the lifetime of this unlock, even for an item without
+    /// a server revision. No vault value or reusable digest enters the sheet or disk.
+    struct RotationKey: Equatable {
+        let reference: KeyRotation.Reference
+        fileprivate let version: HMAC<SHA256>.MAC
+    }
+
+    private func rotationItem(_ reference: KeyRotation.Reference) throws -> VaultItem {
+        let key = try item(for: .init(accountID: reference.account, itemID: reference.item,
+                                      field: .hidden(APIKeyTemplate.keyField), variable: "API_KEY"))
+        guard key.isAPIKey else { throw KeyRotation.changed }
+        return key
+    }
+
+    func rotationKey(_ reference: KeyRotation.Reference) throws -> RotationKey {
+        let key = try rotationItem(reference)
+        guard let field = key.customFields.first(where: { $0.name == APIKeyTemplate.keyField }) else {
+            throw KeyRotation.changed
+        }
+        let data = try JSONEncoder().encode([key.name, String(describing: key.revised), field.value])
+        return RotationKey(reference: reference, version: HMAC<SHA256>.authenticationCode(for: data, using: fingerprintKey))
+    }
+
+    func endRotation() {
+        rotation = nil
+        rotationKeys = []
+    }
+
+    func checkRotation() {
+        guard let rotation else { return }
+        if lastError != nil || !rotation.isCurrent(in: profiles) ||
+            !rotationKeys.allSatisfy({ (try? rotationKey($0.reference)) == $0 }) {
+            endRotation()
+        }
+    }
+
+    private func approvedTools() throws -> [SecretsProfile] {
+        guard configurationAllowed else { throw KeyRotation.changed }
+        guard lastError == nil else {
+            throw SecretsFailure(String(localized: "Review the saved tools in Secrets before changing their keys."))
+        }
+        let existing = try store.loadAll()
+        // Even a single affected tool must match its previously approved setup.
+        do { try store.requireApprovedRevision(confirmation.read(), profiles: existing) }
+        catch { throw SecretsFailure(String(localized: "Review the saved tools in Secrets before changing their keys.")) }
+        return existing
+    }
+
+    func rotate(_ review: KeyRotation, from source: RotationKey, to replacement: RotationKey) throws {
+        let existing = try approvedTools()
+        guard source.reference == review.source, try rotationKey(review.source) == source,
+              try rotationKey(replacement.reference) == replacement else { throw KeyRotation.changed }
+        try KeyRotation.validate(source: rotationItem(review.source), replacement: rotationItem(replacement.reference))
+        let updates = try review.replacing(with: replacement.reference, in: existing)
+        let progress = KeyRotation.Progress(source: review.source, replacement: replacement.reference, tools: updates)
+        try applyRotation(updates, basedOn: existing, progress: progress, keys: [source, replacement])
+    }
+
+    func resumeRotatedTool(_ id: String) throws {
+        let existing = try approvedTools()
+        checkRotation()
+        guard var updated = rotation, updated.isCurrent(in: existing) else { throw KeyRotation.changed }
+        let tool = try updated.resume(id)
+        try applyRotation([tool], basedOn: existing, progress: updated, keys: rotationKeys)
+    }
+
+    private func applyRotation(_ updates: [SecretsProfile], basedOn existing: [SecretsProfile],
+                               progress: KeyRotation.Progress, keys: [RotationKey]) throws {
+        // Check every binding and the combined size limit before changing any settings.
+        for tool in updates {
+            do { _ = try resolvedValues(tool.bindings.map { try item(for: $0) }, profile: tool) }
+            catch { throw SecretsFailure(tool.title + " · " + error.localizedDescription) }
+        }
+        reset()
+        do {
+            let revision = try store.replace(updates, basedOn: existing) { [confirmation] in try confirmation.write($0) }
+            reload()
+            guard lastError == nil, try SecretsProfileStore.revision(of: profiles) == revision,
+                  progress.isCurrent(in: profiles) else { throw KeyRotation.changed }
+        } catch {
+            endRotation()
+            reload()
+            throw SecretsFailure(String(localized: "Couldn't apply the changes. Check the saved tools and try again."))
+        }
+        rotationKeys = keys
+        rotation = progress
+    }
+
+    func useReferenceFile(_ value: Bool, forRotatedTool tool: SecretsProfile) throws {
+        checkRotation()
+        guard var current = rotation else { throw KeyRotation.changed }
+        try current.useReferenceFile(value, for: tool)
+        rotation = current
+    }
+
+    func exportRotatedReferences(_ tool: SecretsProfile, rotationID: UUID, to url: URL, write: (Data) throws -> Void) throws {
+        checkRotation()
+        guard var current = rotation, current.id == rotationID,
+              try current.isCurrent(in: approvedTools()) else { throw KeyRotation.changed }
+        try current.exportReferences(for: tool, to: url, write: write)
+        rotation = current
+    }
+
+    func confirmRotatedTool(_ id: String, working: Bool) throws {
+        checkRotation()
+        guard let current = rotation, try current.isCurrent(in: approvedTools()) else { throw KeyRotation.changed }
+        rotation?.setConfirmed(working, for: id)
+    }
 }

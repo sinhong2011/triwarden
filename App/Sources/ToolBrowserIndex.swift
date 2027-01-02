@@ -53,7 +53,7 @@ struct ToolBrowserIndex {
         let keys: [Key]
         let availability: Availability
         var id: String { profile.name }
-        var folder: String { URL(fileURLWithPath: profile.directory).lastPathComponent }
+        var folder: String { (profile.directory as NSString).lastPathComponent }
         func launchCommand(helper: TerminalHelperInstallation.State?) -> String? {
             guard helper == .installed, availability == .ready else { return nil }
             return try? SavedToolCommands.launch(profile)
@@ -133,6 +133,27 @@ struct ToolBrowserIndex {
     }
 
     func item(for binding: SecretsBinding) -> Item? { items[Reference(account: binding.accountID, item: binding.itemID)] }
+
+    /// Use the same project label in Access, the notch and their End buttons. Include inactive
+    /// setups in this comparison so ending one grant never renames a remaining grant.
+    static func accessTitles(_ profiles: [SecretsProfile]) -> [String: String] {
+        var titles = [String: String]()
+        for group in Dictionary(grouping: profiles, by: { $0.title.lowercased() }).values {
+            guard group.count > 1 else {
+                if let tool = group.first { titles[tool.name] = tool.title }
+                continue
+            }
+            let byFolder = Dictionary(grouping: group) { ($0.directory as NSString).lastPathComponent.lowercased() }
+            for matches in byFolder.values {
+                for tool in matches {
+                    let folder = (tool.directory as NSString).lastPathComponent
+                    let suffix = matches.count > 1 ? folder + " · " + tool.name : folder
+                    titles[tool.name] = tool.title + " · " + suffix
+                }
+            }
+        }
+        return titles
+    }
 
     func results(query: String, filter: Filter, order: Order) -> [Entry] {
         let words = query.split(whereSeparator: \.isWhitespace).map(String.init)

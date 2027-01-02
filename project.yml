@@ -188,10 +188,13 @@ targets:
       - App/Sources/WatchtowerReport.swift
       - App/Sources/VaultListSearch.swift
       - App/Sources/APIKeyTemplate.swift
+      - App/Sources/KeyRotation.swift
       - App/Sources/VaultTargets.swift
       - App/Sources/ItemEditMerge.swift
       - App/Sources/VaultSyncState.swift
       - App/Sources/ToolBrowserIndex.swift
+      - App/Sources/PaletteQuery.swift
+      - App/Sources/PaletteTool.swift
       - App/Sources/CodeLogin.swift
       - App/Sources/CodeSetupInput.swift
       - App/Sources/CodeSave.swift

@@ -9,16 +9,14 @@ struct ToolSetupGuide: View {
     @AppStorage("localToolGuidePage") private var storedPage = 0
     @State private var step = ToolGuide.Step.key
     @State private var sheet: Sheet?
-    @State private var reference: ToolLaunchReference?
-    @State private var selectedTool = ""
-    @State private var launchConfirmed = false
+    @State private var selection = ToolGuideSelection()
+    @State private var started = false
     @State private var helper: TerminalHelperInstallation.State?
     @State private var helperCheck = 0
     @State private var practicing = false
     @State private var practiceComplete = false
     @State private var setupAfterPicker = false
     @State private var createAfterPicker = false
-    @State private var copied = false
     @State private var error: String?
     @State private var toolSelectionHovered = false
     #if DEBUG
@@ -41,21 +39,21 @@ struct ToolSetupGuide: View {
         #if DEBUG
         if model.previewUnlocked { unlocked.formUnion(model.accounts.map(\.id)) }
         #endif
-        return .init(profiles: profiles, items: model.items, unlocked: unlocked,
+        return .init(profiles: profiles.filter { $0.name == selection.toolID }, items: model.items, unlocked: unlocked,
                      configurationError: model.secrets.lastError != nil, configuredAccounts: Set(model.accounts.map(\.id)),
                      accountLabels: Dictionary(uniqueKeysWithValues: model.accounts.map {
                          ($0.id, $0.email + " · " + $0.serverSummary)
                      }))
     }
-    private var target: ToolBrowserIndex.Entry? { index.entries.first { $0.id == selectedTool } }
+    private var target: ToolBrowserIndex.Entry? { selection.toolID == nil ? nil : selection.target(in: index) }
     private var toolReady: Bool { target?.availability == .ready }
     private var keyReady: Bool {
-        guard let reference else { return false }
+        guard let reference = selection.reference else { return false }
         return model.items.contains { $0.accountId == reference.accountID && $0.id == reference.itemID &&
-            $0.isAPIKey && !$0.isDeleted && !$0.isArchived && !$0.reprompt && model.session(for: $0.accountId) != nil }
+            $0.isAPIKey && !$0.isDeleted && !$0.isArchived && !$0.reprompt && (model.previewUnlocked || model.session(for: $0.accountId) != nil) }
     }
     private var canContinue: Bool {
-        step.canContinue(keyReady: keyReady, toolReady: toolReady, helperReady: helper == .installed, launchConfirmed: launchConfirmed)
+        step.canContinue(keyReady: keyReady, toolReady: toolReady, helperReady: helper == .installed, launchConfirmed: selection.launchConfirmed)
     }
     private var revision: String? { target.flatMap { try? $0.profile.revision() } }
 
@@ -97,8 +95,10 @@ struct ToolSetupGuide: View {
             }.padding(20)
         }.frame(width: 640, height: 640).background { WindowBackdrop() }
             .onAppear {
+                guard !started else { return }
+                started = true
                 step = .init(restoring: storedPage)
-                if profiles.count == 1 { selectedTool = profiles[0].name }
+                selection = ToolGuideSelection(profiles: profiles)
                 #if DEBUG
                 if let previewStep { step = previewStep }
                 #endif
@@ -110,8 +110,13 @@ struct ToolSetupGuide: View {
                 #endif
                 storedPage = page.rawValue
             }
-            .onChange(of: revision) { _, _ in copied = false; launchConfirmed = false }
-            .onChange(of: model.sessions.map(\.id)) { _, _ in launchConfirmed = false }
+            .onChange(of: revision) { _, _ in selection.launchConfirmed = false }
+            .onChange(of: model.sessions.map(\.id)) { _, _ in selection.launchConfirmed = false }
+            .onChange(of: sheet) { _, sheet in
+                // A save can be accepted while sync is pending. Dismissing that screen
+                // must not leave the previous launch selected behind the editor.
+                if sheet == .newKey || sheet == .importFile { selection = ToolGuideSelection() }
+            }
             .task(id: practicing) {
                 guard practicing else { return }
                 defer { practicing = false }
@@ -195,6 +200,12 @@ struct ToolSetupGuide: View {
             lead("Choose the program and project folder that should receive this key. Triwarden saves them together so you can launch the tool again later.")
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Set up a tool")
+                if let reference = selection.reference, let choice = model.toolKeyChoices.first(where: {
+                    $0.id.account == reference.accountID && $0.id.item == reference.itemID
+                }) {
+                    Label { Text(verbatim: choice.label) } icon: { Image(systemName: "key") }
+                        .font(.system(size: 12, weight: .medium))
+                }
                 Text("Choose a common tool or any installed program, then check its folder and key name.")
                     .font(.system(size: 12)).foregroundStyle(.secondary)
                 Button(keyReady ? "Set Up Tool…" : "Choose a Key and Set Up Tool…") {
@@ -244,7 +255,7 @@ struct ToolSetupGuide: View {
                 card {
                     sectionLabel("Run this in Terminal")
                     CommandWell(command: (try? SavedToolCommands.launch(target.profile)) ?? "", copyLabel: "Copy", prominent: true) {
-                        copyLaunch(target.profile)
+                        copyLaunch()
                     }
                     Divider().opacity(0.4)
                     VStack(alignment: .leading, spacing: 10) {
@@ -254,7 +265,7 @@ struct ToolSetupGuide: View {
                         numbered(4, "Watch the tool's output to see that it started.")
                     }
                     Divider().opacity(0.4)
-                    Toggle("The tool started as expected", isOn: $launchConfirmed)
+                    Toggle("The tool started as expected", isOn: $selection.launchConfirmed)
                         .toggleStyle(.checkbox).font(.system(size: 12, weight: .medium)).accessibilityIdentifier("confirmToolGuideLaunch")
                 }
             } else {
@@ -274,13 +285,13 @@ struct ToolSetupGuide: View {
 
     private var dailyStep: some View {
         VStack(alignment: .leading, spacing: 18) {
-            lead("You're set up. From now on it takes one command.")
+            if toolReady, helper == .installed { lead("You're set up. From now on it takes one command.") }
             toolSelection
-            if let target {
+            if let target, toolReady, helper == .installed {
                 card {
                     sectionLabel("Start it with a short name")
-                    CommandWell(command: SavedToolCommands.aliasName(target.profile), copyLabel: "Copy Alias", prominent: true) {
-                        do { model.copyPlain(try SavedToolCommands.alias(target.profile)) }
+                    CommandWell(command: SavedToolCommands.aliasName(target.profile, in: profiles), copyLabel: "Copy Alias", prominent: true) {
+                        do { model.copyPlain(try SavedToolCommands.alias(target.profile, in: profiles)) }
                         catch { self.error = error.localizedDescription }
                     }
                     Text("Add the copied line to ~/.zshrc, then open a new terminal.")
@@ -300,7 +311,7 @@ struct ToolSetupGuide: View {
                 Button("Open Secrets") { dismiss(); model.requestedSection = .toolLaunches }.buttonStyle(.appPrimarySmall)
                 Button("Review Access") { dismiss(); model.requestedSection = .access }.buttonStyle(.appSecondarySmall)
                 Spacer()
-                if target != nil {
+                if toolReady {
                     Button("Save .env References…") { sheet = .export }.buttonStyle(.appSecondarySmall)
                         .help(Text("Writes .env.triwarden with references, not values. Use it with tw, not an ordinary dotenv loader."))
                 }
@@ -310,16 +321,18 @@ struct ToolSetupGuide: View {
     }
 
     @ViewBuilder private var toolSelection: some View {
-        if !profiles.isEmpty {
+        let matching = profiles.filter(selection.accepts)
+        let target = self.target
+        if !matching.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 sectionLabel("Saved tool")
                 ActionMenu(entries: [
                     ActionMenuEntry(title: String(localized: "Choose a saved tool…"), symbol: "terminal",
-                                    checked: selectedTool.isEmpty) { selectedTool = "" }
-                ] + profiles.map { profile in
+                                    checked: target == nil) { selection.toolID = nil }
+                ] + matching.map { profile in
                     ActionMenuEntry(title: profile.title + " · " + ToolLaunchesPane.abbreviated(profile.directory),
-                                    symbol: ToolGlyph.symbol(profile), checked: selectedTool == profile.name) {
-                        selectedTool = profile.name
+                                    symbol: ToolGlyph.symbol(profile), checked: selection.toolID == profile.name) {
+                        selection.toolID = profile.name
                     }
                 }) {
                     HStack(spacing: 12) {
@@ -366,14 +379,28 @@ struct ToolSetupGuide: View {
                 }
                 .onHover { toolSelectionHovered = $0 }
                 .accessibilityLabel("Saved tool")
-                .accessibilityValue(Text(verbatim: target?.profile.title ?? String(localized: "No tool selected")))
-                if let target, !toolReady {
+                .accessibilityValue(Text(verbatim: target.map {
+                    $0.profile.title + " · " + ToolLaunchesPane.abbreviated($0.profile.directory)
+                } ?? String(localized: "No tool selected")))
+                if let target, target.availability == .ready {
+                    Label { Text(verbatim: target.keys.map(\.name).joined(separator: " · ")) } icon: { Image(systemName: "key") }
+                        .font(.system(size: 12)).foregroundStyle(.secondary)
+                } else if let target {
                     let state = ToolState(target, helperReady: true)
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(verbatim: state.explanation(target)).font(.system(size: 11)).foregroundStyle(.secondary)
-                        Button("Open Secrets") { dismiss(); model.requestedToolSelection = selectedTool; model.requestedSection = .toolLaunches }
+                        Button("Open Secrets") { dismiss(); model.requestedToolSelection = target.id; model.requestedSection = .toolLaunches }
                             .buttonStyle(.appSecondarySmall)
                     }
+                }
+            }
+        } else if selection.reference != nil, !profiles.isEmpty {
+            VStack(alignment: .leading, spacing: 10) {
+                footnote("No saved tool uses the selected keys. Set up a tool to continue.")
+                if step != .tool {
+                    Button("Set Up Tool…") { step = .tool }.buttonStyle(.appSecondarySmall)
+                } else {
+                    Button("Open Secrets") { dismiss(); model.requestedSection = .toolLaunches }.buttonStyle(.appSecondarySmall)
                 }
             }
         } else if step != .tool {
@@ -448,6 +475,7 @@ struct ToolSetupGuide: View {
         switch child {
         case .newKey:
             EditItemSheet(mode: .create(.secureNote), prefill: .init(apiKey: true), onSaved: { accountID, itemID in
+                selection = ToolGuideSelection(reference: .init(accountID: accountID, itemID: itemID), profiles: profiles)
                 guard let item = model.savedToolKey(.init(account: accountID, item: itemID)) else {
                     error = String(localized: "This key is unavailable")
                     return
@@ -457,32 +485,35 @@ struct ToolSetupGuide: View {
                     return
                 }
                 setupAfterPicker = step == .tool
-                reference = .init(accountID: accountID, itemID: itemID)
                 step = .tool
             })
         case .importFile:
-            EnvKeyImportSheet(onImported: { reference = $0; step = .tool }, onSavedTool: saved)
+            EnvKeyImportSheet(onImported: {
+                selection = ToolGuideSelection(reference: $0, profiles: profiles)
+                step = .tool
+            }, onSavedTool: saved)
         case .keyPicker:
             ToolKeyPicker(create: { createAfterPicker = true; sheet = nil }) { choice in
                 setupAfterPicker = step == .tool
-                reference = .init(accountID: choice.id.account, itemID: choice.id.item); step = .tool; sheet = nil
+                selection = ToolGuideSelection(reference: .init(accountID: choice.id.account, itemID: choice.id.item), profiles: profiles)
+                step = .tool; sheet = nil
             }
         case .setup:
-            if let reference { ToolLaunchSetup(reference: reference, onSaved: saved) }
+            if let reference = selection.reference { ToolLaunchSetup(reference: reference, onSaved: saved) }
         case .helper: TerminalHelperSetup()
         case .export:
             if let target { EnvReferenceExport(profile: target.profile) }
         }
     }
-    private func saved(_ profile: SecretsProfile) { selectedTool = profile.name; launchConfirmed = false; step = .helper }
+    private func saved(_ profile: SecretsProfile) { selection.saved(profile); step = .helper }
     private func childClosed() {
         helperCheck += 1
         if createAfterPicker { createAfterPicker = false; sheet = .newKey; return }
         if setupAfterPicker { setupAfterPicker = false; if keyReady { sheet = .setup } }
     }
-    private func copyLaunch(_ profile: SecretsProfile) {
-        do { model.copyPlain(try SavedToolCommands.launch(profile)); copied = true }
-        catch { self.error = error.localizedDescription }
+    private func copyLaunch() {
+        guard toolReady, let command = target?.launchCommand(helper: helper) else { return }
+        model.copyPlain(command)
     }
 }
 

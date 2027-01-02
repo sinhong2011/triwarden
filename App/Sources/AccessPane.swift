@@ -66,6 +66,7 @@ struct AccessPane: View {
     var body: some View {
         let index = ToolBrowserIndex(profiles: profiles, items: model.items, unlocked: Set(model.sessions.map(\.id)))
         let lookup = Dictionary(index.entries.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let titles = ToolBrowserIndex.accessTitles(profiles)
         let permissionCount = grants.count + sshTrusts.count + alwaysAllowed.count
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 14) {
@@ -88,7 +89,7 @@ struct AccessPane: View {
             if history {
                 historyList
             } else {
-                TimelineView(.periodic(from: .now, by: 1)) { _ in permissions(lookup) }
+                TimelineView(.periodic(from: .now, by: 1)) { _ in permissions(lookup, titles: titles) }
             }
         }
         .onAppear {
@@ -139,10 +140,11 @@ struct AccessPane: View {
         return query.split(whereSeparator: \.isWhitespace).allSatisfy { text.localizedStandardContains(String($0)) }
     }
 
-    private func permissions(_ lookup: [String: ToolBrowserIndex.Entry]) -> some View {
+    private func permissions(_ lookup: [String: ToolBrowserIndex.Entry], titles: [String: String]) -> some View {
         let api = !showsAPIKeys ? [] : grants.filter { grant in
             let entry = lookup[grant.tool]
-            return matches([entry?.profile.title ?? grant.tool, grant.caller.label] + (entry?.keys.flatMap { [$0.name, $0.binding.variable] } ?? []))
+            return matches([titles[grant.tool] ?? grant.tool, entry?.profile.directory ?? "", grant.caller.label]
+                           + (entry?.keys.flatMap { [$0.name, $0.binding.variable] } ?? []))
         }
         let temporary = sshTrusts.filter { matches([$0.displayName, $0.keyName]) }
         let persistent = alwaysAllowed.filter { matches([$0.displayName]) }
@@ -178,7 +180,7 @@ struct AccessPane: View {
                                 ForEach(api) { grant in
                                     let entry = lookup[grant.tool]
                                     permissionRow(symbol: entry.map { ToolGlyph.symbol($0.profile) } ?? "terminal",
-                                                  title: entry?.profile.title ?? String(localized: "Unavailable tool"),
+                                                  title: titles[grant.tool] ?? String(localized: "Unavailable tool"),
                                                   subtitle: [grant.caller.label, entry.map { $0.keys.count == 1 ? String(localized: "1 key") : String(localized: "\($0.keys.count) keys") }]
                                                       .compactMap { $0 }.joined(separator: " · "),
                                                   expiry: apiExpiry(grant), forever: grant.deadline == nil,
@@ -245,6 +247,7 @@ struct AccessPane: View {
                     .background(.primary.opacity(0.05), in: .rect(cornerRadius: 9, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: SecretsController.display(title)).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                        .truncationMode(.middle).help(Text(verbatim: SecretsController.display(title)))
                     Text(verbatim: SecretsController.display(subtitle)).font(.system(size: 11)).foregroundStyle(.secondary).lineLimit(1)
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if let expiry {

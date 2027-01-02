@@ -134,7 +134,10 @@ alias tw-my-assistant='tw run --profile tool-123'
 Add this definition to `~/.zshrc` and open a new terminal.
 Then start the tool with `tw-my-assistant`.
 The name is `tw-` followed by the tool name in lowercase ASCII letters and digits, joined with hyphens.
-Change the alias name if another tool uses it.
+If two saved tools would have the same alias, Triwarden adds the project folder name where possible.
+For example, two tools called Codex CLI can use `tw-codex-cli-store` and `tw-codex-cli-docs`.
+If the names still match, Triwarden adds the tool ID and, if needed, a number.
+Check for conflicts with aliases you defined outside Triwarden.
 The `tw-` prefix reduces conflicts with common commands.
 Names without ASCII letters or digits use the tool ID as the suggested alias name.
 

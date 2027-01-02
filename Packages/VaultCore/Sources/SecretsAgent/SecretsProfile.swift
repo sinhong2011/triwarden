@@ -125,7 +125,13 @@ public struct SecretsProfile: Codable, Equatable, Sendable {
 }
 
 public struct SecretsProfileStore: Sendable {
-    private struct Catalog: Codable { var version = 1; var profiles: [SecretsProfile] }
+    private struct Catalog: Codable {
+        var version = 1
+        var profiles: [SecretsProfile]
+        // Used only to avoid publishing a pending change over a subsequently modified file.
+        var replacing: String?
+    }
+    var pendingURL: URL { directory.appendingPathComponent("profile.pending.json") }
     public let directory: URL
     public var fileURL: URL { directory.appendingPathComponent("profile.json") }
     public init(directory: URL) { self.directory = directory }
@@ -163,10 +169,12 @@ public struct SecretsProfileStore: Sendable {
         UnixSocketLocation.unpublish(kind: .run, roots: socketRoots)
     }
 
-    public func loadAll() throws -> [SecretsProfile] {
-        let fd = open(fileURL.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC)
+    public func loadAll() throws -> [SecretsProfile] { try loadCatalog(at: fileURL).profiles }
+
+    private func loadCatalog(at url: URL) throws -> Catalog {
+        let fd = open(url.path, O_RDONLY | O_NOFOLLOW | O_CLOEXEC | O_NONBLOCK)
         guard fd >= 0 else {
-            if errno == ENOENT { return [] }
+            if errno == ENOENT && url == fileURL { return Catalog(profiles: []) }
             throw SecretsFailure("Cannot read the saved tools. Open Tools in Triwarden to review the error.")
         }
         defer { close(fd) }
@@ -179,16 +187,18 @@ public struct SecretsProfileStore: Sendable {
         let data = try handle.read(upToCount: 4 * 1024 * 1024 + 1) ?? Data()
         let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
         let profiles: [SecretsProfile]
+        var replacing: String?
         if object?["profiles"] != nil || object?["version"] != nil {
             let catalog = try JSONDecoder().decode(Catalog.self, from: data)
             guard catalog.version == 1 else { throw SecretsFailure("This tool settings format is unsupported.") }
             profiles = catalog.profiles
+            replacing = catalog.replacing
         } else { profiles = [try JSONDecoder().decode(SecretsProfile.self, from: data)] }
         guard profiles.count <= 64, Set(profiles.map(\.name)).count == profiles.count else {
             throw SecretsFailure("The saved tools contain duplicate names or exceed the limit of 64.")
         }
         for profile in profiles { try profile.validate() }
-        return profiles.sorted { $0.name < $1.name }
+        return Catalog(profiles: profiles.sorted { $0.name < $1.name }, replacing: replacing)
     }
 
     public func load() throws -> SecretsProfile {
@@ -221,24 +231,74 @@ public struct SecretsProfileStore: Sendable {
     }
 
     @discardableResult
-    public func save(_ profile: SecretsProfile, basedOn snapshot: [SecretsProfile]? = nil) throws -> String {
+    public func save(_ profile: SecretsProfile, basedOn snapshot: [SecretsProfile]? = nil,
+                     confirm: ((String) throws -> Void)? = nil) throws -> String {
         try profile.validate()
-        var profiles = try snapshot ?? loadAll()
+        let existing = try snapshot ?? loadAll()
+        var profiles = existing
         profiles.removeAll { $0.name == profile.name }
         profiles.append(profile)
-        return try write(profiles)
+        return try write(profiles, replacing: existing, confirm: confirm)
+    }
+
+    /// Replace existing tools in one write, preserving all other settings from the reviewed catalog.
+    @discardableResult
+    public func replace(_ replacements: [SecretsProfile], basedOn snapshot: [SecretsProfile],
+                        confirm: ((String) throws -> Void)? = nil) throws -> String {
+        let names = Set(replacements.map(\.name))
+        guard !names.isEmpty, names.count == replacements.count, names.isSubset(of: snapshot.map(\.name)) else {
+            throw SecretsFailure("Choose one or more saved tools and include each tool only once.")
+        }
+        guard try Self.revision(of: snapshot) == revision() else {
+            throw SecretsFailure("Tool settings changed. Review the current settings and try again.")
+        }
+        let byName = Dictionary(uniqueKeysWithValues: replacements.map { ($0.name, $0) })
+        return try write(snapshot.map { byName[$0.name] ?? $0 }, replacing: snapshot, confirm: confirm)
     }
 
     @discardableResult
-    public func remove(named name: String, basedOn snapshot: [SecretsProfile]? = nil) throws -> String {
-        try write((snapshot ?? loadAll()).filter { $0.name != name })
+    public func remove(named name: String, basedOn snapshot: [SecretsProfile]? = nil,
+                     confirm: ((String) throws -> Void)? = nil) throws -> String {
+        let existing = try snapshot ?? loadAll()
+        return try write(existing.filter { $0.name != name }, replacing: existing, confirm: confirm)
     }
 
     /// Explicit recovery to a known empty catalog. Never imports unreviewed file contents.
     @discardableResult
-    public func clear() throws -> String { try write([]) }
+    public func clear(confirm: ((String) throws -> Void)? = nil) throws -> String {
+        try write([], replacing: try? loadAll(), confirm: confirm)
+    }
 
-    private func write(_ profiles: [SecretsProfile]) throws -> String {
+    /// A process can exit between Keychain confirmation and rename. Only the exact catalog
+    /// already pinned in Keychain may finish publishing. This never writes a new approval.
+    public func recoverConfirmedChange(approved: String?) throws {
+        guard FileManager.default.fileExists(atPath: pendingURL.path) else { return }
+        let current = try? revision()
+        guard let approved else {
+            throw SecretsFailure("Couldn't verify the pending tool settings. Try again after unlocking this Mac.")
+        }
+        if current == approved {
+            // Interrupted before confirmation. The original catalog is still authoritative.
+            unlink(pendingURL.path)
+            return
+        }
+        let staged = try loadCatalog(at: pendingURL)
+        guard staged.replacing == current, try Self.revision(of: staged.profiles) == approved,
+              current != nil || staged.profiles.isEmpty else {
+            throw SecretsFailure("Tool settings changed. Review the current settings and try again.")
+        }
+        try publishPending()
+        try requireApprovedRevision(approved)
+    }
+
+    private func publishPending() throws {
+        guard rename(pendingURL.path, fileURL.path) == 0 else {
+            throw SecretsFailure("Cannot save the tool settings. Open Tools in Triwarden to review the error.")
+        }
+    }
+
+    private func write(_ profiles: [SecretsProfile], replacing existing: [SecretsProfile]?,
+                       confirm: ((String) throws -> Void)?) throws -> String {
         guard profiles.count <= 64, Set(profiles.map(\.name)).count == profiles.count else {
             throw SecretsFailure("Use up to 64 tools with unique names. Remove an unused setup first.")
         }
@@ -250,9 +310,25 @@ public struct SecretsProfileStore: Sendable {
         guard fd >= 0 else { throw SecretsFailure("Cannot create the private tool file. Open Tools in Triwarden to review the error.") }
         defer { close(fd); unlink(temporary.path) }
         let encoder = JSONEncoder(); encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: encoder.encode(Catalog(profiles: profiles.sorted { $0.name < $1.name })))
-        guard fsync(fd) == 0, rename(temporary.path, fileURL.path) == 0 else {
+        let base = try existing.map { try Self.revision(of: $0) }
+        let catalog = Catalog(profiles: profiles.sorted { $0.name < $1.name }, replacing: confirm == nil ? nil : base)
+        let data = try encoder.encode(catalog)
+        guard data.count <= 4 * 1024 * 1024 else { throw SecretsFailure("The tool settings are too large.") }
+        try FileHandle(fileDescriptor: fd, closeOnDealloc: false).write(contentsOf: data)
+        let destination = confirm == nil ? fileURL : pendingURL
+        guard fsync(fd) == 0, rename(temporary.path, destination.path) == 0 else {
             throw SecretsFailure("Cannot save the tool settings. Open Tools in Triwarden to review the error.")
+        }
+        if let confirm {
+            guard (try? revision()) == base else {
+                unlink(pendingURL.path)
+                throw SecretsFailure("Tool settings changed. Review the current settings and try again.")
+            }
+            // Never calculate the approval from a reread of a writable file. On a failed
+            // confirmation the active file stays byte-for-byte unchanged.
+            try confirm(intendedRevision)
+            try recoverConfirmedChange(approved: intendedRevision)
+            try requireApprovedRevision(intendedRevision)
         }
         return intendedRevision
     }

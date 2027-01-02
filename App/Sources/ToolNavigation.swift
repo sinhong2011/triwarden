@@ -41,12 +41,26 @@ extension AppModel {
         }
     }
 
-    func showToolInSecrets(_ profile: SecretsProfile) {
-        guard showsAPIKeyTools else { return }
-        leaveNewItemForm {
+    func showToolInSecrets(_ profile: SecretsProfile, unlocking accountID: String? = nil, setupHelper: Bool = false) {
+        guard showsAPIKeyTools, isUnlocked else { return }
+        // A global palette action can arrive while a dirty editor is behind another app.
+        bringToFront()
+        leaveNewItemForm { [weak self] in
+            guard let self, self.showsAPIKeyTools, self.isUnlocked else { return }
+            // The user may have left the discard dialog open while the setup changed.
+            guard self.secrets.profiles.contains(profile) else {
+                self.flash(String(localized: "Unavailable tool"))
+                return
+            }
             self.requestedToolSelection = profile.name
             self.requestedSection = .toolLaunches
-            self.bringToFront()
+            if let accountID, profile.bindings.contains(where: { $0.accountID == accountID }),
+               self.accounts.contains(where: { $0.id == accountID }), !self.isUnlocked(accountID) {
+                self.accountFocus = accountID
+            } else if setupHelper {
+                self.dismissHelpPanels()
+                self.showingHelperSetup = true
+            }
         }
     }
 

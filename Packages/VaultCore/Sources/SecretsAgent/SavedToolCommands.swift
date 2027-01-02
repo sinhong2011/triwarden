@@ -12,17 +12,63 @@ public enum SavedToolCommands {
     }
 
     public static func alias(_ profile: SecretsProfile) throws -> String {
-        let command = try launch(profile)
-        return "alias " + aliasName(profile) + "=" + shellQuote(command)
+        try alias(profile, in: [])
     }
 
-    /// The short name the suggested alias defines, such as `tw-my-assistant`.
-    public static func aliasName(_ profile: SecretsProfile) -> String {
-        let words = profile.title.lowercased().components(separatedBy: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789").inverted)
+    public static func alias(_ profile: SecretsProfile, in profiles: [SecretsProfile]) throws -> String {
+        let command = try launch(profile)
+        return "alias " + aliasName(profile, in: profiles) + "=" + shellQuote(command)
+    }
+
+    private static func slug(_ value: String, limit: Int) -> String {
+        let words = value.lowercased().components(separatedBy: CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyz0123456789").inverted)
             .filter { !$0.isEmpty }
-        let slug = String(words.joined(separator: "-").prefix(48)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
-        // A prefix avoids common built-in names. The user must select a different name for duplicate titles.
-        return "tw-" + (slug.isEmpty ? profile.name : slug)
+        return String(words.joined(separator: "-").prefix(limit)).trimmingCharacters(in: CharacterSet(charactersIn: "-"))
+    }
+
+    /// The default shortcut for a single tool.
+    public static func aliasName(_ profile: SecretsProfile) -> String {
+        let title = slug(profile.title, limit: 48)
+        return "tw-" + (title.isEmpty ? profile.name : title)
+    }
+
+    /// Resolve against the entire catalog, including paused tools. Search and sort must never change a shortcut.
+    public static func aliasName(_ profile: SecretsProfile, in profiles: [SecretsProfile]) -> String {
+        func project(_ tool: SecretsProfile) -> String {
+            let folder = slug((tool.directory as NSString).lastPathComponent, limit: 24)
+            return folder.isEmpty ? aliasName(tool) : aliasName(tool) + "-" + folder
+        }
+
+        let tools = profiles.filter { $0.name != profile.name } + [profile]
+        let byTitle = Dictionary(grouping: tools, by: aliasName)
+        let short = aliasName(profile)
+        guard (byTitle[short]?.count ?? 0) > 1 else { return short }
+
+        // Reserve ordinary shortcuts first, then unambiguous project names. A tool named
+        // "Codex Store" already owns tw-codex-store even if "Codex" has a project named store.
+        let duplicates = byTitle.values.filter { $0.count > 1 }.flatMap { $0 }
+        let byProject = Dictionary(grouping: duplicates, by: project)
+        let candidate = project(profile)
+        if byTitle[candidate] == nil, byProject[candidate]?.count == 1 { return candidate }
+
+        // Identical folders and names which normalize to the same text need the stable tool ID.
+        // Reserve in ID order so even a manually named tool cannot shadow another suggestion.
+        var used = Set(byTitle.keys).union(byProject.keys)
+        func reserve(_ stem: String) -> String {
+            var unique = stem, number = 2
+            while !used.insert(unique).inserted {
+                unique = stem + "-" + String(number)
+                number += 1
+            }
+            return unique
+        }
+        for tool in duplicates.sorted(by: { $0.name < $1.name }) where tool.name < profile.name {
+            let name = project(tool)
+            if byTitle[name] != nil || (byProject[name]?.count ?? 0) > 1 {
+                _ = reserve(name + "-" + tool.name)
+            }
+        }
+        return reserve(candidate + "-" + profile.name)
     }
 
     public static func validateListArguments(_ arguments: [String]) throws {
