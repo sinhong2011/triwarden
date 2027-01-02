@@ -178,6 +178,7 @@ targets:
       - App/Sources/IconStore.swift
       - App/Sources/BrowserLoginPrefill.swift
       - App/Sources/BrowserCards.swift
+      - App/Sources/BrowserCardPreferences.swift
       - App/Sources/GeneratorHistory.swift
       - App/Sources/SignInProvider.swift
       - App/Sources/SingleFlight.swift

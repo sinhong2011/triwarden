@@ -1950,8 +1950,14 @@ enum SelfTest {
                 let checkout = "1:" + UUID().uuidString, shop = "https://shop.example"
                 let beforeCard = approvals.count
                 let cards = await bridge(CLIRequest(command: .cards, url: shop, checkout: checkout))
-                let cardID = cards.cards?.first { $0.last4 == "1111" }?.id
+                let travel = cards.cards?.first { $0.last4 == "1111" }
+                let cardID = travel?.id
                 let cardFill = await bridge(CLIRequest(command: .fillCard, query: cardID, url: shop, checkout: checkout))
+                let confirmed = await bridge(CLIRequest(command: .cardUsed, query: cardID, url: shop, checkout: checkout))
+                let preferred = await bridge(CLIRequest(command: .cards, url: shop, checkout: checkout))
+                let rememberedCard = preferred.cards?.first { $0.id == cardID }
+                check(confirmed.ok && rememberedCard?.lastUsed == (travel?.expired == true ? nil : true),
+                      "browser: the checkout reports which card was successfully filled")
                 let codeRequest = CLIRequest(command: .fillCardCode, query: cardID, url: shop, checkout: checkout)
                 let cardCode = await bridge(codeRequest)
                 check(cards.card == nil && cards.value == nil && cardFill.card?.number == "4111111111111111"

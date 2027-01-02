@@ -70,7 +70,11 @@
     "card": "银行卡",
     "codeFor": "$1 的安全码",
     "denied": "请求已取消。",
-    "reprompt": "请在 Triwarden 中打开这张卡并验证主密码。"
+    "reprompt": "请在 Triwarden 中打开这张卡并验证主密码。",
+    "lastUsed": "上次在此网站使用",
+    "sharedWith": "付款字段由 $1 提供",
+    "frameChanged": "付款字段已更改，请重新选卡。",
+    "frameUnavailable": "无法一次填充这些付款字段。请从 Triwarden 逐项复制。"
   },
 
   "ctx": {

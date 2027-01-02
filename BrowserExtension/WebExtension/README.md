@@ -6,12 +6,18 @@ WXT + Solid content/background scripts for Chrome, Firefox and Safari. The nativ
 
 Save a card in Triwarden and open a checkout on an HTTPS page. Use the icon next to the card number
 to choose a card. On browsers with context menus, right-click and open **Triwarden › Payment cards**
-to fill a card or copy a field. Only the top document participates. Forms hosted in embedded frames
-are outside this version's scope.
+to fill a card or copy a field. The card last filled successfully on this exact HTTPS site appears
+first with **Last used here**. You still choose and approve a card each time. The app keeps this
+preference encrypted on this device. Private windows skip recording it.
+
+Payment fields can be on the merchant's page or in one or more visible HTTPS frames embedded
+directly by the merchant. The picker and app prompt identify the merchant and any separate payment
+provider. Check both before approving. Each frame receives only its own fields. For nested frames,
+ambiguous fields or a provider the extension cannot verify, copy individual fields from Triwarden.
 
 The picker and context menu use masked summaries. The background supplies the origin and tab ID.
 The app asks for approval before returning a card, and the initial response omits the security code.
-One separate security-code action for this checkout can reuse the approval within 60 seconds.
+One separate security-code action for this checkout and the same recipients can reuse the approval within 60 seconds.
 Copy commands use the app's protected clipboard and never return the copied value.
 
 ## Localization

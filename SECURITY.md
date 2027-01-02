@@ -102,12 +102,20 @@ Builds without the App Group entitlement keep separate account files under
   pending offer. Triwarden checks the account, item and revision again before writing. Folder names are requested
   only when you open the folder picker and require browser access approval.
   On a recognized top-level HTTPS checkout the extension can request masked card summaries while unlocked.
-  These contain an opaque ID, network, last four digits, expiration status and field availability. A card fill
-  always asks for fresh approval naming the origin. It returns the number, name and expiry. The security code
+  These contain an opaque ID, network, last four digits, expiration status, field availability and an
+  optional last-used marker. A card fill always asks for fresh approval naming the merchant and any
+  separate payment provider. It returns the number, name and expiry. The security code
   requires a separate action. The app accepts the same approval once within 60 seconds for that card, browser,
-  tab, origin and checkout. Changing the card, navigating away or locking the account ends reuse. The app
+  tab, merchant origin, payment origins and checkout. Changing the card, navigating away or locking the account ends reuse. The app
   copies individual fields directly to the clipboard. The extension never submits payment. A website can
   read values as soon as they are filled, so check the merchant before approving.
+  Direct HTTPS child frames report field roles and geometry via extension messaging. The background
+  supplies their browser-reported frame IDs and origins. Only the top document can request cards.
+  Each write uses a dedicated extension port and checks the document and field group again before
+  sending only the relevant values. One checkout can include the merchant and one external provider.
+  After the extension confirms a successful fill, the app remembers up to 64 merchant origins per account
+  in an encrypted local file. Each entry records an item ID, revision and time. The file stays on the
+  device and is removed with the account on sign-out. Private windows do not update it.
   Triwarden keeps pending logins and retry destinations in memory until answered
   or the vault locks.
   To remember a "Sign in with Google/Apple/…", it notes which provider button you clicked and, on the provider's own

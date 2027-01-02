@@ -2,6 +2,7 @@
 // Every browser: generate on sign-up / change-password fields, save logins and fill cards at secure checkouts.
 // Safari adds a bridge-down toast (system AutoFill owns vault pick/fill); Chrome / Firefox / Edge add the vault fill overlay.
 import { render } from 'solid-js/web';
+import { watchCardFrame } from '../../lib/card-frame';
 import { adoptShadowStyles, pinOverlayHost, pinToTopLayer } from '../../lib/overlay-layout';
 import { vaultFillInOverlay } from '../../lib/runtime';
 import { watchForSubmits } from '../../lib/save';
@@ -21,6 +22,8 @@ export default defineContentScript({
   cssInjectionMode: 'ui',
 
   async main(ctx) {
+    const stopFrames = watchCardFrame();
+    if (stopFrames) ctx.onInvalidated(stopFrames);
     watchForSubmits();
     watchSignInWith();
     const ui = await createShadowRootUi(ctx, {

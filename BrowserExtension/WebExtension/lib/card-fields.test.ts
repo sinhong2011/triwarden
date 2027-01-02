@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cardTargets, fillCard, fillCardCode, targetForField } from './card-fields';
+import {
+  cardGroups, cardRoles, cardTargets, fillCard, fillCardCode, targetForField, writeCardGroup, writeGroupCode,
+} from './card-fields';
 import { generateTargets, isPaymentField, otpTargets, passwordFields, usernameFor } from './dom';
 
 HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 220, 40);
@@ -266,5 +268,115 @@ describe('approval and changes to the checkout', () => {
     expect(input('holder').value).toBe('');
     expect(fillCardCode(target, '123')).toBe(false);
     expect(input('code').value).toBe('');
+  });
+});
+
+describe('separate payment controls', () => {
+  it('reports only card roles, keeping regular number-based targets intact', () => {
+    document.body.innerHTML = `<form>${fields}</form>
+      <section><input autocomplete=cc-exp></section>
+      <section><input name=cvc type=password></section>`;
+    const groups = cardGroups();
+    expect(groups.map(cardRoles)).toEqual([['number', 'name', 'expiry', 'code'], ['expiry'], ['code']]);
+    expect(cardTargets()).toEqual([groups[0]]);
+    expect(targetForField(groups[1]!, groups[1]!.expiry!)).toBe(true);
+    expect(targetForField(groups[1]!, groups[2]!.code!)).toBe(false);
+  });
+
+  it('uses only the requested fields in separate cardnumber, exp-date, name and cvc controls', () => {
+    document.body.innerHTML = `
+      <form><input name=cardnumber type=tel></form>
+      <form><input name=exp-date type=tel placeholder="MM / YY"></form>
+      <form><input autocomplete="billing cc-name"></form>
+      <form><input type=password name=cvc maxlength=3></form>`;
+    const groups = cardGroups();
+    expect(groups.map(cardRoles)).toEqual([['number'], ['expiry'], ['name'], ['code']]);
+    expect(writeCardGroup(groups[0]!, { number: digits })).toBe(true);
+    expect(writeCardGroup(groups[1]!, { expMonth: '8', expYear: '2031' })).toBe(true);
+    expect(writeCardGroup(groups[2]!, { cardholderName: 'Sam' })).toBe(true);
+    expect(writeCardGroup(groups[3]!, {})).toBe(false);
+    expect([...document.querySelectorAll('input')].map((f) => f.value)).toEqual([digits, '08/31', 'Sam', '']);
+    expect(writeGroupCode(groups[3]!, '012')).toBe(true);
+    expect(groups[3]!.code!.value).toBe('012');
+    expect(passwordFields()).toEqual([]);
+  });
+
+  it('can fill just the month or year when each document receives only its own date part', () => {
+    document.body.innerHTML = `<select autocomplete="section-m cc-exp-month">
+      <option value="">Month</option><option value="8">August</option></select>
+      <input autocomplete="section-y cc-exp-year" maxlength=2>`;
+    const [m, y] = cardGroups();
+    expect(cardTargets()).toEqual([]);
+    expect(writeCardGroup(m!, { expMonth: '8' })).toBe(true);
+    expect(writeCardGroup(y!, { expYear: '2031' })).toBe(true);
+    expect(m!.month!.value).toBe('8');
+    expect(y!.year!.value).toBe('31');
+  });
+
+  it('recognizes isolated expiry and name hints without pairing them to a login', () => {
+    document.body.innerHTML = `<form><input type=email id=user><input name=exp-date><input name=cardholderName>
+      <input type=password id=password autocomplete=current-password></form>`;
+    expect(cardGroups().map(cardRoles)).toEqual([['name', 'expiry']]);
+    expect(usernameFor(input('password'))).toBe(input('user'));
+  });
+
+  it.each([
+    '<input aria-label="Security code" maxlength=4>', '<input type=password name=securityCode maxlength=3>',
+    '<input name=cvc autocomplete=one-time-code>', '<input name=otp aria-label="CVV" maxlength=3>',
+    '<input name=fullName>', '<input autocomplete=name>', '<input placeholder="MM / YY">', '<input name=month>',
+    '<input name=expiryDate>', '<input name=exp>', '<input type=password maxlength=4>', '<input name=verificationCode>',
+    '<input name=cvv><input autocomplete=cc-csc>', '<input name=exp-date><input autocomplete=cc-exp-month>',
+  ])('declines generic, ambiguous or non-payment fields (%s)', (html) => {
+    document.body.innerHTML = html;
+    expect(cardGroups()).toEqual([]);
+  });
+
+  it('rejects missing recipients and malformed or incomplete data before writing anything', () => {
+    document.body.innerHTML = '<input autocomplete=cc-name><input autocomplete=cc-exp>';
+    const group = cardGroups()[0]!;
+    expect(writeCardGroup(group, { cardholderName: 'Sam', number: digits })).toBe(false);
+    expect(writeCardGroup(group, { cardholderName: 'Sam', expMonth: '08' })).toBe(false);
+    expect(writeCardGroup(group, { cardholderName: 'Sam', expMonth: '00', expYear: '2031' })).toBe(false);
+    expect(writeGroupCode(group, '123')).toBe(false);
+    expect(group.name!.value).toBe('');
+    expect(group.expiry!.value).toBe('');
+  });
+
+  it('refuses a stale group if a sibling disappeared, even for a field that is still usable', () => {
+    document.body.innerHTML = '<input autocomplete=cc-csc><input autocomplete=cc-name><input autocomplete=cc-exp>';
+    const group = cardGroups()[0]!;
+    group.expiry!.remove();
+    expect(writeGroupCode(group, '321')).toBe(false);
+    expect(writeCardGroup(group, { cardholderName: 'Sam' })).toBe(false);
+    expect(group.name!.value).toBe('');
+    expect(group.code!.value).toBe('');
+  });
+
+  it('refuses a replacement, a duplicate on focus, and a field that loses its payment hints', () => {
+    document.body.innerHTML = '<input autocomplete=cc-csc maxlength=3 aria-label="Security code">';
+    const old = cardGroups()[0]!;
+    old.code!.replaceWith(old.code!.cloneNode());
+    expect(writeGroupCode(old, '123')).toBe(false);
+    const group = cardGroups()[0]!;
+    const field = group.code!;
+    field.addEventListener('focus', () => { field.removeAttribute('autocomplete'); });
+    expect(writeGroupCode(group, '123')).toBe(false);
+    expect(field.value).toBe('');
+    document.body.innerHTML = '<input name=cardnumber>';
+    const number = cardGroups()[0]!;
+    number.number!.addEventListener('focus', () => number.number!.after(number.number!.cloneNode()));
+    expect(writeCardGroup(number, { number: digits })).toBe(false);
+    expect(number.number!.value).toBe('');
+  });
+
+  it('stops when an input handler replaces the next field or the site rejects an update', () => {
+    document.body.innerHTML = '<input autocomplete=cc-name><input autocomplete=cc-exp>';
+    const group = cardGroups()[0]!;
+    group.name!.addEventListener('input', () => group.expiry!.replaceWith(group.expiry!.cloneNode()));
+    expect(writeCardGroup(group, { cardholderName: 'Sam', expMonth: '08', expYear: '2031' })).toBe(false);
+    const replacement = cardGroups()[0]!;
+    expect(replacement.expiry!.value).toBe('');
+    replacement.expiry!.addEventListener('change', () => { replacement.expiry!.value = ''; });
+    expect(writeCardGroup(replacement, { expMonth: '08', expYear: '2031' })).toBe(false);
   });
 });

@@ -10,6 +10,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         case match, fill, save
         /// Payment cards have no saved site. Only fillCardCode may return a security code.
         case cards, fillCard, fillCardCode, copyCard
+        /// Sent once after a successful card fill to remember the choice for this exact site.
+        case cardUsed
         /// Browser extension: the page has no login, so the person looks one up by name (`query`; names/usernames only).
         /// `codes` leaves out the logins without a one-time code.
         case search
@@ -29,7 +31,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         public var isForBrowser: Bool {
             switch self {
             case .match, .fill, .save, .search, .remember, .copy, .generate, .pending: true
-            case .cards, .fillCard, .fillCardCode, .copyCard: true
+            case .cards, .fillCard, .fillCardCode, .copyCard, .cardUsed: true
             case .status, .list, .get, .code, .lock: false
             }
         }
@@ -40,6 +42,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     public var url: String?
     /// Cards only. The extension background assigns a fresh tab ID + nonce for each checkout.
     public var checkout: String?
+    /// Other HTTPS origins hosting payment fields on this checkout. The top origin is always in url.
+    public var cardOrigins: [String]?
     public var username: String?
     public var password: String?
     /// For `get`: password (default), username, uri, notes, totp, or a custom field name.
@@ -104,7 +108,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
                 reveal: Bool? = nil, foreground: Bool? = nil, silent: Bool? = nil, copyTotp: Bool? = nil,
                 origin: String? = nil, browser: String? = nil, account: String? = nil, provider: String? = nil,
                 currentPassword: String? = nil, anySite: Bool? = nil, remember: Bool? = nil, folder: String? = nil,
-                loginChoice: String? = nil, checkout: String? = nil) {
+                loginChoice: String? = nil, checkout: String? = nil, cardOrigins: [String]? = nil) {
         self.command = command; self.query = query; self.field = field; self.length = length
         self.uppercase = uppercase; self.lowercase = lowercase; self.digits = digits; self.symbols = symbols
         self.avoidAmbiguous = avoidAmbiguous; self.minNumbers = minNumbers; self.minSpecial = minSpecial
@@ -116,6 +120,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         self.folder = folder
         self.loginChoice = loginChoice
         self.checkout = checkout
+        self.cardOrigins = cardOrigins
     }
 }
 
@@ -164,6 +169,8 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         public let expired: Bool
         public let hasCode: Bool
         public let hasExpiry: Bool
+        /// Present only for the most recently used eligible card on this exact top-level origin.
+        public var lastUsed: Bool?
 
         public init(id: String, brand: String, last4: String, expired: Bool, hasCode: Bool, hasExpiry: Bool) {
             self.id = id; self.brand = brand; self.last4 = last4
@@ -184,6 +191,8 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         }
     }
 
+    /// Only an app that understands the list of additional destinations may approve a frame fill.
+    public var canFillCardFrames: Bool?
     public var cards: [CardSummary]?
     public var card: CardData?
     public var ok: Bool

@@ -70,7 +70,11 @@
     "card": "卡片",
     "codeFor": "$1 的安全碼",
     "denied": "已取消要求。",
-    "reprompt": "請在 Triwarden 中開啟這張卡片並驗證主密碼。"
+    "reprompt": "請在 Triwarden 中開啟這張卡片並驗證主密碼。",
+    "lastUsed": "上次在此網站使用",
+    "sharedWith": "付款欄位由 $1 提供",
+    "frameChanged": "付款欄位已變更，請重新選擇卡片。",
+    "frameUnavailable": "無法一次填入這些付款欄位。請從 Triwarden 逐項拷貝資料。"
   },
 
   "ctx": {

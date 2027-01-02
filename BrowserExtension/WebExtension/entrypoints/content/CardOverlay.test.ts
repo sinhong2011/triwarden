@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 // @vitest-environment-options { "url": "https://shop.example/checkout" }
 import { createComponent, render } from 'solid-js/web';
+import { webcrypto } from 'node:crypto';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import type { CardMenu, CardPick } from '../../lib/card-requests';
 import type { Reply, Request } from '../../lib/protocol';
@@ -17,7 +18,7 @@ const approve = vi.fn(async (): Promise<Reply> => ({ ok: true, card }));
 const send = vi.fn(async ({ command }: Request): Promise<Reply> => {
   if (command === 'cards') return { ok: true, cards };
   if (command === 'fillCard') return approve();
-  if (command === 'copyCard') return { ok: true };
+  if (command === 'copyCard' || command === 'cardUsed') return { ok: true };
   throw new Error('Unexpected command ' + command);
 });
 vi.mock('../../lib/send', () => ({ send }));
@@ -30,6 +31,7 @@ let host: HTMLElement;
 let dispose: () => void;
 let receive: Listener;
 beforeEach(async () => {
+  vi.stubGlobal('crypto', webcrypto);
   vi.clearAllMocks();
   document.body.innerHTML = `<form><input autocomplete=cc-number><input autocomplete=cc-exp>
     <input autocomplete=cc-csc value=987><button>Pay</button></form>`;
@@ -40,6 +42,7 @@ beforeEach(async () => {
   receive = addListener.mock.calls[0]![0];
 });
 afterEach(() => {
+  vi.unstubAllGlobals();
   dispose();
   document.body.innerHTML = '';
 });
@@ -55,7 +58,7 @@ async function pick(page: string, action: CardPick['action'], id = 'a') {
   receive({ trigger: 'card', page, action, id } satisfies CardPick, {}, () => {});
   await tick();
 }
-const actions = () => send.mock.calls.map(([r]) => r).filter((r) => r.command !== 'cards');
+const actions = () => send.mock.calls.map(([r]) => r).filter((r) => r.command !== 'cards' && r.command !== 'cardUsed');
 
 it('fills only the card, then shares approval with one explicit security code copy', async () => {
   input('number').focus();
@@ -80,7 +83,9 @@ it('fills only the card, then shares approval with one explicit security code co
   for (const button of host.querySelectorAll<HTMLButtonElement>('button.row')) button.click();
   expect(actions()).toEqual([{ command: 'fillCard', query: 'a', checkout: expect.any(String) }]);
   const checkout = actions()[0]!.checkout;
+  expect(send).toHaveBeenCalledWith({ command: 'cardUsed', checkout, query: 'a' });
   await pick(page, 'cvv');
+  await vi.waitFor(() => expect(actions()).toHaveLength(2));
   expect(actions()[1]).toEqual({ command: 'copyCard', query: 'a', field: 'cvv', checkout });
   expect(input('csc').value).toBe('987');
   await pick(page, 'cvv');
@@ -104,6 +109,15 @@ it('requires fresh approval if the card number was edited', async () => {
   expect(actions()[1]!.checkout).not.toBe(actions()[0]!.checkout);
 });
 
+it('does not reuse approval when a script silently substitutes a different number with the same suffix', async () => {
+  const page = await menuPage();
+  await pick(page, 'fill');
+  input('number').value = '4000000000001111';
+  await pick(page, 'cvv');
+  await vi.waitFor(() => expect(actions()).toHaveLength(2));
+  expect(actions()[1]!.checkout).not.toBe(actions()[0]!.checkout);
+});
+
 it('rejects a stale menu after navigation', async () => {
   const page = await menuPage();
   window.dispatchEvent(new PopStateEvent('popstate'));
@@ -113,10 +127,23 @@ it('rejects a stale menu after navigation', async () => {
   expect(send).not.toHaveBeenCalled();
 });
 
+it('requires an app that can name the payment provider before requesting a cross-origin fill', async () => {
+  document.body.querySelector('form')!.innerHTML =
+    '<iframe src="https://pay.example/number"></iframe>';
+  receive({ cardSource: { key: 'document', index: 0, frameId: 8, origin: 'https://pay.example', roles: ['number'] } },
+    {}, () => {});
+  const page = await menuPage();
+  receive({ trigger: 'card', page, action: 'fill', id: 'a', frame: 8 }, {}, () => {});
+  await tick();
+  expect(host.textContent).toContain('Update Triwarden');
+  expect(actions()).toEqual([]);
+});
+
 it('leaves the payment form untouched after cancellation', async () => {
   approve.mockResolvedValueOnce({ ok: false, code: 'card_denied' });
   await pick(await menuPage(), 'fill');
   expect(host.textContent).toContain('Request canceled.');
+  expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ command: 'cardUsed' }));
   expect(input('number').value).toBe('');
   expect(input('exp').value).toBe('');
   expect(input('csc').value).toBe('987');
@@ -132,6 +159,7 @@ it('ignores a late approval after the number field is replaced', async () => {
   approval.resolve({ ok: true, card });
   await tick();
   expect(original.value).toBe('');
+  expect(send).not.toHaveBeenCalledWith(expect.objectContaining({ command: 'cardUsed' }));
   expect(input('number').value).toBe('');
   expect(input('exp').value).toBe('');
   expect(input('csc').value).toBe('987');

@@ -50,6 +50,7 @@ export type GeneratorOptions = {
 /** The app issues opaque IDs. Only an approved fill returns CardData, which never holds the security code. */
 export type CardSummary = {
   id: string;
+  lastUsed?: boolean;
   brand: string;
   last4: string;
   expired: boolean;
@@ -61,6 +62,7 @@ export type CardAction = 'fill' | 'number' | 'expiry' | 'cvv';
 export type Reply = {
   ok: boolean;
   cards?: CardSummary[];
+  canFillCardFrames?: boolean;
   card?: CardData;
   error?: string;
   /** Machine-readable failure: `app_not_running`, `connection_disabled`, `vault_locked`, … */
@@ -91,7 +93,7 @@ export type Reply = {
 /** `pending`: logins waiting to be saved for this site (rows: `name` = login it updates, `detail` = username); with
  *  `query` (a row id) with "save" or "never" answers it. "shown" acknowledges the card when canReportShown is set. */
 // `search`: logins for any site, by `query`. `remember`: add this site to the login a `fill` + `remember` was approved for.
-export const CARD_COMMANDS = ['cards', 'fillCard', 'fillCardCode', 'copyCard'] as const;
+export const CARD_COMMANDS = ['cards', 'fillCard', 'fillCardCode', 'copyCard', 'cardUsed'] as const;
 export type CardCommand = typeof CARD_COMMANDS[number];
 export type Command = 'match' | 'fill' | 'save' | 'copy' | 'generate' | 'pending' | 'search' | 'remember' | CardCommand;
 export const COMMANDS: ReadonlySet<string> = new Set<Command>([
@@ -102,6 +104,8 @@ export type Request = {
   command: Command;
   /** Cards only. Fresh for each checkout, scoped to the sending tab by the background script. */
   checkout?: string;
+  /** Additional verified HTTPS origins shown to the user on approval. */
+  cardOrigins?: string[];
   query?: string;
   /** `pending` Save or folders: the unlocked account (an `accounts` id) to save a new login to. */
   account?: string;

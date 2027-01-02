@@ -1172,6 +1172,12 @@ button.note-action:focus-visible {
   outline: 2px solid #468fc9;
   outline-offset: -2px;
 }
+.card-last-used {
+  display: block;
+  font-size: 11px;
+  font-weight: 400;
+  color: color-mix(in srgb, var(--ink) 70%, transparent);
+}
 .card-expired {
   margin-left: auto;
   font-size: 11px;

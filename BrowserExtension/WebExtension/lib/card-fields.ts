@@ -1,16 +1,24 @@
 import { cardFieldRole, fieldScope, visible, type CardRole } from './dom';
 import type { CardData } from './protocol';
 
+export type { CardRole };
 export type CardInput = HTMLInputElement | HTMLSelectElement;
 type Group = { form: HTMLFormElement | null; scope: ParentNode; section: string };
-export type CardTarget = Group & {
-  number: HTMLInputElement;
+export type CardGroup = Group & {
+  number?: HTMLInputElement;
   name?: HTMLInputElement;
   code?: HTMLInputElement;
   expiry?: HTMLInputElement;
   month?: CardInput;
   year?: CardInput;
 };
+
+export type CardTarget = CardGroup & { number: HTMLInputElement };
+
+const roles: CardRole[] = ['number', 'name', 'expiry', 'month', 'year', 'code'];
+
+/** A frame can describe its controls without sending values or page-supplied labels. */
+export const cardRoles = (group: CardGroup): CardRole[] => roles.filter((role) => group[role]);
 
 function groupOf(field: CardInput): Group {
   const tokens = (field.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
@@ -42,8 +50,8 @@ function writable(field: CardInput, role: CardRole): boolean {
   return true;
 }
 
-/** One offer per visible card number in this document. Never guess between two cards in one group. */
-export function cardTargets(): CardTarget[] {
+/** A frame can hold just one field. Never pair optional controls with two possible numbers. */
+export function cardGroups(): CardGroup[] {
   const groups: (Group & { numbers: HTMLInputElement[]; fields: Map<CardRole, CardInput | null> })[] = [];
   for (const field of document.querySelectorAll<CardInput>('input:not([type=hidden]), select')) {
     const role = cardFieldRole(field);
@@ -57,23 +65,35 @@ export function cardTargets(): CardTarget[] {
     if (role === 'number' && field instanceof HTMLInputElement) group.numbers.push(field);
     else group.fields.set(role, group.fields.has(role) ? null : field);
   }
-  return groups.flatMap(({ form, scope, section, numbers, fields }) => numbers.map((number) => {
-    const target: CardTarget = { form, scope, section, number };
-    if (numbers.length === 1) {
-      for (const [role, field] of fields) {
-        if (!field) continue;
-        if (role === 'month' || role === 'year') target[role] = field;
-        else if (field instanceof HTMLInputElement) target[role] = field;
-      }
+  const result: CardGroup[] = [];
+  for (const { form, scope, section, numbers, fields } of groups) {
+    const group: CardGroup = { form, scope, section };
+    if (numbers.length > 1) {
+      for (const number of numbers) result.push({ ...group, number });
+      continue;
     }
-    return target;
-  }));
+    if (numbers.length) group.number = numbers[0];
+    for (const [role, field] of fields) {
+      if (!field || (!group.number && cardFieldRole(field, true) !== role)) continue;
+      if (role === 'month' || role === 'year') group[role] = field;
+      else if (field instanceof HTMLInputElement) group[role] = field;
+    }
+    // Mixed date representations are ambiguous in a separate frame.
+    if (!group.number && group.expiry && (group.month || group.year)) continue;
+    if (cardRoles(group).length) result.push(group);
+  }
+  return result;
+}
+
+/** The ordinary same-document picker always requires a visible card number. */
+export function cardTargets(): CardTarget[] {
+  return cardGroups().filter((group): group is CardTarget => !!group.number);
 }
 
 /** The app can take time to approve. Never retarget to a replacement input, even one with the same ID. */
-export function targetForField(target: CardTarget, field: Element | null): boolean {
+export function targetForField(target: CardGroup, field: Element | null): boolean {
   if (!(field instanceof HTMLInputElement || field instanceof HTMLSelectElement)) return false;
-  const role = cardFieldRole(field);
+  const role = cardFieldRole(field, !target.number);
   return !!role && target[role] === field && together(target, groupOf(field)) && writable(field, role);
 }
 
@@ -100,11 +120,19 @@ function expiryFor(field: HTMLInputElement, month: string, year: string): string
   return month + separator + (longYear ? year : year.slice(-2));
 }
 
+/** Reject a duplicate, replacement or removed field, even if a sibling still looks usable. */
+function unchanged(group: CardGroup): boolean {
+  const current = cardGroups().filter((live) => together(live, group));
+  return current.length === 1 && roles.every((role) => current[0]![role] === group[role]);
+}
+
 /** Native setters bypass framework value trackers. Focus handlers can change the page, so check again after focus. */
-function write(target: CardTarget, role: CardRole, value?: string): boolean {
+function write(target: CardGroup, role: CardRole, value: string, strict: boolean): boolean {
   const field = target[role];
   if (!field || !value) return false;
-  const valid = () => targetForField(target, field) && (role === 'number' || targetForField(target, target.number));
+  const valid = () => strict
+    ? unchanged(target)
+    : targetForField(target, field) && (role === 'number' || (!!target.number && targetForField(target, target.number)));
   if (!valid()) return false;
   field.focus();
   if (!valid()) return false;
@@ -121,30 +149,57 @@ function write(target: CardTarget, role: CardRole, value?: string): boolean {
   field.dispatchEvent(new Event('change', { bubbles: true }));
   // A checkout may reformat the number or reject the update synchronously.
   if (role === 'number' || role === 'code') return valid() && field.value.replace(/[\s-]/g, '') === value;
+  return !strict || (valid() && !!field.value);
+}
+
+/** Each hosted group gets only the data for the fields it advertised. Never deliver a CVV here. */
+function writeData(target: CardGroup, data: Partial<CardData>, strict: boolean): boolean {
+  const plan: [CardRole, string][] = [];
+  if (data.number != null) {
+    const number = data.number.replace(/[\s-]/g, '');
+    if (!/^\d{12,19}$/.test(number)) return false;
+    plan.push(['number', number]);
+  }
+  if (data.cardholderName != null) plan.push(['name', data.cardholderName]);
+  const rawMonth = data.expMonth?.trim().padStart(2, '0');
+  const rawYear = data.expYear?.trim();
+  const month = rawMonth && /^(0[1-9]|1[0-2])$/.test(rawMonth) ? rawMonth : undefined;
+  const fullYear = rawYear?.length === 2 ? '20' + rawYear : rawYear;
+  const year = fullYear && /^\d{4}$/.test(fullYear) ? fullYear : undefined;
+  if (strict && ((rawMonth != null && !month) || (rawYear != null && !year))) return false;
+  if (target.expiry && (month || year)) {
+    if (month && year) plan.push(['expiry', expiryFor(target.expiry, month, year)]);
+    else if (strict) return false;
+  } else if (strict || (month && year)) {
+    if (month) plan.push(['month', month]);
+    if (year) {
+      const short = target.year instanceof HTMLInputElement &&
+        (target.year.maxLength === 2 || /^YY$/i.test(target.year.placeholder.trim()));
+      plan.push(['year', short ? year.slice(-2) : year]);
+    }
+  }
+  if (!plan.length || (strict && plan.some(([role, value]) => !target[role] || !value))) return false;
+  for (const [role, value] of plan) {
+    if (!write(target, role, value, strict) && (strict || role === 'number')) return false;
+  }
   return true;
 }
 
 /** Success means the number was filled. Optional fields stay untouched when missing or ambiguous. */
 export function fillCard(target: CardTarget, data: CardData): boolean {
-  const number = data.number.replace(/[\s-]/g, '');
-  if (!/^\d{12,19}$/.test(number) || !write(target, 'number', number)) return false;
-  write(target, 'name', data.cardholderName);
-  const month = data.expMonth?.trim().padStart(2, '0');
-  const year = data.expYear?.trim();
-  if (!month || !/^(0[1-9]|1[0-2])$/.test(month) || !year || !/^(?:\d{2}|\d{4})$/.test(year)) return true;
-  const fullYear = year.length === 2 ? '20' + year : year;
-  if (target.expiry) {
-    write(target, 'expiry', expiryFor(target.expiry, month, fullYear));
-  } else {
-    write(target, 'month', month);
-    const short = target.year instanceof HTMLInputElement &&
-      (target.year.maxLength === 2 || /^YY$/i.test(target.year.placeholder.trim()));
-    write(target, 'year', short ? fullYear.slice(-2) : fullYear);
-  }
-  return true;
+  return !!data.number && writeData(target, data, false);
 }
 
 /** A separate user action and app approval. The ordinary card payload contains no security code. */
 export function fillCardCode(target: CardTarget, value: string): boolean {
-  return /^\d{3,4}$/.test(value) && write(target, 'code', value);
+  return /^\d{3,4}$/.test(value) && write(target, 'code', value, false);
+}
+
+/** Recheck the whole approved group at every step, including changes made by focus handlers. */
+export function writeCardGroup(group: CardGroup, data: Partial<CardData>): boolean {
+  return writeData(group, data, true);
+}
+
+export function writeGroupCode(group: CardGroup, value: string): boolean {
+  return /^\d{3,4}$/.test(value) && write(group, 'code', value, true);
 }

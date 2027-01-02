@@ -66,7 +66,11 @@
     "card": "Karte",
     "codeFor": "Sicherheitscode für $1",
     "denied": "Anfrage abgebrochen.",
-    "reprompt": "Öffne diese Karte in Triwarden, um dein Masterpasswort zu bestätigen."
+    "reprompt": "Öffne diese Karte in Triwarden, um dein Masterpasswort zu bestätigen.",
+    "lastUsed": "Hier zuletzt verwendet",
+    "sharedWith": "Zahlungsfelder von $1",
+    "frameChanged": "Die Zahlungsfelder haben sich geändert. Wähle deine Karte erneut aus.",
+    "frameUnavailable": "Diese Zahlungsfelder lassen sich nicht zusammen ausfüllen. Kopiere die Angaben einzeln aus Triwarden."
   },
 
   "ctx": {
