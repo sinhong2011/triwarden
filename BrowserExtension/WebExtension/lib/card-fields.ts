@@ -134,8 +134,11 @@ function write(target: CardGroup, role: CardRole, value: string, strict: boolean
     ? unchanged(target)
     : targetForField(target, field) && (role === 'number' || (!!target.number && targetForField(target, target.number)));
   if (!valid()) return false;
+  // A focus handler can swap the number in place without firing an input event.
+  const number = role === 'code' ? target.number?.value.replace(/[\s-]/g, '') : undefined;
   field.focus();
   if (!valid()) return false;
+  if (number !== undefined && number !== target.number?.value.replace(/[\s-]/g, '')) return false;
   if (field instanceof HTMLSelectElement) {
     if (role !== 'month' && role !== 'year') return false;
     const option = optionFor(field, value, role);

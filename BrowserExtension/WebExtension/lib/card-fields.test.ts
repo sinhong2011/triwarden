@@ -256,6 +256,22 @@ describe('approval and changes to the checkout', () => {
     expect(fillCardCode(target, '123')).toBe(false);
   });
 
+  it.each(['', '4000000000001111'])('keeps CVV blank if focus changes the selected card number to "%s"', (value) => {
+    const target = checkout();
+    expect(fillCard(target, card)).toBe(true);
+    input('code').addEventListener('focus', () => { target.number.value = value; });
+    expect(fillCardCode(target, '123')).toBe(false);
+    expect(input('code').value).toBe('');
+  });
+
+  it('allows sites to reformat the selected card number on CVV focus', () => {
+    const target = checkout();
+    expect(fillCard(target, card)).toBe(true);
+    input('code').addEventListener('focus', () => { target.number.value = card.number; });
+    expect(fillCardCode(target, '123')).toBe(true);
+    expect(input('code').value).toBe('123');
+  });
+
   it('revalidates optional fields after a framework handles number input and after focusing CVV', () => {
     const target = checkout();
     target.number.addEventListener('input', () => {
@@ -272,6 +288,14 @@ describe('approval and changes to the checkout', () => {
 });
 
 describe('separate payment controls', () => {
+  it('stops a hosted form from switching the number during security code focus', () => {
+    const group = checkout();
+    expect(writeCardGroup(group, { number: digits })).toBe(true);
+    group.code!.addEventListener('focus', () => { group.number.value = '4000000000001111'; });
+    expect(writeGroupCode(group, '321')).toBe(false);
+    expect(group.code!.value).toBe('');
+  });
+
   it('reports only card roles, keeping regular number-based targets intact', () => {
     document.body.innerHTML = `<form>${fields}</form>
       <section><input autocomplete=cc-exp></section>
