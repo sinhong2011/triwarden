@@ -143,6 +143,18 @@ describe('otpTargets', () => {
 });
 
 describe('signing up at checkout', () => {
+  it.each(['Library card number', 'Membership card number'])('keeps an explicit %s login usable', (label) => {
+    document.body.innerHTML = `<form><label>${label}<input name=cardNumber autocomplete=username></label>
+      <input type=password autocomplete=current-password></form>`;
+    const field = document.querySelector('input')!;
+    const password = document.querySelector<HTMLInputElement>('[type=password]')!;
+    expect(usernameFor(password)).toBe(field);
+    setValue(field, 'member-123');
+    expect(field.value).toBe('member-123');
+    field.autocomplete = 'cc-number';
+    expect(usernameFor(password)).toBeNull();
+  });
+
   it('pairs the generated password with the account email, skipping cardholder, number, expiry and CVV', () => {
     document.body.innerHTML = `<form><input type=email>
       <input autocomplete="section-a billing CC-NAME"><input name=creditCardNumber>

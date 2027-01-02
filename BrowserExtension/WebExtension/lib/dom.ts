@@ -153,6 +153,10 @@ export function cardFieldRole(field: HTMLInputElement | HTMLSelectElement): Card
 /** Shared by login fill, generator, OTP and save, including forms detached by an SPA. */
 export function isPaymentField(input: HTMLInputElement): boolean {
   const hint = paymentHint(input);
+  // A library or membership card can itself be the username. Keep payment-specific hints authoritative.
+  if (/(?:^|\s)username(?:\s|$)/i.test(input.autocomplete) && !/(?:^|\s)cc-/i.test(input.autocomplete) &&
+      /\b(?:library|member(?:ship)?) ?card ?(?:num(?:ber)?|no)\b/i.test(hint) &&
+      !/\b(?:credit|debit) ?card/i.test(hint) && !CARD_CODE.test(hint)) return false;
   if (hasCardHint(input, hint)) return true;
   // "Security code" also describes a genuine second factor. Keep explicit OTP fields
   // on mixed forms and look for supporting evidence before treating a code as a CVV.
