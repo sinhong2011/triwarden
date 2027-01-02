@@ -17,10 +17,16 @@ private struct AccountPicker: View {
     private var sessions: [AccountSession] { model.sessions.filter { allowedIDs?.contains($0.id) ?? true } }
 
     var body: some View {
-        if sessions.count > 1 {
+        if sessions.count > 1 || (allowEmpty && accountId.isEmpty && !sessions.isEmpty) {
+            let accounts = sessions
+            let names = accounts.map { session in
+                let sameEmail = accounts.filter { $0.account.email == session.account.email }.count > 1
+                let label = sameEmail ? session.account.email + " · " + session.account.serverSummary : session.account.email
+                return (session.id, label)
+            }
             VStack(alignment: .leading, spacing: 6) {
                 SheetLabel("Account")
-                SoftMenu(options: (allowEmpty ? [("", String(localized: "Choose an account…"))] : []) + sessions.map { ($0.id, $0.account.email) }, selection: $accountId,
+                SoftMenu(options: (allowEmpty ? [("", String(localized: "Choose an account…"))] : []) + names, selection: $accountId,
                          accessibilityLabel: "Account")
             }
         }
@@ -34,7 +40,7 @@ private struct VaultPicker: View {
     let label: LocalizedStringKey
 
     var body: some View {
-        if vaults.count > 1 {
+        if vaults.count > 1 || selection != nil {
             VStack(alignment: .leading, spacing: 6) {
                 SheetLabel(label)
                 SoftMenu(options: vaults.map { ($0.id, $0.name) }, selection: $selection, accessibilityLabel: label)
@@ -62,6 +68,9 @@ private struct SheetHeader: View {
 
 struct ExportSheet: View {
     var initialAccount: String?
+    #if DEBUG
+    var previewCSV: BackupCheck.Report?
+    #endif
     @Environment(AppModel.self) private var model
     @State private var vaultId: String?
     @Environment(\.dismiss) private var dismiss
@@ -73,30 +82,158 @@ struct ExportSheet: View {
     @State private var masterPassword = ""
     @State private var error: String?
     @State private var working = false
+    @State private var confirmingCSV = false
+    @State private var review: BackupCheck.Review?
+    @State private var forecast: (key: ForecastKey, report: BackupCheck.Report)?
+
+    private struct ForecastKey: Equatable {
+        let scope: BackupCheck.Scope
+        let format: VaultExport.Format
+    }
+
+    private var scope: BackupCheck.Scope? { session?.backupScope(organizationID: vaultId) }
+    private var forecastKey: ForecastKey? {
+        guard destination == .file, let scope else { return nil }
+        return ForecastKey(scope: scope, format: format)
+    }
+    private var currentReport: BackupCheck.Report? {
+        guard let forecast, forecast.key == forecastKey else { return nil }
+        return forecast.report
+    }
 
     /// A file to keep, or straight into another password manager on this Mac (Credential Exchange).
     enum Destination: String { case file, app }
 
-    private var format: VaultExport.Format { VaultExport.Format(rawValue: formatRaw) ?? .encryptedJSON }
-    private var destination: Destination { Destination(rawValue: destinationRaw) ?? .file }
-    private var session: AccountSession? { model.session(for: accountId) ?? model.sessions.first }
+    private var format: VaultExport.Format {
+        #if DEBUG
+        if previewCSV != nil { return .csv }
+        #endif
+        return VaultExport.Format(rawValue: formatRaw) ?? .encryptedJSON
+    }
+    private var destination: Destination {
+        #if DEBUG
+        if previewCSV != nil { return .file }
+        #endif
+        return Destination(rawValue: destinationRaw) ?? .file
+    }
+    private var session: AccountSession? { model.session(for: accountId) }
 
     /// Password-protected JSON and KeePass files are encrypted with a file password; JSON and CSV aren't.
     private var encrypted: Bool { destination == .file && (format == .encryptedJSON || format == .kdbx) }
 
     private var ready: Bool {
-        guard !masterPassword.isEmpty, session != nil, !working else { return false }
+        guard !masterPassword.isEmpty, scope != nil, !working, review == nil else { return false }
+        if destination == .file, currentReport?.allowsExport(format) != true { return false }
         return !encrypted || (!filePassword.isEmpty && filePassword == confirmPassword)
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SheetHeader(symbol: "square.and.arrow.up", title: "Export Vault",
-                        subtitle: "Your items and folders, in a file Bitwarden, KeePassXC or another password manager can open.")
+        Group {
+            if let binding = Binding($review), let session, binding.wrappedValue.scope == scope {
+                BackupReviewPane(review: binding, savedPassword: $filePassword, session: session, format: format,
+                                 back: backToExport, done: { dismiss() }, choose: chooseBackup, useJSON: {
+                    formatRaw = VaultExport.Format.encryptedJSON.rawValue
+                    backToExport()
+                })
+                .id(binding.wrappedValue.id)
+            } else {
+                exportForm
+            }
+        }
+        .frame(width: 536, height: review == nil ? 606 : nil)
+        .background { WindowBackdrop() }
+        .onAppear {
+            if accountId.isEmpty { accountId = initialAccount ?? model.sessions.first?.id ?? "" }
+            if !accountId.isEmpty && session == nil { dismiss() }
+        }
+        .onChange(of: accountId) { resetCredentials() }
+        .onChange(of: vaultId) { resetCredentials() }
+        .onChange(of: scope) { previous, next in
+            guard let next else {
+                resetCredentials()
+                if !accountId.isEmpty { dismiss() }
+                return
+            }
+            if let previous, previous.account == next.account, previous.session != next.session {
+                resetCredentials()
+                dismiss()
+                return
+            }
+            if let review, review.scope != next {
+                resetCredentials()
+                error = String(localized: "The vault changed. Check the file again.")
+            }
+        }
+        .onChange(of: model.isUnlocked) { _, open in
+            if !open { resetCredentials(); dismiss() }
+        }
+        .task(id: forecastKey) {
+            guard let key = forecastKey, let source = session?.backupSource(key.scope) else { forecast = nil; return }
+            let result = await Task.detached(priority: .userInitiated) {
+                BackupCheck.forecast(source, format: key.format)
+            }.value
+            guard !Task.isCancelled, key == forecastKey else { return }
+            forecast = (key, result)
+        }
+    }
 
-            AccountPicker(accountId: $accountId)
-            VaultPicker(vaults: session?.transferVaults() ?? [], selection: $vaultId, label: "Vault")
+    private var exportForm: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    SheetHeader(symbol: "square.and.arrow.up", title: "Export Vault",
+                                subtitle: "Your items and folders, in a file Bitwarden, KeePassXC or another password manager can open.")
+                    if model.sessions.count > 1 || (session?.transferVaults().count ?? 0) > 1 {
+                        HStack(alignment: .top, spacing: 12) {
+                            AccountPicker(accountId: Binding(get: { accountId }, set: { selected in
+                                vaultId = nil
+                                accountId = selected
+                            }))
+                            VaultPicker(vaults: session?.transferVaults() ?? [], selection: $vaultId, label: "Vault")
+                        }
+                    }
+                    destinationFields
+                    FormField(label: "Master password") {
+                        PasswordField(title: "Master password", text: $masterPassword, prompt: "Confirm it's you", onSubmit: start)
+                    }
+                    if let error {
+                        Label(error, systemImage: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundStyle(.red)
+                    }
+                }
+                .padding(.horizontal, 22).padding(.top, 20).padding(.bottom, 14)
+            }
+            .thinScroller()
+            .scrollBounceBehavior(.basedOnSize)
+            FormFooter(action: destination == .app ? "Choose App…" : "Export…", disabled: !ready,
+                       cancel: { dismiss() }, submit: start) {
+                if destination == .file {
+                    Button("Check Backup…", action: chooseBackup)
+                        .buttonStyle(.appSecondarySmall)
+                        .disabled(scope == nil || working)
+                        .help(Text("Compare with the selected vault on this Mac."))
+                        .accessibilityIdentifier("checkExistingBackup")
+                } else {
+                    Text("Attachments, password history and items in Trash are not sent.")
+                        .font(.system(size: 11)).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .alert("Export as CSV?", isPresented: $confirmingCSV) {
+            Button("Use Encrypted JSON") {
+                formatRaw = VaultExport.Format.encryptedJSON.rawValue
+                error = nil
+            }
+            Button("Export CSV") {
+                guard destination == .file, format == .csv else { return }
+                export()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("CSV can lose hidden field types, shared folder assignments, passkeys and password history. It skips items other than logins and notes. Choose encrypted JSON to keep these details.")
+        }
+    }
 
+    @ViewBuilder private var destinationFields: some View {
             VStack(alignment: .leading, spacing: 8) {
                 SheetLabel("Export to")
                 AppSegmented(options: [(Destination.file, LocalizedStringKey("A File")), (.app, LocalizedStringKey("Another App"))],
@@ -126,6 +263,7 @@ struct ExportSheet: View {
                 }
                 // The text fades; the segment keeps its own spring (an animation set here would override it).
                 .animation(.easeInOut(duration: 0.2), value: format)
+                forecastRow
             }
 
             // The file password for an encrypted file; for a plain one, the same space warns that it isn't.
@@ -183,43 +321,63 @@ struct ExportSheet: View {
             }
             .animation(.easeInOut(duration: 0.2), value: destination)
 
-            VStack(alignment: .leading, spacing: 8) {
-                SheetLabel("Master password")
-                PasswordField(title: "Master password", text: $masterPassword, prompt: "Confirm it's you", onSubmit: start)
-            }
+    }
 
-            if let error {
-                Label(error, systemImage: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundStyle(.red)
+    @ViewBuilder private var forecastRow: some View {
+        if let currentReport, let scope {
+            BackupSummary(report: currentReport, format: format) {
+                review = .init(scope: scope, forecast: currentReport)
             }
-
-            HStack {
-                Text(destination == .app ? "Attachments, password history and items in Trash are not sent."
-                                         : "Attachments and items in Trash are not exported.")
-                    .font(.system(size: 11)).foregroundStyle(.tertiary)
-                Spacer()
-                Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
-                Button(destination == .app ? "Choose App…" : "Export…", action: start)
-                    .buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(!ready)
-            }
+        } else if scope != nil {
+            Text("Checking…").font(.system(size: 12)).foregroundStyle(.secondary).frame(height: 52)
+        } else {
+            #if DEBUG
+            if let previewCSV { BackupSummary(report: previewCSV, format: .csv, open: {}) }
+            #endif
         }
-        .padding(24)
-        .frame(width: 500)
-        .onAppear { if accountId.isEmpty { accountId = initialAccount ?? model.sessions.first?.id ?? "" } }
-        .onChange(of: accountId) { vaultId = nil }
+    }
+
+    private func backToExport() {
+        review = nil
+        error = nil
+    }
+
+    private func resetCredentials() {
+        masterPassword = ""
+        filePassword = ""
+        confirmPassword = ""
+        confirmingCSV = false
+        backToExport()
+    }
+
+    private func chooseBackup() {
+        guard let session, let scope else { return }
+        let panel = NSOpenPanel()
+        panel.title = String(localized: "Check Backup…")
+        panel.message = String(localized: "Compare with the selected vault on this Mac.")
+        panel.allowedContentTypes = [.json, .commaSeparatedText, .plainText, .xml] +
+            ["1pux", "kdbx"].compactMap { UTType(filenameExtension: $0, conformingTo: .data) }
+        panel.allowsMultipleSelection = false
+        guard panel.runModal() == .OK, let url = panel.url,
+              self.session === session, self.scope == scope, let source = session.backupSource(scope) else { return }
+        backToExport()
+        review = .init(scope: scope, file: url, saved: false, protected: source.hasProtectedItems)
     }
 
     private static func description(_ format: VaultExport.Format) -> LocalizedStringKey {
         switch format {
         case .encryptedJSON: "Encrypted with a password you choose. Recommended: Bitwarden and Triwarden can import it on any device."
         case .kdbx: "A KeePass database, encrypted with a password you choose. Opens directly in KeePassXC, KeePassium and Strongbox, with folders, one-time codes and passkeys."
-        case .json: "Everything, readable by any app: logins, notes, cards, identities, SSH keys, passkeys and folders."
+        case .json: "Plain text. Includes logins, notes, cards, identities, SSH keys and passkeys."
         case .csv: "Logins and secure notes only, for spreadsheets and other password managers."
         }
     }
 
     private func start() {
         switch destination {
-        case .file: export()
+        case .file:
+            guard ready else { return }
+            if format == .csv { confirmingCSV = true } else { export() }
         case .app: sendToApp()
         }
     }
@@ -282,7 +440,7 @@ struct ExportSheet: View {
     }
 
     private func export() {
-        guard ready, let session else { return }
+        guard ready, let session, let scope else { return }
         guard model.verifyMasterPassword(masterPassword, accountId: session.id) else {
             error = String(localized: "That master password isn't right.")
             return
@@ -311,17 +469,19 @@ struct ExportSheet: View {
         panel.allowedContentTypes = [type]
         panel.canCreateDirectories = true
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        // Straight to the chosen file, readable by this user only; never via a temporary copy.
-        try? FileManager.default.removeItem(at: url)
-        guard FileManager.default.createFile(atPath: url.path, contents: result.data, attributes: [.posixPermissions: 0o600]) else {
-            error = String(localized: "Couldn't save the file there.")
+        guard self.session === session, self.scope == scope, model.isUnlocked else {
+            error = String(localized: "The vault changed. Check the file again.")
             return
         }
-        let count = result.count
-        model.flash(result.skipped > 0
-                    ? String(localized: "Exported \(count) items · \(result.skipped) not supported by CSV")
-                    : String(localized: "Exported \(count) items"))
-        dismiss()
+        do { try VaultExport.save(result.data, to: url) }
+        catch {
+            self.error = String(localized: "Couldn't save the file there.")
+            return
+        }
+        masterPassword = ""
+        confirmPassword = ""
+        if !encrypted { filePassword = "" }
+        review = .init(scope: scope, file: url, saved: true, protected: false)
     }
 }
 
@@ -340,24 +500,48 @@ struct ImportSheet: View {
     @State private var filePassword = ""
     @State private var needsPassword = false
     @State private var preview: ImportPreview?
-    @State private var skipDuplicates = true
+    @State private var review: ImportReview?
+    @State private var showingProblems = false
+    @State private var acceptedChanges: ImportReview.Changes?
+    @State private var reviewedSession: ObjectIdentifier?
+    @State private var didLoad = false
     @State private var error: String?
     @State private var phase = Phase.choose
     @State private var dropTargeted = false
 
-    enum Phase { case choose, preview, importing, done(Int), interrupted }
+    enum Phase { case choose, preview, importing, done(added: Int, updated: Int), interrupted }
     @State private var syncingImport = false
     @State private var deliveryReport: String?
 
-    private var session: AccountSession? { model.session(for: accountId) }
+    private var session: AccountSession? {
+        guard model.importAccountIDs?.contains(accountId) != false else { return nil }
+        return model.session(for: accountId)
+    }
+
+    private var isPreview: Bool { if case .preview = phase { true } else { false } }
+    private var importing: Bool { if case .importing = phase { true } else { false } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            SheetHeader(symbol: "square.and.arrow.down", title: "Import",
-                        subtitle: "From Bitwarden, 1Password, LastPass, KeePass, Proton Pass, Dashlane, Apple Passwords or your browser.")
+        let included = isPreview ? preview.map { review?.included(in: $0) ?? $0.items } ?? [] : []
+        let hasReview = isPreview && destinationReady && review?.groups.isEmpty == false
+        let changes = isPreview ? preview.flatMap { review?.changes(in: $0) } : nil
+        return VStack(alignment: .leading, spacing: 16) {
+            if isPreview, let preview {
+                let name = sourceName ?? file?.lastPathComponent
+                if hasReview {
+                    ImportReviewHeader(file: name, format: formatName(preview.format),
+                                       added: included.count, updated: review?.updateCount ?? 0)
+                } else {
+                    FormHeader(symbol: "square.and.arrow.down", title: "Import",
+                               subtitle: name.map { "\($0) · \(Text(formatName(preview.format)))" } ?? formatName(preview.format))
+                        .lineLimit(2).truncationMode(.middle)
+                }
+            } else {
+                FormHeader(symbol: "square.and.arrow.down", title: "Import", subtitle: chooserHint)
+            }
             switch phase {
             case .choose: chooser
-            case .preview: previewBody
+            case .preview: previewBody(included, hasReview: hasReview, changes: changes)
             case .importing:
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
@@ -367,10 +551,14 @@ struct ImportSheet: View {
             case .interrupted:
                 Text("Import stopped. Sync and inspect your vault before importing again.")
                     .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-            case .done(let count):
+            case .done(let added, let updated):
                 VStack(spacing: 10) {
                     Image(systemName: "checkmark.circle.fill").font(.system(size: 30)).foregroundStyle(.green)
-                    Text("Imported \(count) items").font(.system(size: 15, weight: .semibold))
+                    if updated > 0 {
+                        Text("Added \(added) · Updated \(updated)").font(.system(size: 15, weight: .semibold))
+                    } else {
+                        Text("Imported \(added) items").font(.system(size: 15, weight: .semibold))
+                    }
                 }
                 .frame(maxWidth: .infinity, minHeight: 120)
             }
@@ -382,25 +570,54 @@ struct ImportSheet: View {
                 Label(error, systemImage: "exclamationmark.circle.fill").font(.system(size: 12)).foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            footer
+            footer(included, changes: changes)
         }
-        .padding(24)
-        .frame(width: 520)
+        .padding(.horizontal, 20).padding(.top, 20)
+        .padding(.bottom, isPreview ? 0 : 16)
+        .frame(width: hasReview ? min(review?.needsList == true ? 986 : 772,
+                                       (NSScreen.main?.visibleFrame.width ?? 1060) - 40) : 520)
+        .interactiveDismissDisabled(importing)
+        .background { WindowBackdrop() }
         .onAppear {
+            guard !didLoad else { return }
+            didLoad = true
             if accountId.isEmpty {
-                let ids = model.importAccountIDs ?? [model.defaultAccountId].compactMap { $0 }
-                accountId = ids.count == 1 ? ids[0] : ""
+                let ids = model.sessions.map(\.id).filter { model.importAccountIDs?.contains($0) != false }
+                accountId = ids.count == 1 ? ids[0] : (model.importAccountIDs == nil ? model.defaultAccountId ?? "" : "")
             }
             if let initialPreview {
                 preview = initialPreview
                 phase = .preview
+                compare()
             } else if let initialFile {
                 load(initialFile)
+            }
+        }
+        .onChange(of: accountId) {
+            vaultId = nil
+            if isPreview { error = nil; compare() }
+            else if case .choose = phase, fileData != nil, !needsPassword { read() }
+        }
+        .onChange(of: vaultId) { if isPreview { error = nil; compare() } }
+        .onChange(of: session?.comparisonGeneration) {
+            if isPreview, let session, reviewedSession == ObjectIdentifier(session) { compare(afterSync: true) }
+        }
+        .onChange(of: changes) { acceptedChanges = nil }
+        .onChange(of: model.sessions.map(ObjectIdentifier.init)) {
+            if !model.isUnlocked || (!accountId.isEmpty && session == nil) ||
+                (reviewedSession != nil && session.map(ObjectIdentifier.init) != reviewedSession) {
+                review = nil; preview = nil; fileData = nil; filePassword = ""
+                dismiss()
             }
         }
     }
 
     // MARK: Choose
+
+    private var chooserHint: LocalizedStringKey? {
+        guard case .choose = phase, !needsPassword else { return nil }
+        return "From Bitwarden, 1Password, LastPass, KeePass, Proton Pass, Dashlane, Apple Passwords or your browser."
+    }
 
     private var chooser: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -446,98 +663,139 @@ struct ImportSheet: View {
 
     // MARK: Preview
 
-    private var included: [ImportedItem] {
-        guard let preview else { return [] }
-        return skipDuplicates ? preview.items.filter { !isDuplicate($0) } : preview.items
+    private func compare(afterSync: Bool = false) {
+        guard let preview, let session else { review = nil; reviewedSession = nil; return }
+        let previous = afterSync && reviewedSession == ObjectIdentifier(session) ? review : nil
+        let next = ImportReview(preview: preview, existing: session.items, accountID: accountId,
+                                organizationID: vaultId, generation: session.comparisonGeneration, previous: previous)
+        if let previous, previous.comparison != next.comparison || previous.hasDrafts {
+            error = String(localized: "The vault changed. Review your choices before importing.")
+        }
+        reviewedSession = ObjectIdentifier(session)
+        review = next
     }
 
-    private var duplicateCount: Int { preview?.items.filter(isDuplicate).count ?? 0 }
-
-    /// Same name, username and site as an item already in the target account.
-    /// Passkey items are only duplicates when an existing item already holds the same passkey credential id.
-    private func isDuplicate(_ item: ImportedItem) -> Bool {
-        // Compared as raw bytes: the same passkey may be stored as a GUID or as `b64.` text.
-        let passkeyIDs = item.passkeyCredentialIDs.map { Passkey.rawCredentialID($0) ?? Data($0.utf8) }
-        if !passkeyIDs.isEmpty {
-            return model.items.contains { existing in
-                guard existing.accountId == accountId && existing.organizationId == vaultId && !existing.isDeleted else { return false }
-                let existingIDs = Set(existing.passkeys.map { $0.rawId ?? Data($0.credentialId.utf8) })
-                return passkeyIDs.allSatisfy { existingIDs.contains($0) }
-            }
-        }
-        let name = item.name.lowercased()
-        return model.items.contains { existing in
-            existing.accountId == accountId && existing.organizationId == vaultId && !existing.isDeleted && existing.name.lowercased() == name
-                && (existing.username ?? "") == (item.username ?? "") && existing.host == item.host
-        }
+    private var destinationReady: Bool {
+        guard let session, reviewedSession == ObjectIdentifier(session), let review,
+              review.accountID == accountId, review.organizationID == vaultId else { return false }
+        return session.transferVaults().contains { $0.id == vaultId }
     }
 
-    private var previewBody: some View {
+    private func previewBody(_ included: [ImportedItem], hasReview: Bool, changes: ImportReview.Changes?) -> some View {
         VStack(alignment: .leading, spacing: 14) {
             if let preview {
-                HStack(spacing: 6) {
-                    Image(systemName: sourceName != nil ? "arrow.left.arrow.right" : "doc.text").foregroundStyle(.secondary)
-                    Text(verbatim: sourceName ?? file?.lastPathComponent ?? "").font(.system(size: 13, weight: .medium)).lineLimit(1).truncationMode(.middle)
-                    Text(verbatim: "·").foregroundStyle(.tertiary)
-                    Text(formatName(preview.format)).font(.system(size: 13)).foregroundStyle(.secondary)
-                }
-                AccountPicker(accountId: $accountId, allowedIDs: model.importAccountIDs, allowEmpty: true)
-                VaultPicker(vaults: session?.transferVaults() ?? [], selection: $vaultId, label: "Import into")
-
-                let counts = Dictionary(grouping: included, by: \.type).mapValues(\.count)
-                let passkeyTotal = included.reduce(0) { $0 + $1.passkeyCount }
-                FlowLayout(spacing: 8) {
-                    ForEach([1, 2, 3, 4, 5], id: \.self) { type in
-                        if let n = counts[type] { countChip(n, type) }
-                    }
-                    if passkeyTotal > 0 {
-                        Label("\(passkeyTotal) passkeys", systemImage: "person.badge.key").font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 10).frame(height: 26).background(Color.primary.opacity(0.06), in: .capsule)
-                    }
-                    if !preview.folders.isEmpty {
-                        let used = Set(included.compactMap(\.folder)).count
-                        Label(vaultId == nil ? "\(used) folders" : "\(used) shared folders", systemImage: vaultId == nil ? "folder" : "rectangle.stack").font(.system(size: 12, weight: .medium))
-                            .padding(.horizontal, 10).frame(height: 26).background(Color.primary.opacity(0.06), in: .capsule)
+                let accounts = model.sessions.filter { model.importAccountIDs?.contains($0.id) != false }
+                let vaults = session?.transferVaults() ?? []
+                if !preview.items.isEmpty, accounts.count > 1 || accountId.isEmpty || vaults.count > 1 || vaultId != nil {
+                    HStack(alignment: .top, spacing: 12) {
+                        AccountPicker(accountId: $accountId, allowedIDs: model.importAccountIDs, allowEmpty: true)
+                        VaultPicker(vaults: vaults, selection: $vaultId, label: "Import into")
                     }
                 }
-
-                if duplicateCount > 0 {
-                    Toggle(isOn: $skipDuplicates) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("Skip \(duplicateCount) likely duplicates").font(.system(size: 13))
-                            Text("Same name, username and website as an item you already have.")
-                                .font(.system(size: 11)).foregroundStyle(.secondary)
-                        }
-                    }
-                    .toggleStyle(.trailingSwitch)
+                if hasReview, let binding = Binding($review) {
+                    ImportReviewList(review: binding, preview: preview,
+                                     extraHeight: (changes == nil ? 0 : 148) + (error == nil ? 0 : 38)
+                                        + (accounts.count > 1 || vaults.count > 1 || vaultId != nil ? 72 : 0))
+                        .id(binding.wrappedValue.id)
+                } else if !preview.items.isEmpty {
+                    importSummary(included).padding(.horizontal, 4)
                 }
-
-                if !preview.problems.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        Label("\(preview.problems.count) entries can't be imported", systemImage: "exclamationmark.triangle.fill")
-                            .font(.system(size: 12, weight: .medium)).foregroundStyle(.orange)
-                        ForEach(Array(preview.problems.prefix(5).enumerated()), id: \.offset) { _, problem in
-                            Text(describe(problem))
-                                .font(.system(size: 11))
-                                .foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
+                if let changes { changeReview(changes, preview: preview) }
+                if preview.items.isEmpty, !preview.problems.isEmpty {
+                    problemList(preview).padding(.horizontal, 4)
                 }
             }
         }
     }
 
-    private func countChip(_ n: Int, _ type: Int) -> some View {
-        let (symbol, title): (String, LocalizedStringKey) = switch type {
-        case 1: ("key", "\(n) logins")
-        case 2: ("note.text", "\(n) notes")
-        case 3: ("creditcard", "\(n) cards")
-        case 4: ("person.crop.rectangle", "\(n) identities")
-        default: ("terminal", "\(n) SSH keys")
+    private func problemCount(_ preview: ImportPreview) -> some View {
+        Label("\(preview.problems.count) entries can't be imported", systemImage: "exclamationmark.triangle")
+            .font(.system(size: 12, weight: .medium))
+    }
+
+    private func problemList(_ preview: ImportPreview) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            problemCount(preview).accessibilityAddTraits(.isHeader)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 7) {
+                    ForEach(preview.problems.indices, id: \.self) { index in
+                        Text(describe(preview.problems[index]))
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("importProblem-\(index)")
+                    }
+                }
+                .font(.system(size: 12)).foregroundStyle(.secondary)
+                .padding(.trailing, 10)
+            }
+            .thinScroller()
+            .frame(maxHeight: 220)
+            .fixedSize(horizontal: false, vertical: true)
         }
-        return Label(title, systemImage: symbol).font(.system(size: 12, weight: .medium))
-            .padding(.horizontal, 10).frame(height: 26).background(Color.primary.opacity(0.06), in: .capsule)
+    }
+
+    private func changeReview(_ changes: ImportReview.Changes, preview: ImportPreview) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Review these items before importing.").fontWeight(.medium)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 6) {
+                    ForEach(changes.items) { change in
+                        let item = preview.items[change.id]
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text("Item \(change.id + 1)").foregroundStyle(.secondary)
+                                Text(verbatim: item.name).fontWeight(.medium)
+                            }
+                            if change.hideFields { Text("CSV has no field types. Custom fields will be hidden.") }
+                            if change.firstFolderOnly {
+                                Text("Only the first folder will be kept.")
+                                Text(verbatim: item.folderIndices.map { preview.folders[$0] }.joined(separator: " · "))
+                                    .foregroundStyle(.secondary)
+                            }
+                            if change.missingFolders { Text("Some shared folders are missing from the file.") }
+                        }
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .thinScroller()
+            .frame(height: 76)
+            Toggle("I understand these import changes.", isOn: Binding(
+                get: { acceptedChanges == changes },
+                set: { acceptedChanges = $0 ? changes : nil }
+            )).toggleStyle(.checkbox)
+        }
+        .font(.system(size: 12))
+        .padding(.horizontal, 4)
+    }
+
+    @ViewBuilder private func importSummary(_ included: [ImportedItem]) -> some View {
+        if included.isEmpty {
+            Text("No items selected for import.").font(.callout).foregroundStyle(.secondary)
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("To import").foregroundStyle(.secondary).fixedSize()
+                Text(verbatim: summary(included)).fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.system(size: 12, weight: .medium))
+        }
+    }
+
+    private func summary(_ included: [ImportedItem]) -> String {
+        let counts = Dictionary(grouping: included, by: \.type).mapValues(\.count)
+        var parts: [String] = []
+        if let n = counts[1] { parts.append(String(localized: "\(n) logins")) }
+        if let n = counts[2] { parts.append(String(localized: "\(n) notes")) }
+        if let n = counts[3] { parts.append(String(localized: "\(n) cards")) }
+        if let n = counts[4] { parts.append(String(localized: "\(n) identities")) }
+        if let n = counts[5] { parts.append(String(localized: "\(n) SSH keys")) }
+        let passkeys = included.reduce(0) { $0 + $1.passkeyCount }
+        if passkeys > 0 { parts.append(String(localized: "\(passkeys) passkeys")) }
+        let folders = vaultId == nil ? Set(included.compactMap(\.folder)).count : Set(included.flatMap(\.folderIndices)).count
+        if folders > 0 {
+            parts.append(vaultId == nil ? String(localized: "\(folders) folders") : String(localized: "\(folders) shared folders"))
+        }
+        return parts.joined(separator: "  ·  ")
     }
 
     private func formatName(_ format: ImportPreview.Format) -> LocalizedStringKey {
@@ -571,43 +829,72 @@ struct ImportSheet: View {
 
     // MARK: Footer
 
-    @ViewBuilder private var footer: some View {
-        HStack {
-            Text("Encrypted on this Mac before anything is sent.").font(.system(size: 11)).foregroundStyle(.tertiary)
-            Spacer()
-            switch phase {
-            case .choose:
-                Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
-                if needsPassword {
-                    Button("Continue", action: read).buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(filePassword.isEmpty)
-                }
-            case .preview:
-                if initialPreview != nil {
-                    Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
-                } else {
-                    Button("Back") { reset() }.buttonStyle(.appSecondary)
-                }
-                Button("Import \(included.count) Items", action: runImport)
-                    .buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(included.isEmpty || session == nil)
-            case .importing:
-                EmptyView()
-            case .done, .interrupted:
-                if error != nil || deliveryReport != nil {
-                    Button("Sync Now") {
-                        syncingImport = true
-                        Task {
-                            defer { syncingImport = false }
-                            do {
-                                guard let session else { throw AccountSession.WriteError.offline }
-                                try await session.refresh(); error = nil
+    @ViewBuilder private func footer(_ included: [ImportedItem], changes: ImportReview.Changes?) -> some View {
+        if isPreview {
+            let updates = review?.updateCount ?? 0
+            let pending = review?.pending.isEmpty == false
+            let action: LocalizedStringKey = updates > 0 || pending ? "Apply Changes" :
+                (included.isEmpty ? "Import" : "Import \(included.count) Items")
+            FormFooter(action: action,
+                       cancelTitle: initialPreview == nil ? "Back" : "Cancel",
+                       defaultAction: updates == 0,
+                       disabled: pending || (included.isEmpty && updates == 0) || !destinationReady
+                            || (changes != nil && acceptedChanges != changes),
+                       cancel: { if initialPreview == nil { reset() } else { dismiss() } },
+                       submit: runImport) {
+                VStack(alignment: .leading, spacing: 4) {
+                    if let preview, !preview.items.isEmpty, !preview.problems.isEmpty {
+                        Button { showingProblems = true } label: {
+                            HStack(spacing: 5) {
+                                problemCount(preview)
+                                Image(systemName: "chevron.up").font(.system(size: 10, weight: .medium))
                             }
-                            catch { self.error = String(localized: "Couldn't sync. The vault on this Mac is unchanged.") }
                         }
-                    }.buttonStyle(.appSecondary).disabled(syncingImport)
+                        .buttonStyle(.plain)
+                        .accessibilityIdentifier("showImportProblems")
+                        .popover(isPresented: $showingProblems, arrowEdge: .top) {
+                            problemList(preview).padding(16).frame(width: 380)
+                        }
+                    }
+                    if review?.groups.isEmpty != false { encryptionNote }
                 }
-                Button("Done") { dismiss() }.buttonStyle(.appPrimary).keyboardShortcut(.defaultAction)
+            }
+            .padding(.horizontal, -20)
+        } else {
+            HStack {
+                encryptionNote
+                Spacer()
+                switch phase {
+                case .choose:
+                    Button("Cancel") { dismiss() }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
+                    if needsPassword {
+                        Button("Continue", action: read).buttonStyle(.appPrimary).keyboardShortcut(.defaultAction).disabled(filePassword.isEmpty)
+                    }
+                case .preview, .importing:
+                    EmptyView()
+                case .done, .interrupted:
+                    if error != nil || deliveryReport != nil {
+                        Button("Sync Now") {
+                            syncingImport = true
+                            Task {
+                                defer { syncingImport = false }
+                                do {
+                                    guard let session else { throw AccountSession.WriteError.offline }
+                                    try await session.refresh(); error = nil
+                                }
+                                catch { self.error = String(localized: "Couldn't sync. The vault on this Mac is unchanged.") }
+                            }
+                        }.buttonStyle(.appSecondary).disabled(syncingImport)
+                    }
+                    Button("Done") { dismiss() }.buttonStyle(.appPrimary).keyboardShortcut(.defaultAction)
+                }
             }
         }
+    }
+
+    private var encryptionNote: some View {
+        Label("Encrypted on this Mac before anything is sent.", systemImage: "lock")
+            .font(.system(size: 11)).foregroundStyle(.secondary)
     }
 
     // MARK: Actions
@@ -639,6 +926,9 @@ struct ImportSheet: View {
         do {
             preview = try session.previewImport(fileData, password: needsPassword ? filePassword : nil)
             error = nil
+            filePassword = ""
+            self.fileData = nil
+            compare()
             withAnimation(.snappy) { phase = .preview }
         } catch .passwordRequired {
             withAnimation(.snappy) { needsPassword = true }
@@ -654,26 +944,59 @@ struct ImportSheet: View {
     }
 
     private func reset() {
+        review = nil; reviewedSession = nil; error = nil; filePassword = ""
         withAnimation(.snappy) { phase = .choose; preview = nil; needsPassword = false; file = nil; fileData = nil }
     }
 
     private func runImport() {
-        guard let preview, let session else { return }
-        let items = included
+        guard isPreview, destinationReady, let preview, let session, let review else { return }
+        // A sync may land between rendering the button and pressing Return.
+        let destination = vaultId
+        let current = ImportComparison(preview: preview, existing: session.items,
+                                       accountID: session.id, organizationID: destination)
+        guard current == review.comparison, review.generation == session.comparisonGeneration,
+              let updates = review.updates(in: preview, existing: session.items, folders: session.folders,
+                                           generation: session.comparisonGeneration) else {
+            compare(afterSync: true)
+            return
+        }
+        guard let items = review.readyItems(in: preview, accepting: acceptedChanges),
+              !items.isEmpty || !updates.isEmpty else { return }
         deliveryReport = nil
         error = nil
-        withAnimation(.snappy) { phase = .importing }
-        Task {
+        phase = .importing
+        Task { @MainActor in
+            @MainActor func isCurrent() -> Bool {
+                model.isUnlocked && self.session === session && destinationReady &&
+                    vaultId == destination && self.review?.id == review.id
+            }
+            guard isCurrent() else { dismiss(); return }
             do {
-                let synced = try await session.importItems(items, folders: preview.folders, organizationId: vaultId)
-                if !synced { error = String(localized: "Import saved. Sync failed; do not import the file again.") }
-                withAnimation(.snappy) { phase = .done(items.count) }
-            } catch let delivery as ImportDeliveryError {
-                self.deliveryReport = String(localized: "Confirmed: \(delivery.confirmed). Unconfirmed: \(delivery.uncertain). Not sent: \(delivery.notSent).")
-                withAnimation(.snappy) { phase = .interrupted }
+                let add = try items.isEmpty ? nil : session.prepareImport(items, folders: preview.folders, organizationId: destination)
+                let result = try await ImportReview.deliver(updates: updates.count, additions: items.count, isCurrent: isCurrent) {
+                    await ImportMergeSave.run(updates, in: session, organizationID: destination, isCurrent: isCurrent)
+                } add: {
+                    guard let add else { return true }
+                    return try await add()
+                }
+                guard model.isUnlocked, self.session === session else { return }
+                switch result {
+                case .done(let synced):
+                    if !synced { error = String(localized: "Import saved. Sync failed; do not import the file again.") }
+                    phase = .done(added: items.count, updated: updates.count)
+                case .interrupted(let confirmed, let uncertain, let notSent):
+                    deliveryReport = String(localized: "Confirmed: \(confirmed). Unconfirmed: \(uncertain). Not sent: \(notSent).")
+                    phase = .interrupted
+                case .changed, .unavailable:
+                    phase = .preview
+                    compare(afterSync: true)
+                    error = result == .changed ? String(localized: "The vault changed. Review your choices before importing.")
+                        : String(localized: "Check edit permissions and sync before merging.")
+                }
             } catch {
+                guard isCurrent() else { return }
                 self.error = String(localized: "The import didn't go through: \(error.localizedDescription)")
-                withAnimation(.snappy) { phase = .preview }
+                phase = .preview
             }
         }
     }

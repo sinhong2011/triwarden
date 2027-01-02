@@ -141,6 +141,13 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
   haven't set up (k-anonymity for breaches; nothing leaves in the clear). The list marks each item's issue, and
   "Change on Site" opens the site's own change-password page. Reused passwords become a guided cleanup: pick the
   login to keep, then change or remove the rest.
+- In Watchtower → Duplicate logins, choose **Compare**. Use the arrows to bring individual fields from either
+  login into the center column. **Use Both** combines notes or compatible websites. Choose explicitly when
+  passwords, usernames or website rules conflict. A one-time code found on only one login is kept automatically.
+  **Update login** sets which saved item receives the result. You can change it without reversing your field
+  choices. Only logins in the same account, vault and sharing scope can merge. Keep both if either has a passkey
+  or attachment, or if the codes conflict. After saving and checking the result, Triwarden asks separately
+  whether to move the other login to Trash. **Keep Both** leaves that login untouched.
 - Account security: fingerprint phrase, two-step login (authenticator app, email, recovery code), change the master
   password or KDF, devices, sign out everywhere, and approve sign-ins from your other devices.
 - Emergency access: trusted contacts who can view or take over your vault after a wait you choose.
@@ -150,6 +157,17 @@ accounts requires one paid key per person. See [paid license terms](docs/LICENSE
 - Import from Bitwarden, 1Password, LastPass, KeePass, Proton Pass, Dashlane, Apple Passwords, Chrome and Firefox;
   export in Bitwarden's formats, including password-protected JSON, or as a password-protected KeePass (.kdbx)
   database that opens in KeePassXC, KeePassium and Strongbox.
+- Open **Export Vault…** (⇧⌘E), choose **A File** and select a format. Open the summary to see which items,
+  fields and folder assignments could be lost. Save attachments separately. Triwarden checks the saved
+  JSON or CSV file against the selected vault on this Mac. Choose **Check Backup…** to check an older
+  file. Names stay hidden until you request them, and the check never imports or uploads anything.
+  Open KeePass databases in KeePassXC to check them.
+- The import preview skips identical items and offers **Add as a copy** for changed items. **Keep Existing**
+  skips a row. To update the saved item, choose **Merge** or click a field arrow. The vault is on the left,
+  the file on the right and the proposed result in the middle. Passwords and notes stay hidden until you reveal them.
+  Combine notes and compatible websites with **Use Both**. Resolve each remaining conflict and check the add and
+  update counts before choosing **Apply Changes**. Only one file row can update a given item. Items that cannot
+  safely be merged, including those with passkeys or attachments, can still be skipped or imported separately.
 
 <p align="center">
   <img src="docs/images/search.jpg" width="820" alt="One search over My vault and the Northwind shared vault at once, with filter chips, and Northwind's shared folders nested in the sidebar">
@@ -261,6 +279,7 @@ change `DEVELOPMENT_TEAM`, the bundle identifiers and the App Group in `project.
 | `make test-dev` | Integration tests against the disposable Vaultwarden environments on the configured remote Docker host |
 | `make selftest` | End-to-end app self-test against that remote development environment (`DevServer/`) |
 | `make selftest-compatibility` | Offline synthetic checks for future item types, cache reopen and mutation protection |
+| `make selftest-cloud-import` | Use a Bitwarden test account configured in `.env` with `BITWARDEN_ACCOUNT` and `BITWARDEN_PASSWORD`. Creates temporary logins, tests import and Watchtower merges, then removes the test logins and checks cleanup. Defaults to the US region. Pass `REGION=eu` for EU. |
 | `make selftest-secrets` | Signed-app Keychain and local API-key profile checks using isolated test data |
 | `make uitest` | Click-through UI tests on a demo vault (quit any running copy first) |
 | `make snapshots` | Light and dark renders of every screen into `build/snapshots` (`ONLY=login,send` for just those) |

@@ -226,6 +226,22 @@ public struct ImportedItem: @unchecked Sendable {
     public var json: [String: Any]
     /// Index into `ImportPreview.folders`.
     public var folder: Int?
+    /// A personal vault has one folder per item. An organization can have many.
+    public var additionalFolders: [Int] = []
+    public var missingFolders = false
+    public var folderIndices: [Int] { (folder.map { [$0] } ?? []) + additionalFolders }
+
+    public func requiresFolderReview(organization: Bool) -> Bool {
+        missingFolders || (!organization && !additionalFolders.isEmpty)
+    }
+
+    /// Called only after the person importing has reviewed the affected rows.
+    public func acceptingFolderChanges(organization: Bool) -> Self {
+        var accepted = self
+        accepted.missingFolders = false
+        if !organization { accepted.additionalFolders = [] }
+        return accepted
+    }
 
     public var type: Int { json["type"] as? Int ?? 0 }
     public var name: String { json["name"] as? String ?? "" }
@@ -279,15 +295,29 @@ public enum ImportError: Error, Equatable, Sendable {
 public enum VaultImport {
     /// Reads any supported file. `password` is for password-protected exports; `accountKey` decrypts
     /// account-encrypted exports made from the same account.
-    public static func preview(_ data: Data, password: String? = nil, accountKey: SymmetricKeyPair? = nil) throws(ImportError) -> ImportPreview {
+    /// A review screen can show source locations even if no row can be imported.
+    /// Other callers still reject files containing only unsupported entries.
+    public static func preview(_ data: Data, password: String? = nil, accountKey: SymmetricKeyPair? = nil,
+                               includeProblemOnlyFiles: Bool = false) throws(ImportError) -> ImportPreview {
+        let preview = try parseFile(data, password: password, accountKey: accountKey)
+        if preview.items.isEmpty && preview.folders.isEmpty {
+            if preview.problems.isEmpty { throw .empty }
+            if !includeProblemOnlyFiles { throw .unsupported }
+        }
+        return preview
+    }
+
+    private static func parseFile(_ data: Data, password: String?, accountKey: SymmetricKeyPair?) throws(ImportError) -> ImportPreview {
         if data.starts(with: [0x50, 0x4B, 0x03, 0x04]) { return try onePux(data) } // a ZIP: 1Password's .1pux
-        let text = String(decoding: data, as: UTF8.self).trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}").union(.whitespacesAndNewlines))
+        let source = String(decoding: data, as: UTF8.self)
+        let text = source.trimmingCharacters(in: CharacterSet(charactersIn: "\u{FEFF}").union(.whitespacesAndNewlines))
         guard !text.isEmpty else { throw .empty }
         if text.hasPrefix("<") { return try keePassXML(Data(text.utf8)) }
         if text.hasPrefix("{"), let root = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any] {
             return try bitwardenJSON(root, password: password, accountKey: accountKey)
         }
-        return try csv(text)
+        // Whitespace at the end of the last CSV field can be part of a password.
+        return try csv(source.hasPrefix("\u{FEFF}") ? String(source.dropFirst()) : source)
     }
 
     // MARK: Bitwarden JSON
@@ -332,12 +362,20 @@ public enum VaultImport {
             format = .bitwardenAccountEncrypted
         }
 
-        // Organization exports group by collection; they import as folders (or collections, into an organization).
-        let byCollection = (root["folders"] as? [[String: Any]] ?? []).isEmpty && root["collections"] != nil
-        let folderList = (byCollection ? root["collections"] : root["folders"]) as? [[String: Any]] ?? []
-        let folders = folderList.map { $0["name"] as? String ?? "" }
-        let folderIndex = Dictionary(folderList.enumerated().compactMap { i, f in (f["id"] as? String).map { ($0, i) } },
-                                     uniquingKeysWith: { a, _ in a })
+        // A mixed file can use the same ID for a personal folder and a collection.
+        // Resolve each reference in its own table, even if the table is missing.
+        let personal = root["folders"] as? [[String: Any]] ?? []
+        let shared = root["collections"] as? [[String: Any]] ?? []
+        let folders = (personal + shared).map { $0["name"] as? String ?? "" }
+        func index(_ entries: [[String: Any]], offset: Int) -> [String: Int] {
+            let pairs = entries.enumerated().compactMap { i, entry -> (String, Int)? in
+                guard let id = entry["id"] as? String, !id.isEmpty, !folders[offset + i].isEmpty else { return nil }
+                return (id, offset + i)
+            }
+            return Dictionary(pairs, uniquingKeysWith: { first, _ in first })
+        }
+        let folderIndex = index(personal, offset: 0)
+        let collectionIndex = index(shared, offset: personal.count)
         var items: [ImportedItem] = []
         var problems: [ImportProblem] = []
         for (i, raw) in (root["items"] as? [[String: Any]] ?? []).enumerated() {
@@ -345,10 +383,24 @@ public enum VaultImport {
                 problems.append(.unknownType(item: i + 1))
                 continue
             }
-            let group = byCollection ? (raw["collectionIds"] as? [String])?.first : raw["folderId"] as? String
-            items.append(ImportedItem(json: item, folder: group.flatMap { folderIndex[$0] }))
+            var indices: [Int] = []
+            var missing = false
+            if let folder = raw["folderId"], !(folder is NSNull) {
+                if let id = folder as? String, let found = folderIndex[id] { indices.append(found) }
+                else { missing = true }
+            }
+            var seen = Set<String>()
+            if let collections = raw["collectionIds"], !(collections is NSNull) {
+                let references = collections as? [Any]
+                if references == nil { missing = true }
+                for reference in references ?? [] {
+                    guard let id = reference as? String, let found = collectionIndex[id] else { missing = true; continue }
+                    if seen.insert(id).inserted { indices.append(found) }
+                }
+            }
+            items.append(ImportedItem(json: item, folder: indices.first,
+                                      additionalFolders: Array(indices.dropFirst()), missingFolders: missing))
         }
-        guard !items.isEmpty || !folders.isEmpty else { throw problems.isEmpty ? .empty : .unsupported }
         return ImportPreview(format: format, folders: folders, items: items, problems: problems)
     }
 
@@ -380,7 +432,10 @@ public enum VaultImport {
         let rows = CSV.parse(text)
         guard let header = rows.first?.map({ $0.trimmingCharacters(in: .whitespaces).lowercased() }), rows.count > 1 else { throw .empty }
         func col(_ name: String) -> Int? { header.firstIndex(of: name) }
-        let body = rows.dropFirst().filter { !$0.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty } }
+        func isBlank(_ row: [String]) -> Bool {
+            row.allSatisfy { $0.trimmingCharacters(in: .whitespaces).isEmpty }
+        }
+        let body = rows.dropFirst().lazy.filter { !isBlank($0) }
 
         // Other password managers first: some of their headers also contain the browsers' columns.
         if col("login_uri") == nil, let other = otherCSV(header: header, rows: Array(body)) {
@@ -409,7 +464,9 @@ public enum VaultImport {
         let format: ImportPreview.Format
         if col("login_uri") != nil, col("type") != nil, col("name") != nil {
             format = .bitwardenCSV
-            for (i, row) in body.enumerated() {
+            // Count the header and empty rows, just as in the source spreadsheet.
+            for i in rows.indices.dropFirst() where !isBlank(rows[i]) {
+                let row = rows[i]
                 let type = value(row, col("type")).lowercased()
                 var item: [String: Any]
                 switch type {
@@ -421,27 +478,31 @@ public enum VaultImport {
                     item = ["type": 2, "name": value(row, col("name")).isEmpty ? "--" : value(row, col("name")),
                             "notes": value(row, col("notes")), "secureNote": ["type": 0], "favorite": false, "reprompt": 0]
                 default:
-                    problems.append(.unsupportedRow(row: i + 2, type: type))
+                    problems.append(.unsupportedRow(row: i + 1, type: type))
                     continue
                 }
                 item["favorite"] = value(row, col("favorite")) == "1"
                 item["reprompt"] = Int(value(row, col("reprompt"))) ?? 0
-                let fields = value(row, col("fields")).split(separator: "\n").compactMap { line -> [String: Any]? in
+                let fields = value(row, col("fields")).split(whereSeparator: \.isNewline).compactMap { line -> [String: Any]? in
                     guard let colon = line.firstIndex(of: ":") else { return nil }
+                    // Bitwarden CSV carries no type metadata. Never turn an
+                    // unknown field (including api-key) into visible text.
+                    let raw = line[line.index(after: colon)...]
                     return ["name": String(line[..<colon]).trimmingCharacters(in: .whitespaces),
-                            "value": String(line[colon...].dropFirst()).trimmingCharacters(in: .whitespaces),
-                            "type": 0, "linkedId": NSNull()]
+                            "value": String(raw.dropFirst(raw.first == " " ? 1 : 0)),
+                            "type": CustomField.Kind.hidden.rawValue, "linkedId": NSNull()]
                 }
                 if !fields.isEmpty { item["fields"] = fields }
-                // Organization CSVs have "collections" (comma-separated); the first one groups the item.
-                let folderName = (col("folder") != nil ? value(row, col("folder"))
-                                  : value(row, col("collections")).split(separator: ",").first.map(String.init) ?? "")
-                    .trimmingCharacters(in: .whitespaces)
-                var folder: Int?
-                if !folderName.isEmpty {
-                    if let existing = folders.firstIndex(of: folderName) { folder = existing } else { folders.append(folderName); folder = folders.count - 1 }
+                let names = [value(row, col("folder"))] + value(row, col("collections")).split(separator: ",").map(String.init)
+                var indices: [Int] = []
+                for name in names {
+                    let folderName = name.trimmingCharacters(in: .whitespaces)
+                    guard !folderName.isEmpty else { continue }
+                    let index = folders.firstIndex(of: folderName) ?? folders.count
+                    if index == folders.count { folders.append(folderName) }
+                    if !indices.contains(index) { indices.append(index) }
                 }
-                items.append(ImportedItem(json: item, folder: folder))
+                items.append(ImportedItem(json: item, folder: indices.first, additionalFolders: Array(indices.dropFirst())))
             }
         } else if col("title") != nil, col("url") != nil, col("username") != nil, col("password") != nil {
             format = .safariCSV // Apple Passwords / Safari: Title,URL,Username,Password,Notes,OTPAuth
@@ -468,7 +529,6 @@ public enum VaultImport {
         } else {
             throw .unsupported
         }
-        guard !items.isEmpty else { throw problems.isEmpty ? .empty : .unsupported }
         return ImportPreview(format: format, folders: folders, items: items, problems: problems)
     }
 
@@ -481,8 +541,10 @@ public enum VaultImport {
 
     /// The `POST /api/ciphers/import` body: every item and folder encrypted with the user key.
     public static func requestBody(items: [ImportedItem], folders: [String], key: SymmetricKeyPair) throws -> Data {
+        guard !items.contains(where: { $0.requiresFolderReview(organization: false) }) else { throw ImportError.unsupported }
         // Only the folders that are used, re-indexed.
         let used = Array(Set(items.compactMap(\.folder))).sorted()
+        guard used.allSatisfy(folders.indices.contains) else { throw ImportError.unsupported }
         let remap = Dictionary(uniqueKeysWithValues: used.enumerated().map { ($1, $0) })
         let ciphers = try items.map { item -> Any in
             var json = item.json
@@ -517,7 +579,9 @@ extension VaultImport {
     /// Folders in the file become collections, as in Bitwarden.
     public static func organizationRequestBody(items: [ImportedItem], collections: [String], organizationId: String,
                                                key: SymmetricKeyPair) throws -> Data {
-        let used = Array(Set(items.compactMap(\.folder))).sorted()
+        guard !items.contains(where: { $0.requiresFolderReview(organization: true) }) else { throw ImportError.unsupported }
+        let used = Array(Set(items.flatMap(\.folderIndices))).sorted()
+        guard used.allSatisfy(collections.indices.contains) else { throw ImportError.unsupported }
         let remap = Dictionary(uniqueKeysWithValues: used.enumerated().map { ($1, $0) })
         let ciphers = try items.map { item -> Any in
             var json = item.json
@@ -529,7 +593,9 @@ extension VaultImport {
         let encryptedCollections = try used.map {
             ["name": try EncString.encrypt(Data(collections[$0].utf8), with: key).description, "organizationId": organizationId]
         }
-        let relationships = items.enumerated().compactMap { i, item in item.folder.flatMap { remap[$0] }.map { ["key": i, "value": $0] } }
+        let relationships = items.enumerated().flatMap { i, item in
+            item.folderIndices.compactMap { remap[$0] }.map { ["key": i, "value": $0] }
+        }
         return try JSONSerialization.data(withJSONObject: ["ciphers": ciphers, "collections": encryptedCollections,
                                                            "collectionRelationships": relationships])
     }
@@ -573,7 +639,7 @@ public enum CSV {
     }
 
     static func escape(_ s: String) -> String {
-        guard s.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) else { return s }
+        guard s.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) else { return s }
         return "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\""
     }
 }

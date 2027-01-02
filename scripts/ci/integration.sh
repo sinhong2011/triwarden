@@ -61,6 +61,7 @@ export TRIWARDEN_DEV_HINT="synthetic CI password hint"
 export TRIWARDEN_DEV_TOTP_DIR="$state/totp"
 if [[ ${CI_VAULTWARDEN_VERSION:-} == 1.38.0 ]]; then
   export TRIWARDEN_DEV_V2_PORT="$port"
+  export TRIWARDEN_DEV_DOCUMENT_PORTS="$port"
 fi
 "$python" DevServer/seed.py "https://localhost:$port" --ca "$state/ca.pem"
 (

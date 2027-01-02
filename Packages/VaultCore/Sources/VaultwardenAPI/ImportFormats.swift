@@ -194,7 +194,6 @@ extension VaultImport {
                 }
             }
         }
-        guard !items.isEmpty else { throw problems.isEmpty ? .empty : .unsupported }
         // One vault (the usual "Personal") needs no folder.
         if folders.count == 1 { items = items.map { var i = $0; i.folder = nil; return i }; folders = [] }
         return ImportPreview(format: .onePassword1pux, folders: folders, items: items, problems: problems)

@@ -16,6 +16,95 @@ import Testing
         #expect(CSV.parse(CSV.write(rows)) == rows)
     }
 
+    @Test func csvDoesNotTrimTheLastPassword() throws {
+        for ending in ["", "\n", "\r\n"] {
+            for (field, password) in [("new  ", "new  "), ("\"new  \"", "new  "), ("  ", "  "), ("", ""), (" a\t", " a\t")] {
+                let csv = "\u{FEFF}name,url,username,password\r\nShop,https://shop.example.org,alex," + field + ending
+                let file = try VaultImport.preview(Data(csv.utf8))
+                let login = try #require(file.items.first?.json["login"] as? [String: Any])
+                let parsed = try #require(login["password"] as? String)
+                #expect(parsed.utf8.elementsEqual(password.utf8))
+            }
+        }
+    }
+
+    @Test func csvPasswordsWithEmbeddedLineEndingsRoundTripByteForByte() throws {
+        let passwords = ["a\r\nb", "a\rb", "a\nb", "\r\n", " \r\n  "]
+        let items: [[String: Any]] = passwords.map { ["type": 1, "name": "Login", "login": ["password": $0]] }
+        let (data, _) = VaultExport.csv(folders: [], items: items)
+        let file = try VaultImport.preview(data)
+        #expect(file.items.count == passwords.count)
+        for (row, password) in zip(file.items, passwords) {
+            let login = try #require(row.json["login"] as? [String: Any])
+            let parsed = try #require(login["password"] as? String)
+            #expect(parsed.utf8.elementsEqual(password.utf8))
+        }
+    }
+
+    @Test func reviewIncludesEveryProblemWithItsOriginalPositionEvenWithoutValidItems() throws {
+        let header = "name,type,login_uri\n"
+        let rows = (1...8).map { "Entry \($0),card," }.joined(separator: "\n")
+        let onlyProblems = Data((header + rows).utf8)
+        #expect(throws: ImportError.unsupported) { try VaultImport.preview(onlyProblems) }
+        let csv = try VaultImport.preview(onlyProblems, includeProblemOnlyFiles: true)
+        #expect(csv.items.isEmpty)
+        #expect(csv.problems == (2...9).map { ImportProblem.unsupportedRow(row: $0, type: "card") })
+        let mixed = try VaultImport.preview(Data((header + "Kept,note,\n\n" + rows).utf8))
+        #expect(mixed.items.count == 1)
+        #expect(mixed.problems == (4...11).map { ImportProblem.unsupportedRow(row: $0, type: "card") })
+        let json = try VaultExport.json(folders: [], items: Array(repeating: ["type": 99], count: 8))
+        let file = try VaultImport.preview(json, includeProblemOnlyFiles: true)
+        #expect(file.items.isEmpty)
+        #expect(file.problems == (1...8).map { ImportProblem.unknownType(item: $0) })
+        #expect(throws: ImportError.empty) { try VaultImport.preview(Data(header.utf8), includeProblemOnlyFiles: true) }
+        #expect(throws: ImportError.unsupported) { try VaultImport.preview(Data("foo,bar\n1,2".utf8), includeProblemOnlyFiles: true) }
+    }
+
+    @Test func csvRoundTripNeverMakesCustomFieldsVisible() throws {
+        let items: [[String: Any]] = [["type": 2, "name": "Development", "fields": [
+            ["name": "api-key", "value": "  key:sample   ", "type": 1],
+            ["name": "PIN", "value": "0123", "type": 1],
+            ["name": "Other", "value": "text", "type": 0]]]]
+        let (data, _) = VaultExport.csv(folders: [], items: items)
+        let file = try VaultImport.preview(data)
+        let fields = try #require(file.items.first?.json["fields"] as? [[String: Any]])
+        #expect(fields.compactMap { $0["type"] as? Int } == [1, 1, 1])
+        #expect(fields.compactMap { $0["value"] as? String } == ["  key:sample   ", "0123", "text"])
+    }
+
+    @Test func exportReplacesPrivatelyAndKeepsPreviousBytesOnEveryFailure() throws {
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try files.createDirectory(at: root, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        let url = root.appendingPathComponent("old backup.json")
+        let old = Data("previous".utf8), update = Data("new".utf8)
+        try VaultExport.save(old, to: url)
+        for failure in [VaultExport.SaveStep.create, .write, .replace] {
+            var temporary: URL?
+            do {
+                try VaultExport.save(update, to: url) { step, staged in
+                    temporary = staged
+                    if step != .create {
+                        let attributes = try files.attributesOfItem(atPath: staged.path)
+                        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+                    }
+                    if step == .replace { #expect(try Data(contentsOf: staged) == update) }
+                    if step == failure { throw POSIXError(.ENOSPC) }
+                }
+                Issue.record("Injected failure did not stop export")
+            } catch let error as POSIXError { #expect(error.code == .ENOSPC) }
+            #expect(try Data(contentsOf: url) == old)
+            let path = try #require(temporary)
+            #expect(!files.fileExists(atPath: path.path))
+            #expect(!files.fileExists(atPath: path.deletingLastPathComponent().path))
+        }
+        try VaultExport.save(update, to: url)
+        #expect(try Data(contentsOf: url) == update)
+        let attributes = try files.attributesOfItem(atPath: url.path)
+        #expect((attributes[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+    }
+
     @Test func detectsBrowserFormats() throws {
         let chrome = "name,url,username,password,note\nGitHub,https://github.com/login,usagi,pw1,hello\n"
         let safari = "Title,URL,Username,Password,Notes,OTPAuth\nGitHub,https://github.com,usagi,pw2,,otpauth://totp/x?secret=ABC\n"
@@ -145,7 +234,62 @@ import Testing
         let (csvData, _) = VaultExport.csv(collections: collections, items: items)
         #expect(String(decoding: csvData, as: UTF8.self).hasPrefix("collections,type,name,notes,fields,reprompt,login_uri"))
         let csv = try VaultImport.preview(csvData)
-        #expect(csv.format == .bitwardenCSV && csv.folders == ["Shared"] && csv.items[0].folder == 0)
+        #expect(csv.format == .bitwardenCSV && csv.folders == ["Shared", "Family"] && csv.items[0].folder == 0)
+        for preview in [json, csv] {
+            let first = preview.items[0]
+            #expect(first.folderIndices.map { preview.folders[$0] } == ["Shared", "Family"])
+            #expect(preview.items[1].folderIndices.isEmpty)
+            #expect(!first.requiresFolderReview(organization: true))
+            #expect(first.requiresFolderReview(organization: false))
+            let body = try VaultImport.organizationRequestBody(items: preview.items, collections: preview.folders, organizationId: "new", key: otherKey)
+            let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let links = try #require(object["collectionRelationships"] as? [[String: Int]])
+            #expect(links.compactMap { $0["key"] } == [0, 0])
+            #expect(Set(links.compactMap { $0["value"] }) == [0, 1])
+            #expect(throws: ImportError.unsupported) {
+                try VaultImport.requestBody(items: preview.items, folders: preview.folders, key: otherKey)
+            }
+            let accepted = first.acceptingFolderChanges(organization: false)
+            #expect(accepted.folderIndices.map { preview.folders[$0] } == ["Shared"])
+            _ = try VaultImport.requestBody(items: [accepted], folders: preview.folders, key: otherKey)
+        }
+    }
+
+    @Test func mixedFolderAndCollectionFilesKeepBothLocations() throws {
+        let json = try JSONSerialization.data(withJSONObject: [
+            "folders": [["id": "same", "name": "Personal"]],
+            "collections": [["id": "same", "name": "Team"], ["id": "other", "name": "Shared"]],
+            "items": [["type": 2, "name": "Note", "folderId": "same", "collectionIds": ["other", "same", "other"]]],
+        ])
+        let csv = Data("folder,collections,type,name,login_uri\nPersonal,\"Shared,Team,Shared\",note,Note,\n".utf8)
+        for data in [json, csv] {
+            let file = try VaultImport.preview(data)
+            let row = try #require(file.items.first)
+            #expect(row.folderIndices.map { file.folders[$0] } == ["Personal", "Shared", "Team"])
+            #expect(row.requiresFolderReview(organization: false))
+            #expect(!row.requiresFolderReview(organization: true))
+            let body = try VaultImport.organizationRequestBody(items: file.items, collections: file.folders,
+                                                               organizationId: "team", key: otherKey)
+            let object = try #require(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let links = try #require(object["collectionRelationships"] as? [[String: Int]])
+            #expect(Set(links.compactMap { $0["value"] }) == [0, 1, 2])
+        }
+    }
+
+    @Test func unresolvedCollectionCannotDisappearWithoutApproval() throws {
+        let file = try VaultExport.json(collections: [["id": "c", "name": "Work"]],
+                                        items: [["type": 2, "name": "Key", "collectionIds": ["unknown", "c", "c"]]])
+        let preview = try VaultImport.preview(file)
+        let row = try #require(preview.items.first)
+        #expect(row.folderIndices == [0])
+        #expect(row.requiresFolderReview(organization: true))
+        #expect(row.requiresFolderReview(organization: false))
+        #expect(throws: ImportError.unsupported) {
+            try VaultImport.organizationRequestBody(items: [row], collections: preview.folders, organizationId: "new", key: otherKey)
+        }
+        let accepted = row.acceptingFolderChanges(organization: true)
+        #expect(accepted.folderIndices == [0])
+        _ = try VaultImport.organizationRequestBody(items: [accepted], collections: preview.folders, organizationId: "new", key: otherKey)
     }
 
     @Test func organizationRequestUsesTheOrganizationKey() throws {

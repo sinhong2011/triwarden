@@ -14,6 +14,7 @@ struct WatchtowerView: View {
     @State private var selectingGroup: String?
     @State private var selection: Set<VaultItem.Reference> = []
     @State private var reportCache = WatchtowerReportCache()
+    @State private var review: DuplicateReview?
 
     var body: some View {
         let report = reportCache.report(items: model.vaultItems, breaches: model.breachCounts, twoFactor: directory)
@@ -67,6 +68,10 @@ struct WatchtowerView: View {
             .animation(.snappy(duration: 0.3), value: model.reuseKeepers)
         }
         .thinScroller() // the app's slim scroller, not the system's wide track
+        .sheet(item: $review) { pair in
+            DuplicateReviewSheet(review: pair)
+        }
+        .onChange(of: model.vaultGeneration) { review = nil }
         .task { directory = await TwoFactorDirectory.load() }
         // Opened from an item's Watchtower row: to its issue, highlighted for a moment.
         .onChange(of: model.watchtowerFocus, initial: true) { _, id in
@@ -94,7 +99,7 @@ struct WatchtowerView: View {
     struct Piece: Identifiable {
         enum Kind {
             case issueHeader(WatchtowerReport.Issue, count: Int)
-            case issueRow(WatchtowerReport.Issue, VaultItem)
+            case issueRow(WatchtowerReport.Issue, VaultItem, duplicates: [VaultItem] = [])
             case reuseHeader(count: Int)
             case followUpHeader
             case followUp(VaultItem)
@@ -122,7 +127,14 @@ struct WatchtowerView: View {
                 card(reusedPieces(report.reuseGroups))
             } else if let items = report.issues[issue], !items.isEmpty {
                 var rows = [Piece(id: "header-\(issue)", kind: .issueHeader(issue, count: items.count))]
-                rows += items.map { Piece(id: WatchtowerRowID.row(issue, $0.watchtowerID), kind: .issueRow(issue, $0)) }
+                if issue == .duplicate {
+                    for group in report.duplicateGroups {
+                        rows += group.map { Piece(id: WatchtowerRowID.row(issue, $0.watchtowerID),
+                                                  kind: .issueRow(issue, $0, duplicates: group)) }
+                    }
+                } else {
+                    rows += items.map { Piece(id: WatchtowerRowID.row(issue, $0.watchtowerID), kind: .issueRow(issue, $0)) }
+                }
                 card(rows)
             }
         }
@@ -156,10 +168,15 @@ struct WatchtowerView: View {
         switch piece.kind {
         case .issueHeader(let issue, let count):
             WatchtowerCardHeader(issue: issue, count: count, advice: Text(issue.advice))
-        case .issueRow(let issue, let item):
+        case .issueRow(let issue, let item, let duplicates):
             WatchtowerIssueRow(issue: issue, item: item,
                                guide: issue == .twoFactor ? item.host.flatMap { WatchtowerReport.guide(for: $0, in: directory) } : nil,
-                               onOpen: onOpen)
+                               onOpen: onOpen, duplicates: duplicates) { other in
+                guard let session = model.session(for: item.accountId),
+                      let pair = DuplicateReview(item, other, generation: model.vaultGeneration, session: session),
+                      pair.current(in: model.vaultItems) else { model.selectionChanged(); return }
+                review = pair
+            }
         case .reuseHeader(let count):
             WatchtowerCardHeader(issue: .reused, count: count,
                                  advice: Text(count == 0 ? "No reused passwords left. Put the new ones on each site below."
@@ -368,6 +385,8 @@ private struct WatchtowerIssueRow: View {
     /// The site's two-step setup guide, for `.twoFactor`.
     let guide: URL?
     var onOpen: (VaultItem) -> Void
+    let duplicates: [VaultItem]
+    let compare: (VaultItem) -> Void
 
     var body: some View {
         VStack(spacing: 0) {
@@ -387,6 +406,24 @@ private struct WatchtowerIssueRow: View {
                 } else if issue == .cardExpiring {
                     Button("Update Card") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
                         .buttonStyle(.appSecondarySmall)
+                } else if issue == .duplicate {
+                    if duplicates.count == 2, let other = duplicates.first(where: { $0.reference != item.reference }) {
+                        Button("Compare") { compare(other) }
+                            .buttonStyle(.appSecondarySmall)
+                            .accessibilityIdentifier("compareDuplicate")
+                    } else {
+                        Menu("Compare") {
+                            ForEach(Array(duplicates.enumerated()), id: \.offset) { index, other in
+                                if other.reference != item.reference {
+                                    let date = other.revised?.formatted(date: .abbreviated, time: .shortened)
+                                    let label = [other.name, other.folderName, date, String(localized: "Item \(index + 1)")]
+                                    Button(label.compactMap { $0 }.joined(separator: " · ")) { compare(other) }
+                                }
+                            }
+                        }
+                        .menuStyle(.button).buttonStyle(.appSecondarySmall)
+                        .accessibilityIdentifier("compareDuplicate")
+                    }
                 } else if let host = item.host, !host.isEmpty, [.breached, .reused, .weak, .oldPassword].contains(issue) {
                     // Change it where it lives, then save the new one here.
                     ChangeOnSiteButton(host: host)

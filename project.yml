@@ -185,7 +185,19 @@ targets:
       - App/Sources/LoginSaveDecision.swift
       - App/Sources/AccessUnlockBehavior.swift
       - App/Sources/ItemSave.swift
+      - App/Sources/ImportComparison.swift
+      - App/Sources/BackupCheck.swift
+      - App/Sources/BackupPreflight.swift
+      - App/Sources/BackupComparison.swift
+      - App/Sources/ImportReview.swift
+      - App/Sources/ImportMerge.swift
+      - App/Sources/ImportMergeSave.swift
+      - App/Sources/URIMatchText.swift
       - App/Sources/WatchtowerReport.swift
+      - App/Sources/DuplicateMerge.swift
+      - App/Sources/DuplicateIntegrity.swift
+      - App/Sources/DuplicateSave.swift
+      - App/Sources/DuplicateReview.swift
       - App/Sources/VaultListSearch.swift
       - App/Sources/APIKeyTemplate.swift
       - App/Sources/VaultTargets.swift
