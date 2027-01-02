@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it } from 'vitest';
-import { generatePasswordFields, generateTargets, isGeneratePasswordField, otpTargets, wantsEmail } from './dom';
+import {
+  generatePasswordFields, generateTargets, isGeneratePasswordField, otpTargets, passwordFields, setValue, usernameFor, wantsEmail,
+} from './dom';
 
 // jsdom has no layout; `visible()` needs a non-zero box.
 HTMLElement.prototype.getBoundingClientRect = () => new DOMRect(0, 0, 200, 40);
@@ -122,5 +124,52 @@ describe('otpTargets', () => {
     document.body.innerHTML = '<form><input id="code" autocomplete="one-time-code"></form>';
     expect(otpTargets()).toHaveLength(1);
     expect(otpTargets()[0]![0]!.id).toBe('code');
+  });
+
+  it('disambiguates Security code within its own form and honors explicit OTP fields', () => {
+    document.body.innerHTML = `
+      <form><label>Card number<input type=tel></label><input name=securityCode>
+        <input id=sms autocomplete=one-time-code aria-label="Security code"></form>
+      <form><input id=login aria-label="Security code"></form>`;
+    expect(otpTargets().map(([first]) => first!.id)).toEqual(['sms', 'login']);
+  });
+
+  it('does not group card fields into a split code', () => {
+    document.body.innerHTML = `<form><input maxlength=1 autocomplete=one-time-code>
+      <input maxlength=1><input maxlength=1><input maxlength=1>
+      <input maxlength=1 autocomplete=cc-csc></form>`;
+    expect(otpTargets()).toEqual([[...document.querySelectorAll('input')].slice(0, 4)]);
+  });
+});
+
+describe('signing up at checkout', () => {
+  it('pairs the generated password with the account email, skipping cardholder, number, expiry and CVV', () => {
+    document.body.innerHTML = `<form><input type=email>
+      <input autocomplete="section-a billing CC-NAME"><input name=creditCardNumber>
+      <input placeholder="MM / YY"><input type=password autocomplete=new-password>
+      <label>CVC2<input type=password></label><button>Sign up</button></form>`;
+    const field = document.querySelector<HTMLInputElement>('[autocomplete=new-password]')!;
+    expect(passwordFields()).toEqual([field]);
+    expect(generateTargets()).toEqual([{ field, username: document.querySelector('[type=email]') }]);
+  });
+
+  it('does not suggest a masked card code as a second password or a confirm field', () => {
+    document.body.innerHTML = `<form><input autocomplete=cc-number>
+      <input type=password maxlength=3><input type=password name=accountPassword></form>`;
+    expect(generateTargets()).toEqual([]);
+    expect(passwordFields()).toEqual([document.querySelector('[name=accountPassword]')]);
+  });
+
+  it('excludes card fields from the username fallback after the password', () => {
+    document.body.innerHTML = '<form><input type=password><input type=email autocomplete="cc-name"></form>';
+    expect(usernameFor(document.querySelector('input')!)).toBeNull();
+  });
+
+  it('rechecks a field that gets its card hint on focus', () => {
+    document.body.innerHTML = '<input type=tel>';
+    const field = document.querySelector('input')!;
+    field.addEventListener('focus', () => field.setAttribute('autocomplete', 'cc-number'));
+    setValue(field, 'test-user');
+    expect(field.value).toBe('');
   });
 });

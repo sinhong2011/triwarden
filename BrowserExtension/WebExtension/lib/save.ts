@@ -12,7 +12,7 @@
 // asked twice.
 // The app keeps the login in its bell until you answer and only posts a notification if the card doesn't appear.
 import { send } from './send';
-import { textLike, usernameFor, visible } from './dom';
+import { isPaymentField, passwordFields, textLike, usernameFor, visible } from './dom';
 
 const LOGIN_LABEL =
   /\b(log ?in|log ?on|sign ?in|sign ?on|sign ?up|register|create (?:an? |your |new )?account|join|get started|continue|next|submit|save|update|change password)\b/i;
@@ -61,35 +61,30 @@ function currentPasswordOf(filled: HTMLInputElement[], next: HTMLInputElement): 
   return old && old.value !== next.value ? old.value : undefined;
 }
 
-function credsOf(filled: HTMLInputElement[], username: (pw: HTMLInputElement) => string): Creds | null {
-  const pw = newPassword(filled);
-  if (!pw?.value) return null;
-  const creds: Creds = { username: username(pw), password: pw.value };
-  const current = currentPasswordOf(filled, pw);
-  if (current) creds.currentPassword = current;
-  return creds;
+// An input removed by itself loses its label and nearby card fields. Remember only the
+// element's classification when edited, so that losing those hints can't turn it into a login.
+const editedPaymentFields = new WeakSet<HTMLInputElement>();
+function trackPaymentField(event: Event): void {
+  const input = event.target;
+  if (!(input instanceof HTMLInputElement)) return;
+  if (isPaymentField(input)) editedPaymentFields.add(input);
+  else editedPaymentFields.delete(input);
 }
 
 function credsFrom(scope: ParentNode): Creds | null {
-  const filled = [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter((p) => p.value);
-  return credsOf(filled, (pw) => (usernameFor(pw)?.value || '').trim());
-}
-
-/** Creds from a node that just left the document (SPA unmount): still readable on the detached tree. */
-function credsFromRemoved(node: Node): Creds | null {
-  if (!(node instanceof Element)) return null;
-  const inputs = node.matches?.('input[type="password"]')
-    ? [node as HTMLInputElement]
-    : [...(node.querySelectorAll?.<HTMLInputElement>('input[type="password"]') ?? [])];
-  const filled = inputs.filter((p) => p.value);
-  if (!filled.length) return null;
-  // Username may sit on a sibling that was removed in the same batch; prefer the detached subtree, then the live doc.
-  return credsOf(filled, (pw) => {
-    const localUser =
-      [...(node.querySelectorAll?.('input') ?? [])].filter((i) => i !== pw && textLike(i) && i.value).pop() ||
-      usernameFor(pw);
-    return (localUser?.value || '').trim();
-  });
+  const filled = passwordFields(scope).filter((p) => !editedPaymentFields.has(p) && p.value);
+  const pw = newPassword(filled);
+  if (!pw) return null;
+  // Removed inputs no longer have layout. Prefer the detached subtree, then the live document.
+  const local = !pw.isConnected && [...scope.querySelectorAll('input')].reverse().find(
+    (i) => i !== pw && !editedPaymentFields.has(i) && textLike(i) && i.value,
+  );
+  const user = local || usernameFor(pw);
+  const username = user && !editedPaymentFields.has(user) ? user.value.trim() : '';
+  const creds: Creds = { username, password: pw.value };
+  const current = currentPasswordOf(filled, pw);
+  if (current) creds.currentPassword = current;
+  return creds;
 }
 
 function stage(creds: Creds | null): void {
@@ -135,7 +130,8 @@ function watchSpaSuccess(): void {
   const observer = new MutationObserver((records) => {
     for (const record of records) {
       for (const node of record.removedNodes) {
-        const fromNode = credsFromRemoved(node);
+        if (!(node instanceof Element)) continue;
+        const fromNode = credsFrom(node);
         if (fromNode) {
           stage(fromNode);
           flushStaged();
@@ -144,7 +140,7 @@ function watchSpaSuccess(): void {
       }
     }
     // Soft success: attempt happened, then password fields vanished (replaced without carrying values on the node).
-    if (staged && !document.querySelector('input[type="password"]')) flushStaged();
+    if (staged && !passwordFields().length) flushStaged();
   });
   observer.observe(document.documentElement, { childList: true, subtree: true });
 
@@ -163,6 +159,8 @@ function watchSpaSuccess(): void {
 }
 
 export function watchForSubmits(): void {
+  document.addEventListener('input', trackPaymentField, true);
+  document.addEventListener('change', trackPaymentField, true);
   document.addEventListener('submit', (e) => offerSave(e.target as HTMLFormElement), true);
 
   document.addEventListener(
@@ -190,7 +188,8 @@ export function watchForSubmits(): void {
     'keydown',
     (e) => {
       const t = e.target;
-      if (e.key !== 'Enter' || !(t instanceof HTMLInputElement) || !(t.type === 'password' || textLike(t))) return;
+      if (e.key !== 'Enter' || !(t instanceof HTMLInputElement)) return;
+      if (t.type === 'password' ? isPaymentField(t) : !textLike(t)) return;
       // With a submit button the browser fires submit; without one (script-submitted forms) Enter is the attempt.
       if (!t.form) offerSave(document);
       else if (scriptSubmitted(t.form)) offerSave(t.form);

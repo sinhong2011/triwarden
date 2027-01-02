@@ -10,16 +10,18 @@ export const visible = (el: HTMLElement): boolean => {
 
 export const textLike = (input: HTMLInputElement): boolean => {
   const type = (input.getAttribute('type') || 'text').toLowerCase();
-  return ['text', 'email', 'tel', ''].includes(type) || /username|email/.test(input.autocomplete || '');
+  return (['text', 'email', 'tel', ''].includes(type) || /username|email/.test(input.autocomplete || '')) && !isPaymentField(input);
 };
 
 /** The username field that belongs to a password field: the nearest text-like input before it. */
 export function usernameFor(pw: HTMLInputElement): HTMLInputElement | null {
+  if (isPaymentField(pw)) return null;
   const scope: ParentNode = pw.form || document;
   const inputs = [...scope.querySelectorAll('input')].filter(visible);
   const at = inputs.indexOf(pw);
   for (const input of inputs.slice(0, Math.max(at, 0)).reverse()) if (textLike(input)) return input;
-  return scope.querySelector('input[autocomplete~="username"], input[type="email"]');
+  const users = scope.querySelectorAll<HTMLInputElement>('input[autocomplete~="username"], input[type="email"]');
+  return [...users].find(textLike) ?? null;
 }
 
 /** Whether a field lays out right to left (Persian, Arabic, Hebrew pages): its text starts at the right edge. */
@@ -27,16 +29,21 @@ export const isRTL = (el: Element): boolean => getComputedStyle(el).direction ==
 
 /** Set a value the way a user would, so frameworks that track input events notice it. */
 export function setValue(input: HTMLInputElement | null | undefined, value: string | undefined): void {
-  if (!input || value == null) return;
+  // A checkout can repurpose a field while the app is waiting for approval.
+  if (!input || value == null || isPaymentField(input)) return;
   const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!;
   input.focus();
+  if (isPaymentField(input)) return; // Some forms set autocomplete on focus.
   setter.call(input, value);
   input.dispatchEvent(new Event('input', { bubbles: true }));
   input.dispatchEvent(new Event('change', { bubbles: true }));
 }
 
-export const passwordFields = (): HTMLInputElement[] =>
-  [...document.querySelectorAll<HTMLInputElement>('input[type="password"]')];
+export function passwordFields(scope: ParentNode = document): HTMLInputElement[] {
+  // An SPA can remove just the input, rather than its whole form.
+  if (scope instanceof HTMLInputElement) return scope.type === 'password' && !isPaymentField(scope) ? [scope] : [];
+  return [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter((p) => !isPaymentField(p));
+}
 
 const OTP_HINT = /one-?time|otp|totp|2fa|mfa|verification|security.?code|auth(?:enticator)?.?code/i;
 
@@ -55,11 +62,17 @@ export function otpTargets(): HTMLInputElement[][] {
     if (claimed.has(input) || input.type === 'password' || input.type === 'hidden') continue;
     const hint = [input.autocomplete, input.name, input.id, input.getAttribute('aria-label'), input.placeholder].join(' ');
     const says = /one-time-code/.test(input.autocomplete || '') || OTP_HINT.test(hint);
-    if (!says) continue;
+    if (!says || isPaymentField(input)) continue;
+    if (input.maxLength !== 1) {
+      found.push([input]);
+      continue;
+    }
     // One-digit boxes next to each other in the same form are one code.
     const scope: ParentNode = input.form || document;
-    const boxes = [...scope.querySelectorAll<HTMLInputElement>('input')].filter((i) => i.maxLength === 1 && !i.disabled);
-    if (input.maxLength === 1 && boxes.length >= 4 && boxes.length <= 10 && boxes.includes(input)) {
+    const boxes = [...scope.querySelectorAll<HTMLInputElement>('input')].filter(
+      (i) => i.maxLength === 1 && !i.disabled && i.form === input.form && !isPaymentField(i),
+    );
+    if (boxes.length >= 4 && boxes.length <= 10 && boxes.includes(input)) {
       boxes.forEach((b) => claimed.add(b));
       found.push(boxes);
     } else {
@@ -97,6 +110,30 @@ const fieldText = (f: HTMLInputElement): string => {
   return [f.name, f.id, f.getAttribute('aria-label'), f.placeholder, ...labels].filter(Boolean).join(' ');
 };
 
+// A checkout can also create an account. Classify each field from its markup, never its value.
+// Treat card[number], cardNumber and card_number alike.
+const paymentHint = (input: HTMLInputElement) =>
+  fieldText(input).replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[\W_]+/g, ' ');
+const CARD_FIELD = /\b(?:credit ?|debit ?)?(?:card|cc) ?(?:num(?:ber)?|no\b|holder|name|exp|code|(?:security|verification) ?(?:code|value))|\bname on card\b/i;
+const CARD_CODE = /\b(?:cc|card)?(?:cvv|cvc|csc)2?(?:code|number|input|field)?\b/i;
+const hasCardHint = (input: HTMLInputElement, hint = paymentHint(input)) =>
+  /(?:^|\s)cc-\S+/i.test(input.getAttribute('autocomplete') ?? '') || CARD_FIELD.test(hint) || CARD_CODE.test(hint);
+
+/** Shared by login fill, generator, OTP and save, including forms detached by an SPA. */
+export function isPaymentField(input: HTMLInputElement): boolean {
+  const hint = paymentHint(input);
+  if (hasCardHint(input, hint)) return true;
+  // "Security code" also describes a genuine second factor. Keep explicit OTP fields
+  // on mixed forms and look for supporting evidence before treating a code as a CVV.
+  if (/\bone-time-code\b/i.test(input.autocomplete)) return false;
+  const shortPassword = input.type === 'password' && (input.maxLength === 3 || input.maxLength === 4);
+  if (shortPassword && /security ?code/i.test(hint)) return true;
+  if (!shortPassword && !/(?:security|verification) ?code|expir|\bexp (?:month|year)|mm yy/i.test(hint)) return false;
+  const root = input.getRootNode();
+  const scope = input.form ?? (root instanceof Element ? root : fieldScope(input));
+  return [...scope.querySelectorAll('input')].some((other) => other !== input && other.form === input.form && hasCardHint(other));
+}
+
 const CURRENT_HINT = /\b(current|old|existing)\b|current.?pass|old.?pass/i;
 const CONFIRM_HINT = /confirm|re-?enter|re-?type|repeat|again|verify|(?:pass(?:word)?|pwd)[-_ ]?2\b/i;
 /** A button or heading that says the page makes or changes a password. */
@@ -108,8 +145,7 @@ const SIGNIN_HINT = /\b(log\s*in|log\s*on|sign\s*in|sign\s*on|continue\s+with\s+
 const ASIDE_HINT =
   /forgot|trouble|can.?t|show|hide|reveal|toggle|already|have\s+an\s+account|instead|back\s+to|with\s+(google|apple|github|microsoft|facebook|sso)|passkey/i;
 
-const visiblePasswords = (scope: ParentNode): HTMLInputElement[] =>
-  [...scope.querySelectorAll<HTMLInputElement>('input[type="password"]')].filter(visible);
+const visiblePasswords = (scope: ParentNode): HTMLInputElement[] => passwordFields(scope).filter(visible);
 
 /** What a group of password fields is for, decided by its submit button first and its headings second. */
 function scopeIntent(scope: ParentNode): 'signup' | 'signin' | 'unknown' {
