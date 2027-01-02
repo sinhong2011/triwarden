@@ -121,6 +121,11 @@ selftest-cloud: build ## Self-test against Bitwarden cloud with the account in .
 	@test -f .env || { echo "Create .env with BITWARDEN_ACCOUNT=… and BITWARDEN_PASSWORD=… (an empty test account)"; exit 64; }
 	@set -a; . ./.env; set +a; "$(BIN)" --selftest-cloud $(REGION) 2>/dev/null
 
+.PHONY: selftest-cloud-import
+selftest-cloud-import: build ## Test import and Watchtower merges using temporary logins on the Bitwarden test account
+	@test -f .env || { echo "Configure BITWARDEN_ACCOUNT and BITWARDEN_PASSWORD for the test account in .env"; exit 64; }
+	@set -a; . ./.env; set +a; "$(BIN)" --selftest-cloud "$(REGION)" --import-merge
+
 sparkle-keys: build ## One-time: create the update-signing key (kept in your keychain) and put its public half in project.yml
 	@BIN=build/SourcePackages/artifacts/sparkle/Sparkle/bin; \
 	"$$BIN/generate_keys" >/dev/null; \

@@ -24,7 +24,7 @@ enum DevServer {
     }
     static var enabled: Bool { host != nil }
 
-    /// Servers that store Bitwarden's document types (6–8); none of the CI pins do yet.
+    /// Servers that store Bitwarden's document types (6–8), including the 1.38.0 CI server.
     static let documentPorts: [Int] = env["TRIWARDEN_DEV_DOCUMENT_PORTS"]?
         .split(separator: ",").compactMap { Int($0) } ?? []
 

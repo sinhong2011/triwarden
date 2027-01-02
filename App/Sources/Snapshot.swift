@@ -104,6 +104,15 @@ enum Snapshot {
                 views.append(("workflow-summary-helper", AnyView(setup), size))
                 views.append(("workflow-summary-skipped", AnyView(ToolLaunchSetup(reference: reference, batch: skipped)), size))
             }
+            views += backupViews(model: model)
+            views += duplicateViews(model: model)
+            views += importMergeViews()
+            let rows = (1...8).map { "Sample \($0),card," }.joined(separator: "\n")
+            let data = Data(("name,type,login_uri\n" + rows).utf8)
+            if let problems = try? VaultImport.preview(data, includeProblemOnlyFiles: true) {
+                let sheet = ImportSheet(initialPreview: problems, sourceName: "sample.csv")
+                views.append(("import-problems", AnyView(sheet), CGSize(width: 520, height: 390)))
+            }
             views += [
                 ("guide-key", AnyView(ToolSetupGuide(previewStep: .key, previewProfiles: [])), CGSize(width: 640, height: 640)),
                 ("guide-tool", AnyView(ToolSetupGuide(previewStep: .tool, previewProfiles: real)), CGSize(width: 640, height: 640)),

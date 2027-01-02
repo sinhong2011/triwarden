@@ -519,9 +519,172 @@ enum VaultBoundarySelfTest {
                 model.lock(right)
                 check(!model.composingSend && model.sendDestinationAccountID == nil, "locking a blank Send destination clears it")
             } catch { check(false, "offline session fixture") }
+            do { try await DuplicateFixtureServer.exercise(check: check) }
+            catch { check(false, "offline duplicate login fixture") }
             if root.lastPathComponent == AccountStore.namespace { try? FileManager.default.removeItem(at: root) }
             print("Vault boundary self-test: \(failures) failure(s)")
             exit(failures == 0 ? 0 : 1)
+        }
+    }
+}
+
+/// Only installed on the private URLSession below. Return the actual encrypted
+/// PUT body on subsequent reads, so the round trip goes through AccountSession.
+private final class DuplicateFixtureServer: URLProtocol, @unchecked Sendable {
+    struct Store: Sendable {
+        var ciphers: [String: Data] = [:]
+        var writes: [String] = []
+    }
+    static let store = OSAllocatedUnfairLock(initialState: Store())
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+    override func stopLoading() {}
+
+    private var body: Data? {
+        if let data = request.httpBody { return data }
+        guard let stream = request.httpBodyStream else { return nil }
+        stream.open()
+        defer { stream.close() }
+        var data = Data(), buffer = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let n = stream.read(&buffer, maxLength: buffer.count)
+            if n <= 0 { return n == 0 ? data : nil }
+            data.append(contentsOf: buffer.prefix(n))
+        }
+    }
+
+    override func startLoading() {
+        guard let url = request.url else { return }
+        let response: Data? = Self.store.withLock { store in
+            if request.httpMethod == "GET", url.lastPathComponent == "details" {
+                return store.ciphers[url.deletingLastPathComponent().lastPathComponent]
+            }
+            guard request.httpMethod == "PUT" else { return nil }
+            store.writes.append(url.path)
+            if url.path == "/api/ciphers/keeper", let data = body,
+               var raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+               raw["lastKnownRevisionDate"] as? String == "2026-01-01T00:00:00Z" {
+                raw["revisionDate"] = "2026-01-02T00:00:00Z"
+                store.ciphers["keeper"] = try? JSONSerialization.data(withJSONObject: raw)
+            } else if url.path == "/api/ciphers/source/delete", let data = store.ciphers["source"],
+                      var raw = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+                raw["deletedDate"] = "2026-01-02T00:00:01Z"
+                store.ciphers["source"] = try? JSONSerialization.data(withJSONObject: raw)
+            } else { return nil }
+            return Data("{}".utf8)
+        }
+        let reply = HTTPURLResponse(url: url, statusCode: response == nil ? 400 : 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: reply, cacheStoragePolicy: .notAllowed)
+        if let response { client?.urlProtocol(self, didLoad: response) }
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    @MainActor static func exercise(check: (Bool, String) -> Void) async throws {
+        precondition(AccountStore.namespace.hasPrefix("VaultBoundarySelfTest-"))
+        let key = try SymmetricKeyPair(combined: Data(repeating: 3, count: 64))
+        let code = "JBSWY3DPEHPK3PXP"
+        let site = "https://example.invalid", workSite = site + "/work"
+        let keeper = CipherEdit(name: "Example", notes: "keeper", username: "alex", password: "test-only", uri: site)
+        let codeOnly = CipherEdit(name: "Example", notes: "source", username: "alex", totp: code, uri: site)
+        var work = CipherEdit(name: "Work", notes: "source", username: "Alex", password: "test-work",
+                              favorite: true, folderId: "work")
+        work.uris = [workSite]
+        work.uriMatches = [workSite: .exact]
+        // The import has only one stored target. A different account name in
+        // the second cipher also catches any accidental edit of that neighbor.
+        let unrelated = CipherEdit(name: "Other", username: "other", password: "unchanged", uri: site)
+        let scenarios: [(CipherEdit, [ImportComparison.Field: DuplicateMerge.Choice]?)] = [
+            (codeOnly, [:]),
+            (work, [.name: .other, .username: .keeper, .password: .other, .favorite: .keeper,
+                    .folder: .other, .notes: .keeper, .websites: .both]),
+            (unrelated, nil)
+        ]
+        let folder = ["id": "work", "name": try EncString.encrypt(Data("Work".utf8), with: key).description]
+
+        // Each run gets its own account, cache and server state, reusing the
+        // same IDs to catch any leaked revisions or previous trash operations.
+        for (source, selections) in scenarios {
+            defer { store.withLock { $0 = Store() } }
+            let account = SavedAccount(id: UUID().uuidString, email: "alex@example.invalid", serverKind: "selfHosted",
+                                       serverURL: "https://vault.invalid", kdf: .pbkdf2(iterations: 600_000), protectedUserKey: "")
+            let rows: [[String: Any]] = try [("keeper", keeper), ("source", source)].map { id, edit in
+                let encrypted = try CipherEditor.newCipher(kind: .login, edit: edit, key: key)
+                var raw = try JSONSerialization.jsonObject(with: encrypted) as! [String: Any]
+                raw["id"] = id
+                raw["revisionDate"] = "2026-01-01T00:00:00Z"
+                let data = try JSONSerialization.data(withJSONObject: raw)
+                store.withLock { $0.ciphers[id] = data }
+                return raw
+            }
+            let profile = ["id": account.id, "email": account.email, "key": ""]
+            let sync: [String: Any] = ["profile": profile, "ciphers": rows, "folders": [folder]]
+            AccountStore.saveCache(try JSONSerialization.data(withJSONObject: sync), account.id)
+            let config = URLSessionConfiguration.ephemeral
+            config.protocolClasses = [DuplicateFixtureServer.self]
+            let http = URLSession(configuration: config)
+            defer { http.invalidateAndCancel() }
+            let client = VaultClient(environment: account.environment!, deviceIdentifier: "test", session: http)
+            let session = AccountSession(account: account, userKey: key, client: client,
+                                         makeClient: { _ in client }, makeSession: { http })
+            defer { session.close() }
+            guard let selections else {
+                let csv = CSV.write([["name", "url", "username", "password", "note"],
+                                     ["File", workSite, "alex", "from-file", "incoming"]])
+                let preview = try session.previewImport(Data(csv.utf8), password: nil)
+                let generation = session.comparisonGeneration
+                var review = ImportReview(preview: preview, existing: session.items, accountID: account.id,
+                                          organizationID: nil, generation: generation)
+                guard let row = review.comparison.rows.first,
+                      let saved = review.existingItem(for: row, in: session.items),
+                      session.canCompareImport(saved), session.canMergeImport(saved),
+                      review.merge(row, picks: [.name: .left, .password: .right, .notes: .both, .websites: .both],
+                                   in: preview, saved: saved, folders: session.folders, verified: false),
+                      let updates = review.updates(in: preview, existing: session.items,
+                                                   folders: session.folders, generation: generation) else {
+                    check(false, "import conflict resolution")
+                    continue
+                }
+                check(updates.count == 1 && review.included(in: preview).isEmpty, "a merged row is never imported as a copy")
+                let result = await ImportMergeSave.run(updates, in: session, organizationID: nil, isCurrent: { true })
+                let item = session.items.first { $0.id == "keeper" }
+                check(result == .completed && item?.name == "Example" && item?.notes == "keeper\n\nincoming"
+                      && item?.password == "from-file" && item?.passwordHistory.map(\.password) == ["test-only"]
+                      && item?.websites == [site, workSite], "encrypted import merge verifies all reviewed field choices")
+                check(store.withLock { $0.writes } == ["/api/ciphers/keeper"]
+                      && session.items.count == 2 && session.items.allSatisfy { !$0.isDeleted },
+                      "import only patches the reviewed cipher without trashing or creating another")
+                continue
+            }
+            let group = WatchtowerReport.duplicateGroups(session.items).first ?? []
+            guard let a = group.first(where: { $0.id == "keeper" }), let b = group.first(where: { $0.id == "source" }),
+                  let plan = DuplicateMerge(keeper: a, other: b, choices: selections) else {
+                check(false, "duplicate login scope")
+                continue
+            }
+            check(session.canCompareLogin(a) && session.canCompareLogin(b), "both duplicate logins can be compared")
+            guard case .verified(let proof) = await DuplicateSave.save(plan, in: session, isCurrent: { true }),
+                  let saved = session.items.first(where: { $0.id == a.id }) else {
+                check(false, selections.isEmpty ? "encrypted merge and verified readback" : "encrypted field choices and verified readback")
+                continue
+            }
+            if selections.isEmpty {
+                check(saved.totpSecret == code && saved.notes == "keeper\n\nsource" && saved.password == "test-only",
+                      "the code-only login supplies the setup key without replacing the password")
+            } else {
+                check(saved.name == "Work" && saved.username == "alex" && saved.notes == "keeper" && !saved.favorite &&
+                      saved.folderId == "work" && saved.websites == [site, workSite] && saved.uriMatches == [workSite: .exact],
+                      "the saved login reflects each field choice and both website rules")
+                check(saved.password == "test-work" && saved.passwordHistory.map(\.password) == ["test-only"] &&
+                      saved.passwordRevised != nil && saved.passwordRevised == saved.passwordHistory.first?.date,
+                      "the chosen password replaces the old one and records it in history")
+            }
+            check(session.items.allSatisfy { !$0.isDeleted } && store.withLock { $0.writes } == ["/api/ciphers/keeper"],
+                  "only the keeper is updated before separate trash confirmation")
+            let result = await proof.moveToTrash(plan, in: session, isCurrent: { true }) { try? await session.trash($0.id) }
+            check(result == .submitted && session.items.filter(\.isDeleted).map(\.id) == ["source"] &&
+                  store.withLock { $0.writes } == ["/api/ciphers/keeper", "/api/ciphers/source/delete"],
+                  "confirmation only moves the other login to Trash")
         }
     }
 }

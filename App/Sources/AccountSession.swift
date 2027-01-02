@@ -5,7 +5,7 @@ import VaultwardenAPI
 
 /// One unlocked account: its key, decrypted vault, server connection and live sync.
 @MainActor @Observable
-final class AccountSession: ItemSaveSession {
+final class AccountSession: DuplicateSession, ImportMergeSession {
     private(set) var account: SavedAccount
     private(set) var items: [VaultItem] = []
     private(set) var folders: [Grouping] = []
@@ -48,6 +48,7 @@ final class AccountSession: ItemSaveSession {
     }
     private var cipherIndex: [String: CipherMetadata] = [:]
     /// Scope unreadable records to their own vault, including missing group names.
+    private var incompleteBackups = Set<String?>()
     private var profile: SyncResponse.Profile?
     /// A confirmed write must be read back even when a later revision check says nothing changed.
     private var savedItemsAwaitingSync: Set<String> = []
@@ -282,6 +283,18 @@ final class AccountSession: ItemSaveSession {
         organizations = vault.organizations
         sends = vault.sends
         hiddenCount = vault.hiddenCount
+        incompleteBackups = []
+        if vault.hiddenCount > 0 {
+            let decoded = Set(vault.items.map(\.id))
+            for cipher in vault.sync.ciphers where !decoded.contains(cipher.id) {
+                incompleteBackups.insert(cipher.organizationId)
+            }
+        }
+        if vault.folders.count != (vault.sync.folders?.count ?? 0) { incompleteBackups.insert(nil) }
+        let collections = Dictionary(grouping: vault.sync.collections ?? [], by: \.organizationId)
+        for org in vault.organizations where org.children.count != (collections[org.id]?.count ?? 0) {
+            incompleteBackups.insert(org.id)
+        }
         keyring = vault.keyring
         equivalents = vault.equivalents
         syncedDomainRules = vault.domainRules
@@ -399,11 +412,78 @@ final class AccountSession: ItemSaveSession {
         cipherIndex[id].flatMap { keyring?.key(organizationId: $0.organizationId, itemKey: $0.itemKey) }
     }
 
+    func refreshLogins(_ ids: Set<String>) async throws {
+        try await reload(ids)
+    }
+
+    var comparisonGeneration: Int { syncState.generation }
+
+    func canCompareLogin(_ item: VaultItem) -> Bool {
+        guard !isClosed, item.accountId == id,
+              let raw = CipherEditor.rawCipher(id: item.id, fromSync: payload) else { return false }
+        return DuplicateIntegrity.allowsViewing(item, raw: raw)
+    }
+
+    /// Display projections can omit fields that couldn't be decrypted. Never
+    /// treat those omissions as empty slots or as proof of a complete merge.
+    func canMergeLogin(_ item: VaultItem) -> Bool {
+        guard !isClosed, item.accountId == id, !savedItemsAwaitingSync.contains(item.id),
+              let raw = CipherEditor.rawCipher(id: item.id, fromSync: payload),
+              let key = itemKey(item.id) else { return false }
+        return DuplicateIntegrity.allows(item, raw: raw, key: key, organizations: organizations)
+    }
+
+    // MARK: Import and export
+
+    func canCompareImport(_ item: VaultItem) -> Bool {
+        guard !isClosed, item.accountId == id, transferVaults().contains(where: { $0.id == item.organizationId }),
+              let raw = CipherEditor.rawCipher(id: item.id, fromSync: payload) else { return false }
+        return DuplicateIntegrity.allowsViewing(item, raw: raw, forImport: true)
+    }
+
+    func canMergeImport(_ item: VaultItem) -> Bool {
+        guard !isClosed, item.accountId == id, !savedItemsAwaitingSync.contains(item.id),
+              transferVaults().contains(where: { $0.id == item.organizationId }),
+              let raw = CipherEditor.rawCipher(id: item.id, fromSync: payload),
+              let key = itemKey(item.id) else { return false }
+        return DuplicateIntegrity.allows(item, raw: raw, key: key, organizations: organizations, forImport: true)
+    }
+
+    func refreshImportTargets(_ ids: Set<String>, includingScope: Bool) async throws {
+        // An individual cipher GET cannot refresh collection access or folders.
+        if includingScope { try await refresh() } else { try await reload(ids) }
+    }
+
     /// Vaults this account may import into and export: Personal (nil id), then each organization where the user is an
     /// owner or admin, or has the import/export permission.
     func transferVaults() -> [(id: String?, name: String)] {
         let allowed = Set((profile?.organizations ?? []).filter(\.canImportExport).map(\.id))
         return [(nil, String(localized: "Personal"))] + organizations.filter { allowed.contains($0.id) }.map { ($0.id, $0.name) }
+    }
+
+    func backupScope(organizationID: String?) -> BackupCheck.Scope? {
+        guard !isClosed, transferVaults().contains(where: { $0.id == organizationID }) else { return nil }
+        return .init(session: ObjectIdentifier(self), account: id, organization: organizationID, generation: syncState.generation,
+                     incomplete: incompleteBackups.contains(organizationID) || hasPartialSync || !savedItemsAwaitingSync.isEmpty)
+    }
+
+    func backupSource(_ scope: BackupCheck.Scope) -> BackupCheck.Source? {
+        guard scope == backupScope(organizationID: scope.organization) else { return nil }
+        var source = BackupCheck.Source(items: items, accountID: id, organizationID: scope.organization,
+                                        folders: folders, organizations: organizations, incomplete: scope.incomplete)
+        for item in source.items where item.attachments.isEmpty && cipherIndex[item.id]?.hasAttachments == true {
+            source.unavailableAttachments.insert(item.id)
+        }
+        return source
+    }
+
+    /// No refresh, import or server request. Discard the answer if this
+    /// account was closed or its local contents changed during the read.
+    func checkBackup(_ file: URL, password: String?, scope: BackupCheck.Scope) async throws -> BackupCheck.Result {
+        guard let source = backupSource(scope) else { throw CancellationError() }
+        let result = try await BackupCheck.read(file, password: password, accountKey: userKey, source: source)
+        guard scope == backupScope(organizationID: scope.organization) else { throw CancellationError() }
+        return result
     }
 
     /// The personal vault, or an organization's, as a file in one of Bitwarden's export formats.
@@ -454,14 +534,20 @@ final class AccountSession: ItemSaveSession {
 
     /// Reads an import file; account-encrypted Bitwarden exports from this account decrypt with its key.
     func previewImport(_ data: Data, password: String?) throws(ImportError) -> ImportPreview {
-        try VaultImport.preview(data, password: password, accountKey: userKey)
+        try VaultImport.preview(data, password: password, accountKey: userKey, includeProblemOnlyFiles: true)
     }
 
     /// Prepares encrypted batches, sends each once, then syncs. The result distinguishes a failed final read
     /// from failed delivery. Into an organization, the file's folders become collections.
     @discardableResult
     func importItems(_ items: [ImportedItem], folders: [String], organizationId: String? = nil) async throws -> Bool {
-        guard let client else { throw WriteError.offline }
+        try await prepareImport(items, folders: folders, organizationId: organizationId)()
+    }
+
+    /// Finish encrypting all new items before a mixed import updates any saved item.
+    func prepareImport(_ items: [ImportedItem], folders: [String], organizationId: String?) throws
+        -> @MainActor () async throws -> Bool {
+        guard !isClosed, client != nil else { throw WriteError.offline }
         let batches = try VaultImport.batches(items, limit: 5_000).map { batch -> (body: Data, count: Int) in
             if let organizationId {
                 guard let key = keyring?.orgKeys[organizationId] else { throw WriteError.offline }
@@ -470,12 +556,16 @@ final class AccountSession: ItemSaveSession {
             }
             return (try VaultImport.requestBody(items: batch, folders: folders, key: userKey), batch.count)
         }
-        try await ImportDelivery.send(batches) { body in
-            if let organizationId { try await client.importOrganizationCiphers(body, organizationId: organizationId) }
-            else { try await client.importCiphers(body) }
+        return { [weak self] in
+            guard let self else { throw WriteError.offline }
+            try await ImportDelivery.send(batches) { body in
+                guard !self.isClosed, !Task.isCancelled, let client = self.client else { throw WriteError.offline }
+                if let organizationId { try await client.importOrganizationCiphers(body, organizationId: organizationId) }
+                else { try await client.importCiphers(body) }
+            }
+            // A failed read after successful writes must not invite another import.
+            do { try await self.refresh(); return true } catch { return false }
         }
-        // A failed read after successful writes must not invite another import.
-        do { try await refresh(); return true } catch { return false }
     }
 
     // MARK: Send
