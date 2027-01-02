@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { replyErrorMessage } from '../../lib/bridge-status';
-import { generateTargets, isRTL, setValue, usernameFor, visible, wantsEmail, type GenerateTarget } from '../../lib/dom';
+import { generateTargets, isPaymentField, isRTL, setValue, usernameFor, visible, wantsEmail, type GenerateTarget } from '../../lib/dom';
 import { t } from '../../lib/i18n';
 import { applyMenuDrag, generateMenuPlace, iconPosition, menuLeft, menuVertical } from '../../lib/overlay-layout';
 import type { Request } from '../../lib/protocol';
@@ -462,6 +462,7 @@ export default function GenerateOverlay() {
 
   /** One click, like 1Password: the name, and a strong password while that field is still empty, then offer to save. */
   async function pickWho(w: Who, value: string) {
+    if (isPaymentField(whoField(w))) return closeWho();
     setValue(whoField(w), value);
     closeWho();
     if (w.target.field.value) return;
@@ -491,13 +492,14 @@ export default function GenerateOverlay() {
   /** Put the shown value in the new password and its confirm field. */
   function use(m: Menu) {
     if (!m.value) return;
+    if (isPaymentField(m.target.field)) return close();
     setValue(m.target.field, m.value);
     // The confirm field gets the same value, so the person does not retype a password they never saw.
     if (m.target.confirm?.isConnected && !m.target.confirm.disabled) setValue(m.target.confirm, m.value);
     m.target.field.focus();
     // Offer to save now, like 1Password and Bitwarden. Without a username yet, the submit offers it instead (an empty
     // username here would leave a second, nameless login waiting in the app).
-    const username = (m.target.username ?? usernameFor(m.target.field))?.value.trim();
+    const username = usernameFor(m.target.field)?.value.trim();
     if (username) void send({ command: 'save', username, password: m.value });
     close();
   }

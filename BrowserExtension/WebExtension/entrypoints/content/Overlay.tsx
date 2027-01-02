@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid
 import { browser } from 'wxt/browser';
 import { shouldRequestTotpCopy } from '../../lib/after-fill';
 import { replyErrorMessage } from '../../lib/bridge-status';
-import { fillOtp, generateTargets, isRTL, otpTargets, passwordFields, setValue, usernameFor, visible } from '../../lib/dom';
+import { fillOtp, generateTargets, isPaymentField, isRTL, otpTargets, passwordFields, setValue, usernameFor, visible } from '../../lib/dom';
 import { t } from '../../lib/i18n';
 import { iconPosition, menuLeft, menuVertical } from '../../lib/overlay-layout';
 import type { Row } from '../../lib/protocol';
@@ -307,6 +307,7 @@ export default function Overlay() {
   function trigger(rowId?: string) {
     const list = targets();
     const here = document.activeElement;
+    if (here instanceof HTMLInputElement && isPaymentField(here)) return;
     const target = list.find((t) => t.field === here || t.otp?.includes(here as HTMLInputElement)) ?? list[0];
     if (!target) return;
     if (rowId) void choose({ id: rowId, name: '' }, target);
@@ -322,6 +323,7 @@ export default function Overlay() {
   /** `searched`: picked from a search for a login of another site; `remember` also adds this site to it. */
   async function choose(row: Row, target: Target, searched?: { remember: boolean }) {
     close();
+    if (isPaymentField(target.field)) return;
     // A "Sign in with Google" login: press the page's own button; the password is not involved.
     if (row.provider) {
       const button = findProviderButtons().find((b) => b.provider === row.provider)?.el;
@@ -336,8 +338,9 @@ export default function Overlay() {
         revealed: true,
       });
     }
-    // Ask the app to copy with this fill when there is no OTP field (setting + totp live in the app).
-    const copyTotp = shouldRequestTotpCopy(!!target.otp || otpTargets().length > 0);
+    // Only the login's own form can receive its code. A checkout can have a separate verification step.
+    const loginCode = () => otpTargets().find(([first]) => first?.form === target.field.form);
+    const copyTotp = shouldRequestTotpCopy(!!target.otp || !!loginCode());
     const filled = await send({
       command: 'fill',
       query: row.id,
@@ -359,6 +362,7 @@ export default function Overlay() {
       }
       return;
     }
+    if (isPaymentField(target.field) || (target.pw && isPaymentField(target.pw))) return;
     if (searched?.remember) {
       // Sent before the fill, which may submit the page. The fill does not wait for the server.
       void send({ command: 'remember', query: row.id }).then((reply) =>
@@ -373,8 +377,7 @@ export default function Overlay() {
         const { field, pw } = target;
         setValue(pw ? usernameFor(pw) : field, filled.username);
         setValue(pw || passwordFields().find(visible), filled.password);
-        // A page that asks for the code on the same form gets it too.
-        const code = otpTargets()[0];
+        const code = loginCode();
         if (filled.totp && code) fillOtp(code, filled.totp);
       }
       if (filled.totpCopied) flash(t('overlay.codeCopied'));
@@ -398,7 +401,7 @@ export default function Overlay() {
       childList: true,
       subtree: true,
       attributes: true,
-      attributeFilter: ['type', 'style', 'class'],
+      attributeFilter: ['type', 'style', 'class', 'autocomplete', 'name', 'aria-label', 'placeholder'],
     });
     const outside = (e: MouseEvent) => {
       // The overlay is a closed shadow root: listeners on the document see its host, never what is inside.

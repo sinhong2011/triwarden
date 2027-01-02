@@ -1,5 +1,5 @@
 import { createSignal, onCleanup, onMount, Show } from 'solid-js';
-import { isGeneratePasswordField, passwordFields, textLike, visible } from '../../lib/dom';
+import { isGeneratePasswordField, isPaymentField, passwordFields, textLike, visible } from '../../lib/dom';
 import { bridgeDownMessage, isBridgeDown } from '../../lib/bridge-status';
 import { t } from '../../lib/i18n';
 import { send } from '../../lib/send';
@@ -14,7 +14,7 @@ const PROBE_COOLDOWN_MS = 20_000;
 
 function isLoginProbeField(el: EventTarget | null): el is HTMLInputElement {
   if (!(el instanceof HTMLInputElement) || !visible(el)) return false;
-  if (el.type === 'password') return !isGeneratePasswordField(el);
+  if (el.type === 'password') return !isPaymentField(el) && !isGeneratePasswordField(el);
   return textLike(el) && passwordFields().some((pw) => visible(pw) && !isGeneratePasswordField(pw));
 }
 

@@ -124,6 +124,52 @@ describe('offering to save a login', () => {
   });
 });
 
+describe.each(['submit', 'SPA removal'])('checkout form on %s', (action) => {
+  const finish = async () => {
+    const form = document.querySelector('form')!;
+    if (action === 'submit') form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    else form.remove();
+    await Promise.resolve(); // Let the removal observer run before checking what was sent.
+  };
+  const number = '<input autocomplete=cc-number value=4111111111111111>';
+
+  it.each([
+    ['cc-csc', number + '<input type=password autocomplete="section-pay billing cc-csc">'],
+    ['cvv', '<input type=password name=cvv>'],
+    ['cvc', '<input type=password id=cvc>'],
+    ['ccCvv', '<input type=password name=ccCvv>'],
+    ['short security code', '<input type=password maxlength=3 aria-label="Security code">'],
+    ['securityCode', '<input name="card[number]"><input type=password name=securityCode>'],
+  ])('never offers a masked %s as a password', async (_, fields) => {
+    mount(`<form>${fields}</form>`);
+    fill(document.querySelector('[type=password]'), String(100 + ++n)); // Distinct codes bypass login deduplication.
+    await finish();
+    expect(saves()).toEqual([]);
+  });
+
+  it('saves only the account credentials when signing up during checkout', async () => {
+    const { user, pw } = creds();
+    mount(
+      `<form><input type=email>${number}<input type=password autocomplete=new-password>` +
+        '<input type=password autocomplete=cc-csc value=123></form>',
+    );
+    fill(document.querySelector('[type=email]'), user);
+    fill(document.querySelector('[autocomplete=new-password]'), pw);
+    await finish();
+    expect(saves()).toEqual([{ command: 'save', username: user.trim(), password: pw }]);
+  });
+});
+
+it('remembers the payment context when an SPA removes only the edited security code', async () => {
+  mount('<form><input name=billing_cc_number><input type=password id=securityCode></form>');
+  const code = document.querySelector<HTMLInputElement>('#securityCode')!;
+  code.value = '987';
+  code.dispatchEvent(new Event('input', { bubbles: true }));
+  code.remove();
+  await Promise.resolve();
+  expect(saves()).toEqual([]);
+});
+
 describe('sign-up forms submitted from script', () => {
   const reg =
     '<form><input name=u type=email><input name=p type=password autocomplete=new-password>' +
