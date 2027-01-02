@@ -35,14 +35,21 @@ beforeEach(async () => {
   dispose = render(() => createComponent(Overlay, {}), host);
   await wait();
 });
-afterEach(() => dispose());
+afterEach(() => {
+  dispose();
+  vi.useRealTimers();
+});
+
+function type(field: HTMLInputElement, text: string) {
+  field.value = text;
+  field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+}
 
 async function search(text: string) {
   $('.key')!.click();
   await wait();
   const field = $<HTMLInputElement>('.search-field')!;
-  field.value = text;
-  field.dispatchEvent(new InputEvent('input', { bubbles: true }));
+  type(field, text);
   await wait(220);
   return field;
 }
@@ -69,6 +76,88 @@ it('fills once without remembering', async () => {
   $('.save-later')!.click();
   await wait();
   expect(sent('fill')).toMatchObject([{ query: '1', anySite: true, remember: false }]);
+  expect(sent('remember')).toEqual([]);
+});
+
+it('drops displayed rows and keyboard selection immediately, including during the debounce', async () => {
+  const field = await search('shop');
+  press(field, 'ArrowDown');
+  const old = $('.row')!;
+  expect(field.getAttribute('aria-activedescendant')).toBe('search-1');
+  vi.useFakeTimers();
+  searchReply = { ok: true, rows: [{ id: 'new', name: 'Other' }] };
+  type(field, 'other');
+  expect($('.row')).toBeNull();
+  expect(field.hasAttribute('aria-activedescendant')).toBe(false);
+  expect(field.getAttribute('aria-expanded')).toBe('false');
+  press(field, 'Enter');
+  old.click();
+  expect($('.search-question')).toBeNull();
+  expect(sent('fill')).toEqual([]);
+  await vi.advanceTimersByTimeAsync(180);
+  expect(field.getAttribute('aria-activedescendant')).toBe('search-0');
+  press(field, 'Enter');
+  expect($('.search-question')!.textContent).toContain('Other');
+});
+
+it.each([true, false])('only allows Return on the latest reply (old query answers first: %s)', async (oldFirst) => {
+  const field = await search('shop');
+  vi.useFakeTimers();
+  let a!: (reply: Reply) => void;
+  let b!: (reply: Reply) => void;
+  send.mockImplementationOnce(() => new Promise((done) => { a = done; }))
+      .mockImplementationOnce(() => new Promise((done) => { b = done; }));
+  type(field, 'alpha');
+  await vi.advanceTimersByTimeAsync(180);
+  type(field, 'beta');
+  await vi.advanceTimersByTimeAsync(180);
+  const alpha = { ok: true, rows: [{ id: 'a', name: 'Alpha' }] };
+  const beta = { ok: true, rows: [{ id: 'b', name: 'Beta' }] };
+  if (oldFirst) a(alpha);
+  await vi.advanceTimersByTimeAsync(0);
+  press(field, 'Enter');
+  expect($('.row')).toBeNull();
+  expect($('.search-question')).toBeNull();
+  b(beta);
+  await vi.advanceTimersByTimeAsync(0);
+  if (!oldFirst) a(alpha);
+  await vi.advanceTimersByTimeAsync(0);
+  press(field, 'Enter');
+  expect($('.search-question')!.textContent).toContain('Beta');
+  $('.save-later')!.click();
+  expect(sent('fill')).toMatchObject([{ query: 'b' }]);
+});
+
+it('clearing the field invalidates an outstanding error', async () => {
+  const field = await search('shop');
+  vi.useFakeTimers();
+  let answer!: (reply: Reply) => void;
+  send.mockImplementationOnce(() => new Promise((done) => { answer = done; }));
+  type(field, 'old');
+  await vi.advanceTimersByTimeAsync(180);
+  type(field, '   ');
+  answer({ ok: false, code: 'vault_locked' });
+  await vi.advanceTimersByTimeAsync(200);
+  press(field, 'Enter');
+  expect($('.search-field')).toBe(field);
+  expect($('.row')).toBeNull();
+  expect($('.search-question')).toBeNull();
+  expect(sent('search').map((r) => r.query)).toEqual(['shop', 'old']);
+});
+
+it('only offers a password when a passkey search result can fill one', async () => {
+  searchReply = { ok: true, rows: [
+    { id: 'one', name: 'Shop', passkey: true, hasPassword: false },
+    { id: 'legacy', name: 'Shop', passkey: true },
+    { id: 'both', name: 'Shop', passkey: true, hasPassword: true },
+  ] };
+  const field = await search('shop');
+  expect(host.querySelectorAll('.row')).toHaveLength(1);
+  expect($('.row')!.textContent).toContain('Fill password');
+  press(field, 'Enter');
+  $('.save-later')!.click();
+  await wait();
+  expect(sent('fill')).toMatchObject([{ query: 'both', anySite: true, remember: false }]);
   expect(sent('remember')).toEqual([]);
 });
 

@@ -5,7 +5,7 @@ import { replyErrorMessage } from '../../lib/bridge-status';
 import { fillOtp, generateTargets, isPaymentField, isRTL, otpTargets, passwordFields, setValue, usernameFor, visible } from '../../lib/dom';
 import { t } from '../../lib/i18n';
 import { iconPosition, menuLeft, menuVertical } from '../../lib/overlay-layout';
-import type { Row } from '../../lib/protocol';
+import { canFillPassword, type Row } from '../../lib/protocol';
 import { send } from '../../lib/send';
 import { findProviderButtons, providerName } from '../../lib/sign-in-with';
 import { AppMark } from './AppMark';
@@ -61,10 +61,7 @@ const SEARCH_HEIGHT = 252; // fixed, so the search field stays put while results
 const MENU_WIDTH = 332;
 const CODE_MENU_WIDTH = 392; // a code field's rows also hold the code and its ring, so the username needs more room
 
-/** Rows are shown in two groups when a site has both logins with a passkey and logins without. */
-const groupOf = (row: Row) => (row.passkey ? 'passkeys' : 'passwords');
-const groupLabel = (group: ReturnType<typeof groupOf>) =>
-  group === 'passkeys' ? t('overlay.passkeys') : t('overlay.passwords');
+const PASSKEY_HINT_HEIGHT = 46;
 
 /** `pw`: the password field of a login form. `otp`: the field, or row of one-digit boxes, for a one-time code. */
 type Target = { field: HTMLInputElement; pw?: HTMLInputElement; otp?: HTMLInputElement[] };
@@ -79,6 +76,9 @@ type Menu = {
   note: string;
   /** `vault_locked`: the note is a control that asks the app to show the unlock window again. */
   noteCode?: string;
+  /** A passkey for this site can be chosen in macOS AutoFill, outside this menu. */
+  passkeys?: boolean;
+  offerSearch?: boolean;
   at: number;
   /** The person asked to see codes (icon or shortcut), so rolled-over codes are fetched again without asking. */
   revealed: boolean;
@@ -130,7 +130,7 @@ export default function Overlay() {
     const m = menu();
     if (!m || refreshing) return;
     refreshing = true;
-    const reply = await send({ command: 'match', codes: true, reveal: true, silent: true });
+    const reply = await send({ command: 'match', includePasskeys: true, codes: true, reveal: true, silent: true });
     refreshing = false;
     const now = menu();
     if (!now || now.target.field !== m.target.field || !reply.ok) return;
@@ -208,8 +208,8 @@ export default function Overlay() {
   const menuHeight = (m: Menu) => {
     if (m.state === 'search') return SEARCH_HEIGHT;
     const shown = m.state === 'rows' ? Math.min(m.rows.length, MAX_ROWS) : 1;
-    const groups = m.state === 'rows' && new Set(m.rows.map(groupOf)).size > 1 && !m.target.otp ? 2 : 0;
-    return shown * ROW_HEIGHT + groups * 24 + 12 + (m.auto && m.state === 'rows' ? HINT_HEIGHT : 0);
+    const guidance = m.state === 'rows' && m.passkeys ? PASSKEY_HINT_HEIGHT : 0;
+    return shown * ROW_HEIGHT + guidance + (m.offerSearch ? 40 : 0) + 12 + (m.auto && m.state === 'rows' ? HINT_HEIGHT : 0);
   };
 
   /** Where the menu sits: prefer above the field (system AutoFill owns the space below); kept inside the window. */
@@ -248,7 +248,8 @@ export default function Overlay() {
     // Digits only when asked for: a field that merely took focus gets names and countdowns, never the code.
     const reply = await send({
       command: 'match',
-      codes: !!target.otp && !auto,
+      includePasskeys: true,
+      codes: !!target.otp,
       // Icon / shortcut: the person asked. `reveal` also survives an older `tw` that drops `foreground`.
       reveal: !auto,
       ...(auto ? { silent: true } : { foreground: true }),
@@ -265,22 +266,24 @@ export default function Overlay() {
         noteCode: reply.code,
       });
     }
-    // A code field only offers the logins that have a code.
-    const found = target.otp ? (reply.rows ?? []).filter((row) => row.totpPeriod) : (reply.rows ?? []);
-    // Two groups only when a site has both kinds; each keeps the app's order (exact address, then most recently filled).
-    const mixed = !target.otp && found.some((row) => row.passkey) && found.some((row) => !row.passkey);
-    const rows = mixed ? [...found.filter((r) => r.passkey), ...found.filter((r) => !r.passkey)] : found;
+    // Keep the app's ranking and navigate only actions this field can actually use.
+    const found = reply.rows ?? [];
+    const passkeys = !target.otp && found.some((r) => r.passkey);
+    const rows = found.filter((r) => target.otp ? r.totpPeriod : r.provider || canFillPassword(r));
     if (!rows.length) {
       if (auto) return;
+      // Keep focus on the site's field so the system's AutoFill picker remains available.
+      if (passkeys) return setMenu({ ...base, state: 'note', note: t('overlay.usePasskey'), offerSearch: reply.canSearch });
       const none = target.otp ? t('overlay.noOtpLogin') : t('overlay.noLogins');
       return setMenu({ ...base, state: reply.canSearch ? 'search' : 'note', note: none });
     }
     const only = rows.length === 1 ? rows[0] : undefined;
-    if (mode === 'direct' && only) return choose(only, target);
+    // A passkey and a password are different sign-in choices, even if they share one vault item.
+    if (mode === 'direct' && only && !passkeys) return choose(only, target);
     setActive(auto ? -1 : 0); // a menu that opened by itself highlights nothing until the mouse or an arrow key does
     navigated = !auto;
     autoOpened = auto;
-    setMenu({ ...base, state: 'rows', rows, note: '', at: Date.now() });
+    setMenu({ ...base, state: 'rows', rows, passkeys, note: '', at: Date.now() });
   }
 
   /**
@@ -325,7 +328,7 @@ export default function Overlay() {
     close();
     if (isPaymentField(target.field)) return;
     // A "Sign in with Google" login: press the page's own button; the password is not involved.
-    if (row.provider) {
+    if (!target.otp && row.provider) {
       const button = findProviderButtons().find((b) => b.provider === row.provider)?.el;
       if (button) return void (button as HTMLElement).click();
       return setMenu({
@@ -338,6 +341,7 @@ export default function Overlay() {
         revealed: true,
       });
     }
+    if (!target.otp && !canFillPassword(row)) return;
     // Only the login's own form can receive its code. A checkout can have a separate verification step.
     const loginCode = () => otpTargets().find(([first]) => first?.form === target.field.form);
     const copyTotp = shouldRequestTotpCopy(!!target.otp || !!loginCode());
@@ -345,16 +349,18 @@ export default function Overlay() {
       command: 'fill',
       query: row.id,
       copyTotp,
+      ...(target.otp && { codes: true }),
       ...(searched && { anySite: true, remember: searched.remember }),
     });
     if (!filled.ok) {
-      if (filled.code === 'vault_locked') {
+      // A context menu can predate a change to the item in the vault.
+      if (filled.code === 'vault_locked' || filled.code === 'passkey_autofill' || filled.code === 'login_unavailable') {
         setMenu({
           target,
           auto: false,
           state: 'note',
           rows: [],
-          note: replyErrorMessage(filled),
+          note: filled.code === 'passkey_autofill' ? t('overlay.usePasskey') : replyErrorMessage(filled),
           noteCode: filled.code,
           at: Date.now(),
           revealed: true,
@@ -412,7 +418,7 @@ export default function Overlay() {
       const m = menu();
       if (!m) return;
       if (e.key === 'Escape') {
-        if (m.state === 'search') m.target.field.focus(); // the search field had it
+        if (m.state === 'search' || m.offerSearch) m.target.field.focus();
         return void close();
       }
       if (m.state !== 'rows') return;
@@ -438,11 +444,13 @@ export default function Overlay() {
     };
     // Frames with nothing to fill stay quiet, so the background can ask every frame of the tab.
     const asked = (message: unknown, _sender: unknown, reply: (value: unknown) => void) => {
-      const m = message as { trigger?: string; row?: string; ask?: string } | null;
+      const m = message as { trigger?: string; row?: string; ask?: string; note?: string } | null;
       if (m?.ask === 'url') {
         if (window === window.top) reply(location.href); // the right-click menu is built for the page's own address
       } else if (m?.trigger === 'fill') {
         trigger(m.row);
+      } else if (m?.trigger === 'login-unavailable' && m.note) {
+        flash(m.note);
       }
       return false;
     };
@@ -546,9 +554,8 @@ export default function Overlay() {
             for (const r of m().rows) (seen.has(r.name) ? twice : seen).add(r.name);
             return twice;
           };
-          const mixed = () => !m().target.otp && new Set(m().rows.map(groupOf)).size > 1;
           return (
-            <div class="menu" role={m().state === 'search' ? 'dialog' : 'menu'} aria-label={t('overlay.fillWithTriwarden')} style={menuStyle(m())} data-rtl={isRTL(m().target.field)} data-above={menuAbove(m())}>
+            <div class="menu" role={m().state === 'search' ? 'dialog' : m().offerSearch ? 'group' : 'menu'} aria-label={t('overlay.fillWithTriwarden')} style={menuStyle(m())} data-rtl={isRTL(m().target.field)} data-above={menuAbove(m())}>
               <Show
                 when={m().state === 'rows'}
                 fallback={
@@ -556,9 +563,22 @@ export default function Overlay() {
                     when={m().noteCode === 'vault_locked'}
                     fallback={
                       <>
-                        <div class="note" dir="auto">
+                        <div class="note" role="status" dir="auto">
                           {m().note}
                         </div>
+                        <Show when={m().offerSearch}>
+                          <button
+                            class="note note-action search-all"
+                            type="button"
+                            on:click={() => setMenu({ ...m(), state: 'search', offerSearch: false })}
+                          >
+                            <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
+                              <circle cx="6.5" cy="6.5" r="4.75" />
+                              <path d="m10 10 4 4" stroke-linecap="round" />
+                            </svg>
+                            {t('overlay.searchAll')}
+                          </button>
+                        </Show>
                         <Show when={m().state === 'search'}>
                           <SearchPanel
                             codes={!!m().target.otp}
@@ -587,50 +607,51 @@ export default function Overlay() {
                 <div class="list">
                   <For each={m().rows}>
                     {(row, i) => (
-                      <>
-                        <Show when={mixed() && (i() === 0 || groupOf(m().rows[i() - 1]!) !== groupOf(row))}>
-                          <div class="group">{groupLabel(groupOf(row))}</div>
-                        </Show>
-                        <div
-                          class="row"
-                          role="menuitem"
-                          data-active={i() === active()}
-                          onMouseEnter={() => setActive(i())}
-                          on:mousedown={(e) => e.preventDefault()}
-                          on:click={() => choose(row, m().target)}
-                        >
-                          <Avatar row={row} />
-                          <span class="text">
-                            {/* Names and usernames can be in any script: each takes its own direction. */}
-                            <span class="name" dir="auto">
-                              {row.provider
-                                ? t('overlay.signInWith', providerName(row.provider))
-                                : dupes().has(row.name) && row.detail
-                                  ? row.detail
-                                  : row.name}
-                            </span>
-                            <Show when={row.provider ? row.detail : dupes().has(row.name) ? row.name : row.detail}>
-                              {(sub) => (
-                                <span class="detail" dir="auto">
-                                  {sub()}
-                                </span>
-                              )}
-                            </Show>
+                      <div
+                        class="row"
+                        role="menuitem"
+                        data-active={i() === active()}
+                        onMouseEnter={() => setActive(i())}
+                        on:mousedown={(e) => e.preventDefault()}
+                        on:click={() => choose(row, m().target)}
+                      >
+                        <Avatar row={row} />
+                        <span class="text">
+                          {/* Names and usernames can be in any script: each takes its own direction. */}
+                          <span class="name" dir="auto">
+                            {row.provider && !m().target.otp
+                              ? t('overlay.signInWith', providerName(row.provider))
+                              : dupes().has(row.name) && row.detail
+                                ? row.detail
+                                : row.name}
                           </span>
-                          {/* The code and its countdown belong to a code field only. */}
-                          <Show when={m().target.otp && row.totpPeriod}>
-                            {(period) => (
-                              <>
-                                <Code code={row.code} urgent={secondsLeft(period(), now()) <= 5} />
-                                <Ring period={period()} now={now()} />
-                              </>
+                          <Show when={row.provider && !m().target.otp ? row.detail : dupes().has(row.name) ? row.name : row.detail}>
+                            {(sub) => (
+                              <span class="detail" dir="auto">
+                                {sub()}
+                              </span>
                             )}
                           </Show>
-                        </div>
-                      </>
+                        </span>
+                        <Show when={m().passkeys && canFillPassword(row)}>
+                          <span class="fill-password">{t('gen.fillPassword')}</span>
+                        </Show>
+                        {/* The code and its countdown belong to a code field only. */}
+                        <Show when={m().target.otp && row.totpPeriod}>
+                          {(period) => (
+                            <>
+                              <Code code={row.code} urgent={secondsLeft(period(), now()) <= 5} />
+                              <Ring period={period()} now={now()} />
+                            </>
+                          )}
+                        </Show>
+                      </div>
                     )}
                   </For>
                 </div>
+                <Show when={m().passkeys}>
+                  <div class="passkey-hint" role="note">{t('overlay.usePasskey')}</div>
+                </Show>
                 <Show when={m().auto}>
                   <div class="hint">
                     <kbd>↑</kbd>

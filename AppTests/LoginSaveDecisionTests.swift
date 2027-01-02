@@ -230,4 +230,82 @@ final class LoginSaveDecisionTests: XCTestCase {
         XCTAssertEqual(found("  "), [])
         XCTAssertEqual(found("amazon", code: true), [], "A code field wants logins with a code")
     }
+
+    func testCorrectedRetryRetiresOnlyTheStaleUpdateInItsTabAndAccount() {
+        var first = login("shared", user: "alex", password: "stored")
+        first.accountId = "work"
+        var other = login("shared", user: "alex", password: "different")
+        other.accountId = "personal"
+        let tab = UUID()
+        let site = "www.amazon.com"
+        let items = [first, other]
+        func pending(_ item: VaultItem, scope: UUID? = nil, host: String = "www.amazon.com", user: String = "alex") -> PendingLoginSave {
+            PendingLoginSave(host: host, scheme: "https", username: user, password: "typo",
+                             saveScope: scope, targets: [LoginUpdateTarget(item)], accountID: item.accountId)
+        }
+        let typo = pending(first, scope: tab)
+        let elsewhere = [pending(first, scope: UUID()), pending(first, scope: tab, host: "example.org"),
+                         pending(first, scope: tab, user: "bob"), pending(other, scope: tab), pending(first)]
+        var queue = [typo] + elsewhere
+        XCTAssertEqual(decide(user: "alex", "stored", in: items), .unchanged)
+        let removed = queue.retireCorrectedLogin(host: site, username: "ALEX", password: "stored", scope: tab, items: items)
+        XCTAssertEqual(removed, [typo.id])
+        XCTAssertEqual(queue, elsewhere)
+        XCTAssertFalse(queue.contains { $0.id == typo.id })
+        XCTAssertEqual(queue.retireCorrectedLogin(host: site, username: "alex", password: "stored", scope: nil, items: items),
+                       [elsewhere.last!.id])
+    }
+
+    func testPasswordOnlyRetryRetiresTheNamedOfferForOnlyOneMatchingLogin() {
+        let site = "www.amazon.com"
+        let tab = UUID()
+        var alex = login("shared", user: "alex", password: "stored")
+        alex.accountId = "work"
+        var other = login("shared", user: "alex", password: "different")
+        other.accountId = "personal"
+        let bob = login("second", user: "bob", password: "unrelated")
+        let sibling = login("shop", user: "alex", password: "stored", site: "https://login.amazon.com")
+        let items = [alex, other, bob, sibling]
+        func offer(_ item: VaultItem, scope: UUID) -> PendingLoginSave {
+            PendingLoginSave(host: site, scheme: "https", username: item.username ?? "", password: "typo",
+                             saveScope: scope, targets: [LoginUpdateTarget(item)], accountID: item.accountId)
+        }
+        let typo = offer(alex, scope: tab)
+        let elsewhere = [offer(other, scope: tab), offer(bob, scope: tab), offer(alex, scope: UUID())]
+        var queue = [typo] + elsewhere
+        XCTAssertEqual(decide("stored", in: items), .unchanged)
+        XCTAssertEqual(queue.retireCorrectedLogin(host: site, username: "", password: "stored", scope: tab, items: items),
+                       [typo.id])
+        XCTAssertEqual(queue, elsewhere)
+    }
+
+    func testPasswordOnlyRetryDoesNotGuessBetweenSavedLogins() {
+        let site = "www.amazon.com"
+        let tab = UUID()
+        let alex = login("first", user: "alex", password: "shared")
+        let bob = login("second", user: "bob", password: "shared")
+        let typo = PendingLoginSave(host: site, scheme: "https", username: "alex", password: "typo",
+                                    saveScope: tab, targets: [LoginUpdateTarget(alex)], accountID: alex.accountId)
+        var queue = [typo]
+        XCTAssertEqual(decide("shared", in: [alex, bob]), .unchanged)
+        XCTAssertTrue(queue.retireCorrectedLogin(host: site, username: "", password: "shared", scope: tab,
+                                                 items: [alex, bob]).isEmpty)
+        XCTAssertEqual(queue, [typo])
+    }
+
+    func testCorrectedRetryKeepsExplicitOtherTargetAndInFlightSave() {
+        let first = login("first", user: "alex", password: "stored")
+        let second = login("second", user: "alex", password: "other")
+        let items = [first, second]
+        let site = "www.amazon.com"
+        var selected = PendingLoginSave(host: site, scheme: "https", username: "alex", password: "typo",
+                                        targets: items.map(LoginUpdateTarget.init), accountID: "work")
+        selected.loginChoice = selected.choiceID(1)
+        var busy = PendingLoginSave(host: site, scheme: "https", username: "alex", password: "typo",
+                                    targets: [LoginUpdateTarget(first)], accountID: "work")
+        busy.isSaving = true
+        var queue = [selected, busy]
+        XCTAssertEqual(queue.retireCorrectedLogin(host: site, username: "alex", password: "stored", scope: nil, items: items), [])
+        XCTAssertEqual(queue, [selected, busy])
+    }
 }

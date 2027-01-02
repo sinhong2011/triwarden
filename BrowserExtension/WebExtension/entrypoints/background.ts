@@ -5,7 +5,7 @@ import { replyErrorMessage } from '../lib/bridge-status';
 import { t } from '../lib/i18n';
 import { cardActions, cardLabel, cardRequest, type CardMenu, type CardPick } from '../lib/card-requests';
 import { relayFrame } from '../lib/card-frame-bridge';
-import { CARD_COMMANDS, COMMANDS, type CardAction, type Reply } from '../lib/protocol';
+import { canFillPassword, CARD_COMMANDS, COMMANDS, type CardAction, type Reply, type Row } from '../lib/protocol';
 import { vaultFillInOverlay } from '../lib/runtime';
 import { arrive, idpSite, isProvider, providerFromUrl, stage, take, visit, type Attempt } from '../lib/sign-in-with';
 
@@ -36,6 +36,29 @@ async function setSaveTab(tab: number, url: string | null): Promise<void> {
   } catch {
     // Kept in memory only.
   }
+}
+
+// One opaque ID per tab, including its frames and redirects. Never accept an
+// ID from a content script or reuse a tab number after the browser restarts.
+const saveScopes = new Map<number, Promise<string>>();
+const scopeKey = (tab: number) => `saveScope.${tab}`;
+function saveScope(tab: number): Promise<string> {
+  const previous = saveScopes.get(tab);
+  if (previous) return previous;
+  const current = (async () => {
+    const key = scopeKey(tab);
+    const id = crypto.randomUUID();
+    try {
+      const saved = (await browser.storage.session.get(key))[key];
+      if (typeof saved === 'string') return saved;
+      await browser.storage.session.set({ [key]: id });
+    } catch {
+      // Safari versions without session storage retain it for this worker.
+    }
+    return id;
+  })();
+  saveScopes.set(tab, current);
+  return current;
 }
 
 /** The top frame's address. Asked of the page itself: the `tabs` permission (every tab's address) is not needed. */
@@ -127,7 +150,15 @@ export default defineBackground(() => {
     if (id != null) await browser.tabs.sendMessage(id, { trigger: 'fill' }).catch(() => {});
   });
 
-  browser.tabs.onRemoved.addListener((tab) => void setSaveTab(tab, null));
+  browser.tabs.onRemoved.addListener((tab) => {
+    const current = saveScopes.get(tab);
+    saveScopes.delete(tab);
+    void queued(async () => {
+      await current;
+      await setSaveTab(tab, null);
+      try { await browser.storage.session.remove(scopeKey(tab)); } catch { /* memory only */ }
+    });
+  });
 
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tab = sender.tab?.id;
@@ -168,16 +199,23 @@ export default defineBackground(() => {
       let url = message.command === 'pending' ? ((await saveTabs())[tab] ?? own) : own;
       // Returning from a provider usually lands on a callback address carrying a one-time code: only the site goes on.
       if (message.command === 'save' && message.provider && url) url = `${new URL(url).origin}/`;
-      const reply = (await Promise.resolve(browser.runtime.sendNativeMessage(HOST, { ...message, url }))) as
+      const scope = message.command === 'save' || message.command === 'pending' ? await saveScope(tab) : undefined;
+      const reply = (await Promise.resolve(browser.runtime.sendNativeMessage(HOST, { ...message, url, saveScope: scope }))) as
         | Reply
         | undefined;
       sendResponse(reply ?? { ok: false, error: t('noAnswer') });
       if (message.command === 'save' && reply?.value === 'pending' && own) {
         // A login now waits to be saved: the tab's top frame shows the card, whichever frame typed it.
-        await setSaveTab(tab, own);
+        await queued(() => setSaveTab(tab, own));
         browser.tabs.sendMessage(tab, { trigger: 'saves' }, { frameId: 0 }).catch(() => {});
+      } else if (message.command === 'save' && reply?.ok && reply.value === 'unchanged') {
+        // The user corrected a typo. Re-read this tab's remaining offers so
+        // a still-open card cannot submit the previous attempt.
+        if ((await saveTabs())[tab]) browser.tabs.sendMessage(tab, { trigger: 'saves' }, { frameId: 0 }).catch(() => {});
       } else if (message.command === 'pending' && !message.query && reply?.ok && !reply.rows?.length) {
-        await setSaveTab(tab, null); // nothing waits any more (answered here or in the app)
+        await queued(async () => {
+          if ((await saveTabs())[tab] === url) await setSaveTab(tab, null);
+        });
       }
     })()
       .catch((error: unknown) =>
@@ -187,13 +225,11 @@ export default defineBackground(() => {
   });
 });
 
-type Login = { id: string; label: string; totp: boolean };
-
 const actionDefs = [
-  { id: 'fill', titleKey: 'ctx.autofill', field: undefined, needsCode: false },
-  { id: 'username', titleKey: 'ctx.copyUsername', field: 'username', needsCode: false },
-  { id: 'password', titleKey: 'ctx.copyPassword', field: 'password', needsCode: false },
-  { id: 'totp', titleKey: 'ctx.copyTotp', field: 'totp', needsCode: true },
+  { id: 'fill', titleKey: 'ctx.autofill', field: undefined, accepts: canFillPassword },
+  { id: 'username', titleKey: 'ctx.copyUsername', field: 'username', accepts: (row: Row) => !!row.detail },
+  { id: 'password', titleKey: 'ctx.copyPassword', field: 'password', accepts: canFillPassword },
+  { id: 'totp', titleKey: 'ctx.copyTotp', field: 'totp', accepts: (row: Row) => !!row.totpPeriod },
 ] as const;
 
 function setUpContextMenu() {
@@ -212,12 +248,14 @@ function setUpContextMenu() {
       browser.tabs.sendMessage(tabId, { ask: 'cardMenu' }, { frameId: 0 }).catch(() => null) as Promise<CardMenu | null>,
     ]);
     if (mine !== generation) return;
-    let logins: Login[] = [];
+    let logins: Row[] = [];
     let problem = '';
     if (url) {
       try {
-        const reply = (await browser.runtime.sendNativeMessage(HOST, { command: 'match', url, silent: true })) as Reply | undefined;
-        if (reply?.ok) logins = (reply.rows ?? []).filter((r) => !r.provider).map((r) => ({ id: r.id, label: label(r), totp: !!r.totpPeriod }));
+        const reply = (await browser.runtime.sendNativeMessage(HOST, {
+          command: 'match', url, includePasskeys: true, includeCodeOnly: true, silent: true,
+        })) as Reply | undefined;
+        if (reply?.ok) logins = (reply.rows ?? []).filter((r) => !r.provider);
         else problem = replyErrorMessage(reply);
       } catch (error) {
         problem = String((error as Error)?.message ?? error);
@@ -250,14 +288,18 @@ function setUpContextMenu() {
       empty('root', problem ? problem.slice(0, 60) : t('overlay.noLoginsShort'));
       return;
     }
+    const passkeys = logins.some((row) => row.passkey);
     for (const action of actionDefs) {
-      const rows = action.needsCode ? logins.filter((l) => l.totp) : logins;
-      browser.contextMenus.create({ id: action.id, parentId: 'root', title: t(action.titleKey), contexts: ['all'] });
+      const rows = logins.filter(action.accepts);
+      if (!rows.length && (passkeys || action.id !== 'totp')) continue;
+      const title = t(passkeys && action.id === 'fill' ? 'gen.fillPassword' : action.titleKey);
+      browser.contextMenus.create({ id: action.id, parentId: 'root', title, contexts: ['all'] });
       if (!rows.length) empty(action.id, t('overlay.noLoginHasCode'));
       for (const login of rows) {
-        browser.contextMenus.create({ id: `${action.id}:${login.id}`, parentId: action.id, title: login.label, contexts: ['all'] });
+        browser.contextMenus.create({ id: `${action.id}:${login.id}`, parentId: action.id, title: label(login), contexts: ['all'] });
       }
     }
+    if (passkeys) empty('root', t('overlay.usePasskey'));
   }
 
   const schedule = () => {
@@ -299,9 +341,15 @@ function setUpContextMenu() {
     }
     // Copying is the app's job: the value goes to the clipboard from there and never passes through the extension.
     const url = info.pageUrl ?? tab.url;
-    void Promise.resolve(browser.runtime.sendNativeMessage(HOST, { command: 'copy', query: loginId, field: action.field, url })).catch(
-      () => {},
-    );
+    const tabId = tab.id;
+    void Promise.resolve(browser.runtime.sendNativeMessage(HOST, { command: 'copy', query: loginId, field: action.field, url }))
+      .then((answer) => {
+        const reply = answer as Reply | undefined;
+        if (reply?.code === 'login_unavailable') {
+          schedule();
+          return browser.tabs.sendMessage(tabId, { trigger: 'login-unavailable', note: replyErrorMessage(reply) }, { frameId: 0 });
+        }
+      }).catch(() => {});
   });
   return schedule;
 }

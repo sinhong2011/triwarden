@@ -1,6 +1,6 @@
 import { createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 import { t } from '../../lib/i18n';
-import type { Reply, Row } from '../../lib/protocol';
+import { canFillPassword, type Reply, type Row } from '../../lib/protocol';
 import { send } from '../../lib/send';
 import { Avatar } from './Avatar';
 
@@ -25,16 +25,20 @@ export default function SearchPanel(props: {
   });
 
   function type(text: string) {
-    setQuery(text);
     clearTimeout(timer);
     const mine = ++asking;
-    if (!text.trim()) return void setRows(null);
+    // Neither Return nor a click may confirm a row from the previous query
+    // while the new query is debounced or waiting for the vault.
+    setRows(null);
+    setActive(0);
+    setPicked(null);
+    setQuery(text);
+    if (!text.trim()) return;
     timer = window.setTimeout(async () => {
       const reply = await send({ command: 'search', query: text.trim(), codes: props.codes });
       if (mine !== asking) return;
       if (!reply.ok) return props.onError(reply);
-      setActive(0);
-      setRows(reply.rows ?? []);
+      setRows((reply.rows ?? []).filter((row) => props.codes ? row.totpPeriod : canFillPassword(row)));
     }, 180);
   }
 
@@ -81,7 +85,7 @@ export default function SearchPanel(props: {
               when={rows()?.length}
               fallback={
                 <div class="note" role="status" dir="auto">
-                  {rows() ? t('overlay.searchNone') : t('overlay.searchHint')}
+                  {rows() ? t('overlay.searchNone') : query().trim() ? t('overlay.lookingForLogins') : t('overlay.searchHint')}
                 </div>
               }
             >
@@ -96,7 +100,7 @@ export default function SearchPanel(props: {
                       data-active={i() === active()}
                       onMouseEnter={() => setActive(i())}
                       on:mousedown={(e) => e.preventDefault()}
-                      on:click={() => setPicked(row)}
+                      on:click={() => { if (rows()?.[i()] === row) setPicked(row); }}
                     >
                       <Avatar row={row} />
                       <span class="text">
@@ -109,6 +113,9 @@ export default function SearchPanel(props: {
                           </span>
                         </Show>
                       </span>
+                      <Show when={!props.codes && row.passkey}>
+                        <span class="fill-password">{t('gen.fillPassword')}</span>
+                      </Show>
                     </div>
                   )}
                 </For>
@@ -120,6 +127,9 @@ export default function SearchPanel(props: {
         {(row) => (
           <>
             <div class="search-pick" role="status">
+              <Show when={!props.codes && row().passkey}>
+                <div class="detail">{t('gen.fillPassword')}</div>
+              </Show>
               <div class="search-question" dir="auto">
                 {t('overlay.notSavedFor', [row().name, location.hostname])}
               </div>
