@@ -61,7 +61,11 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     public var separator: String?
     public var capitalize: Bool?
     public var includeNumber: Bool?
-    /// `match`: also return each login's current one-time code. Only a code field asks for this.
+    /// `match`: the extension can explain how to use passwordless passkeys via macOS AutoFill.
+    public var includePasskeys: Bool?
+    /// `match`: include code-only entries in the context menu's copy actions, without revealing digits.
+    public var includeCodeOnly: Bool?
+    /// `match` / `search`: only logins with a code. `fill`: only fill a one-time code.
     public var codes: Bool?
     /// `match`: the person asked (clicked the icon, pressed the shortcut). A field that merely took focus does not
     /// set this. With `codes`, this also returns the digits.
@@ -99,6 +103,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     /// `save`: the old password, when the page was a change-password form (current, new, confirm). It names the login
     /// to update, since those forms rarely show a username.
     public var currentPassword: String?
+    /// Opaque browser tab identity for save retries and pending cards, never a vault ID.
+    public var saveScope: UUID?
 
     public init(command: Command, query: String? = nil, field: String? = nil, length: Int? = nil,
                 uppercase: Bool? = nil, lowercase: Bool? = nil, digits: Bool? = nil, symbols: Bool? = nil,
@@ -108,7 +114,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
                 reveal: Bool? = nil, foreground: Bool? = nil, silent: Bool? = nil, copyTotp: Bool? = nil,
                 origin: String? = nil, browser: String? = nil, account: String? = nil, provider: String? = nil,
                 currentPassword: String? = nil, anySite: Bool? = nil, remember: Bool? = nil, folder: String? = nil,
-                loginChoice: String? = nil, checkout: String? = nil, cardOrigins: [String]? = nil) {
+                loginChoice: String? = nil, checkout: String? = nil, cardOrigins: [String]? = nil,
+                includePasskeys: Bool? = nil, saveScope: UUID? = nil, includeCodeOnly: Bool? = nil) {
         self.command = command; self.query = query; self.field = field; self.length = length
         self.uppercase = uppercase; self.lowercase = lowercase; self.digits = digits; self.symbols = symbols
         self.avoidAmbiguous = avoidAmbiguous; self.minNumbers = minNumbers; self.minSpecial = minSpecial
@@ -121,6 +128,9 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         self.loginChoice = loginChoice
         self.checkout = checkout
         self.cardOrigins = cardOrigins
+        self.includePasskeys = includePasskeys
+        self.includeCodeOnly = includeCodeOnly
+        self.saveScope = saveScope
     }
 }
 
@@ -139,8 +149,10 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         /// `match`: the login's address is exactly this site, not a parent domain or subdomain. Rows come sorted with
         /// these first, then the ones filled most recently.
         public var exact: Bool?
-        /// `match`: the login also holds a passkey for the site.
+        /// `match` / `search`: the login holds a passkey. Only macOS AutoFill can use it.
         public var passkey: Bool?
+        /// Whether there is a separate password to fill. Older apps omit this flag.
+        public var hasPassword: Bool?
         /// `pending`: the destination label when there is a choice. Never use it as an identifier.
         public var account: String?
         /// `pending`: the destination account and any folder retained after a failed save. Folder names
@@ -153,10 +165,12 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         /// `match` / `pending`: a "Sign in with" login — the provider (`google`, `apple`, …) used instead of a password.
         public var provider: String?
         public init(id: String, name: String, detail: String, totpPeriod: Int? = nil, icon: String? = nil,
-                    code: String? = nil, exact: Bool? = nil, passkey: Bool? = nil, account: String? = nil,
+                    code: String? = nil, exact: Bool? = nil, passkey: Bool? = nil, hasPassword: Bool? = nil,
+                    account: String? = nil,
                     provider: String? = nil, accountID: String? = nil, folderID: String? = nil) {
             self.id = id; self.name = name; self.detail = detail; self.totpPeriod = totpPeriod; self.icon = icon
             self.code = code; self.exact = exact; self.passkey = passkey; self.account = account; self.provider = provider
+            self.hasPassword = hasPassword
             self.accountID = accountID; self.folderID = folderID
         }
     }

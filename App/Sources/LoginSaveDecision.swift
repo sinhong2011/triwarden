@@ -42,15 +42,22 @@ struct LoginUpdateTarget: Equatable, Sendable {
 
 /// The rules behind the browser's Save / Update offers, apart from the bridge so they can be tested on their own.
 enum LoginSaveRules {
+    /// A code field needs a usable code, regardless of how the person signs in.
+    /// The right-click menu offers both login actions and one-time code copying.
+    enum Purpose { case signIn, code, contextMenu }
+
     /// Logins for `host`: by each website's match detection (see `EquivalentDomains.matcher`).
     /// `equivalents`: sites that share sign-ins (the account's groups in Settings), so a google.com login also
     /// belongs on youtube.com.
-    static func logins(for host: String, page: URL? = nil, in items: [VaultItem], equivalents: EquivalentDomains = .none) -> [VaultItem] {
+    static func logins(for host: String, page: URL? = nil, in items: [VaultItem], equivalents: EquivalentDomains = .none,
+                       includePasskeys: Bool = false, purpose: Purpose = .signIn) -> [VaultItem] {
         guard !host.isEmpty else { return [] }
         let matches = equivalents.matcher(for: host, page: page)
         return items.filter { item in
-            guard !item.isDeleted, !item.isArchived, item.kind == .login,
-                  item.password != nil || item.signInProvider != nil else { return false }
+            guard !item.isDeleted, !item.isArchived, item.kind == .login else { return false }
+            if purpose == .code { return item.totp != nil && matches(item) }
+            guard item.hasBrowserPassword || (includePasskeys && item.hasPasskey) || item.signInProvider != nil ||
+                  (purpose == .contextMenu && item.totp != nil) else { return false }
             return matches(item)
         }
     }
@@ -62,7 +69,7 @@ enum LoginSaveRules {
         guard !words.isEmpty else { return [] }
         let found = items.filter { item in
             guard !item.isDeleted, !item.isArchived, item.kind == .login,
-                  withCode ? item.totp != nil : item.password != nil else { return false }
+                  withCode ? item.totp != nil : item.hasBrowserPassword else { return false }
             let texts = [item.name, item.username ?? ""] + item.websites
             return words.allSatisfy { word in texts.contains { $0.localizedStandardContains(word) } }
         }
@@ -74,20 +81,26 @@ enum LoginSaveRules {
         }.prefix(limit))
     }
 
+    /// Suggestions may include a sibling domain. Only this site's logins
+    /// can be updated here, or identify a retry that omits the username.
+    fileprivate static func updateCandidates(for host: String, among suggestions: [VaultItem]) -> [VaultItem] {
+        suggestions.filter { item in
+            item.hasBrowserPassword && item.hosts.contains { EquivalentDomains.none.matches(itemHost: $0, site: host) }
+        }
+    }
+
     /// What a submitted login means for the vault. `currentPassword` is the old password on a change-password form
     /// (current, new, confirm). Those forms rarely show a username, so the old password is what names the login.
     static func decide(host: String, username: String, password: String, currentPassword: String? = nil,
                        items: [VaultItem]) -> LoginSaveDecision {
         // A "Sign in with" login has no password to compare or replace: a typed password is a separate login.
-        let baseLogins = logins(for: host, in: items).filter { $0.password != nil }
+        let baseLogins = logins(for: host, in: items).filter(\.hasBrowserPassword)
         // Another subdomain's login was offered here too, so submitting it as saved is nothing new. It is never the one
         // to update: two subdomains can have separate accounts under one username.
         if !username.isEmpty, baseLogins.contains(where: {
             $0.password == password && ($0.username ?? "").caseInsensitiveCompare(username) == .orderedSame
         }) { return .unchanged }
-        let siteLogins = baseLogins.filter { item in
-            item.hosts.contains { EquivalentDomains.none.matches(itemHost: $0, site: host) }
-        }
+        let siteLogins = updateCandidates(for: host, among: baseLogins)
         func sameUser(_ item: VaultItem) -> Bool {
             username.isEmpty || (item.username ?? "").caseInsensitiveCompare(username) == .orderedSame
         }
@@ -134,6 +147,8 @@ struct PendingLoginSave: Identifiable, Equatable, Sendable {
     let scheme: String
     let username: String
     let password: String
+    /// Assigned by the extension background. Older clients have no tab identity.
+    var saveScope: UUID?
     var targets: [LoginUpdateTarget] = []
     /// An opaque choice from this offer. Empty means explicitly save as a new login.
     var loginChoice: String?
@@ -269,4 +284,52 @@ struct PendingLoginSave: Identifiable, Equatable, Sendable {
         return folderName.map { accountLabel + " › " + $0 } ?? accountLabel
     }
     var detail: String { [login, destination].compactMap(\.self).joined(separator: " · ") }
+}
+
+extension Array where Element == PendingLoginSave {
+    /// A corrected retry supersedes a typo, but not a different tab or an
+    /// independent update to the same username in another vault.
+    mutating func retireCorrectedLogin(host: String, username: String, password: String, scope: UUID?,
+                                       items: [VaultItem]) -> [String] {
+        guard !isEmpty else { return [] }
+        let candidates: [VaultItem]
+        let user: String
+        if username.isEmpty {
+            // A retry page may show only a password field. Never infer the
+            // original user when two logins on this site share the password.
+            let suggestions = LoginSaveRules.logins(for: host, in: items)
+            candidates = LoginSaveRules.updateCandidates(for: host, among: suggestions).filter { $0.password == password }
+            guard candidates.count == 1, let only = candidates.first else { return [] }
+            user = only.username ?? ""
+        } else {
+            candidates = items
+            user = username
+        }
+        let key = PendingLoginSave.key(host: host, username: user)
+        var retired: [String] = []
+        removeAll { offer in
+            guard !offer.isSaving, offer.saveScope == scope, offer.host == host, offer.provider == nil,
+                  offer.key == key || (username.isEmpty && offer.username.isEmpty),
+                  offer.password != password else { return false }
+            let matches = offer.targets.enumerated().contains { index, target in
+                if let choice = offer.loginChoice, offer.choiceID(index) != choice { return false }
+                return candidates.contains { target.matches($0) && $0.password == password }
+            }
+            if matches { retired.append(offer.id) }
+            return matches
+        }
+        return retired
+    }
+
+    /// A confirmed write consumes its offer even if syncing failed. Never
+    /// recreate an offer removed during the write by a lock or a newer login.
+    @MainActor
+    mutating func finishSave(_ id: String, result: ItemSave?) -> String? {
+        if let result {
+            removeAll { $0.id == id }
+            return result.isSynced ? "done" : "saved_pending_sync"
+        }
+        if let index = firstIndex(where: { $0.id == id }) { self[index].isSaving = false }
+        return nil
+    }
 }

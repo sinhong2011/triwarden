@@ -107,4 +107,44 @@ final class ItemSaveTests: XCTestCase {
         XCTAssertNil(original)
         XCTAssertFalse(saved.belongs(to: nil))
     }
+
+    func testConfirmedBrowserCreateAndUpdateRetireOnlyTheirOwnOfferEvenWhenOffline() async {
+        for offline in [true, false] {
+            let session = Session()
+            session.disconnected = offline
+            let other = PendingLoginSave(host: "other.example", scheme: "https", username: "alex", password: "test", accountID: "home")
+            let existing = LoginUpdateTarget(VaultItem(id: "existing", accountId: session.id, name: "Example",
+                                                       username: "alex", host: "a.example", password: "old", totp: nil,
+                                                       notes: nil, favorite: false))
+            for targets in [[], [existing]] {
+                let offer = PendingLoginSave(host: "a.example", scheme: "https", username: "alex", password: "test",
+                                             targets: targets, accountID: session.id, isSaving: true)
+                XCTAssertEqual(offer.action(for: nil), targets.isEmpty ? .add : .update(existing))
+                var queue = [other, offer]
+                let saved = await ItemSave.commit(in: session) { targets.first?.itemID ?? "new" }
+                XCTAssertEqual(queue.finishSave(offer.id, result: saved), offline ? "saved_pending_sync" : "done")
+                XCTAssertEqual(queue, [other])
+            }
+            XCTAssertEqual(session.reads, ["new", "existing"])
+        }
+    }
+
+    func testRejectedWriteDoesNotReadAndKeepsOnlyAnExistingOfferRetryable() async {
+        let session = Session()
+        let offer = PendingLoginSave(host: "a.example", scheme: "https", username: "alex", password: "test",
+                                     accountID: session.id, folderID: "work-folder", isSaving: true)
+        var queue = [offer]
+        do {
+            _ = try await ItemSave.commit(in: session) { throw Failure.rejected }
+            XCTFail("Rejected write returned a receipt")
+        } catch Failure.rejected {
+            XCTAssertTrue(session.reads.isEmpty)
+            XCTAssertNil(queue.finishSave(offer.id, result: nil))
+            XCTAssertEqual(queue.first?.location, offer.location)
+            XCTAssertEqual(queue.first?.isSaving, false)
+            queue.removeAll() // Locked before a later retry completed.
+            XCTAssertNil(queue.finishSave(offer.id, result: nil))
+            XCTAssertTrue(queue.isEmpty)
+        } catch { XCTFail("Unexpected error: \(error)") }
+    }
 }

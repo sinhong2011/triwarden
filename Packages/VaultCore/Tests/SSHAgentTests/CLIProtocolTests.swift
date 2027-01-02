@@ -96,6 +96,26 @@ struct CLIProtocolTests {
         #expect(plain.copyTotp == nil)
     }
 
+    @Test func saveAndPendingPreserveTheOpaqueTabScopeThroughTheNativeBridge() throws {
+        let tab = UUID()
+        for command in [CLIRequest.Command.save, .pending] {
+            let request = CLIRequest(command: command, saveScope: tab)
+            let data = try JSONEncoder().encode(request)
+            #expect(try JSONDecoder().decode(CLIRequest.self, from: data).saveScope == tab)
+        }
+        let older = try JSONDecoder().decode(CLIRequest.self, from: Data(#"{"command":"save"}"#.utf8))
+        #expect(older.saveScope == nil)
+    }
+
+    @Test func codeOnlyMenuRowsAreOptInAndDoNotRequestDigits() throws {
+        let old = try JSONDecoder().decode(CLIRequest.self, from: Data(#"{"command":"match"}"#.utf8))
+        #expect(old.includeCodeOnly == nil)
+        let request = CLIRequest(command: .match, silent: true, includePasskeys: true, includeCodeOnly: true)
+        let forwarded = try JSONDecoder().decode(CLIRequest.self, from: JSONEncoder().encode(request))
+        #expect(forwarded.includeCodeOnly == true && forwarded.includePasskeys == true && forwarded.silent == true)
+        #expect(forwarded.codes == nil && forwarded.reveal == nil)
+    }
+
     @Test func matchCanAskToBringTheWindowForward() throws {
         let asking = try JSONDecoder().decode(CLIRequest.self, from: Data(#"{"command":"match","foreground":true}"#.utf8))
         #expect(asking.foreground == true)
@@ -141,6 +161,30 @@ struct CLIProtocolTests {
         #expect(rows[0]["passkey"] as? Bool == true)
         #expect(rows[1]["exact"] == nil)
         #expect(rows[1]["passkey"] == nil)
+    }
+
+    @Test func passwordlessMatchRequiresAnExtensionThatUnderstandsIt() throws {
+        let old = try JSONDecoder().decode(CLIRequest.self, from: Data(#"{"command":"match"}"#.utf8))
+        #expect(old.includePasskeys == nil)
+        let request = CLIRequest(command: .match, includePasskeys: true)
+        let forwarded = try JSONDecoder().decode(CLIRequest.self, from: JSONEncoder().encode(request))
+        #expect(forwarded.includePasskeys == true)
+        #expect(forwarded.codes == nil && forwarded.reveal == nil)
+    }
+
+    @Test func matchRowsDistinguishDualAndPasswordlessLoginsWithoutSendingSecrets() throws {
+        let response = CLIResponse.list([
+            .init(id: "dual", name: "A", detail: "", passkey: true, hasPassword: true),
+            .init(id: "passkey", name: "B", detail: "", passkey: true, hasPassword: false),
+            .init(id: "legacy", name: "C", detail: "", passkey: true)
+        ])
+        let rows = try #require(try object(response)["rows"] as? [[String: Any]])
+        #expect(rows[0]["hasPassword"] as? Bool == true)
+        #expect(rows[1]["hasPassword"] as? Bool == false)
+        #expect(rows[2]["hasPassword"] == nil)
+        #expect(rows.allSatisfy { $0["password"] == nil && $0["code"] == nil })
+        let forwarded = try JSONDecoder().decode(CLIResponse.self, from: JSONEncoder().encode(response))
+        #expect(forwarded == response)
     }
 
     @Test func requestAsksForCodesOnlyWhenTold() throws {

@@ -1941,6 +1941,7 @@ enum SelfTest {
                 let page = "https://login.chiikawa.test/signin?next=/"
                 let matched = await bridge(CLIRequest(command: .match, url: page))
                 let elsewhere = await bridge(CLIRequest(command: .match, url: "https://evil.example/login"))
+                let webItemID = model.items.first { $0.name == "Selftest web" }?.id
                 let webID = matched.rows?.first { $0.name == "Selftest web" }?.id ?? ""
                 let filled = await bridge(CLIRequest(command: .fill, query: webID, url: page))
                 let wrongSite = await bridge(CLIRequest(command: .fill, query: webID, url: "https://evil.example/login"))
@@ -1984,7 +1985,7 @@ enum SelfTest {
                 let remembered = await bridge(CLIRequest(command: .remember, query: webID, url: lost))
                 let nowMatched = await bridge(CLIRequest(command: .match, url: lost))
                 check(kept.ok && !elsewhereRemember.ok && remembered.ok && nowMatched.rows?.map(\.id) == [webID]
-                      && model.items.first { $0.id == webID }?.websites == ["https://login.chiikawa.test/signin", "https://idp.kurimanju.example"],
+                      && model.items.first { $0.id == webItemID }?.websites == ["https://login.chiikawa.test/signin", "https://idp.kurimanju.example"],
                       "browser: fill and remember adds the approved site to the login, which then matches")
                 // Match detection (#346): each choice is saved to the server, read back, and decides where the login shows.
                 let site = "https://www.momonga.example/app"
@@ -2007,7 +2008,7 @@ enum SelfTest {
                     let stored = model.items.first { $0.id == item.id }?.uriMatches[website]
                     var got: [Bool] = []
                     for url in pages {
-                        got.append((await bridge(CLIRequest(command: .match, url: url))).rows?.contains { $0.id == item.id } == true)
+                        got.append((await bridge(CLIRequest(command: .match, url: url))).rows?.contains { $0.name == item.name && $0.detail == item.username } == true)
                     }
                     if !saved || stored != match || got != shown { wrong.append("\(match.map { "\($0)" } ?? "default"): saved \(saved), stored \(stored.map { "\($0)" } ?? "nil"), shown \(got)") }
                 }
@@ -2042,9 +2043,40 @@ enum SelfTest {
                 let otpPageFill = await bridge(CLIRequest(command: .fill, query: totpID, url: page, copyTotp: false))
                 check(otpPageFill.ok && otpPageFill.totpCopied != true && pb.string(forType: .string) == nil,
                       "browser: copyTotp false skips auto-copy so an OTP field on the page can take the code")
-                for item in model.items where item.name == "Selftest totp fill" { await model.deleteForever(item) }
+                _ = await model.createItem(.login, edit: CipherEdit(name: "Selftest code only", username: "code-user",
+                                                                    totp: "JBSWY3DPEHPK3PXP",
+                                                                    uri: "https://login.chiikawa.test/signin"))
+                let signIns = await bridge(CLIRequest(command: .match, url: page, includePasskeys: true))
+                let codes = await bridge(CLIRequest(command: .match, url: page, codes: true))
+                let codeID = codes.rows?.first { $0.name == "Selftest code only" }?.id ?? ""
+                let menu = await bridge(CLIRequest(command: .match, url: page, silent: true, includeCodeOnly: true))
+                check(!codeID.isEmpty && signIns.rows?.contains { $0.id == codeID } == false &&
+                      codes.rows?.count == 2 && codes.rows?.allSatisfy { $0.totpPeriod != nil && $0.code == nil } == true &&
+                      menu.rows?.contains { $0.id == codeID && $0.hasPassword == false && $0.code == nil } == true,
+                      "browser: code-only logins match code fields and copy menus without revealing digits")
+                pb.clearContents()
+                let codeFill = await bridge(CLIRequest(command: .fill, query: codeID, url: page, codes: true))
+                let passwordFill = await bridge(CLIRequest(command: .fill, query: codeID, url: page))
+                let unrelated = await bridge(CLIRequest(command: .fill, query: codeID, url: "https://other.example/", codes: true))
+                check(codeFill.ok && codeFill.totp != nil && codeFill.password == nil && codeFill.username == nil &&
+                      !passwordFill.ok && !unrelated.ok && pb.string(forType: .string) == nil,
+                      "browser: fill a matching code without a password, cross-site override or clipboard write")
+                let codeCopy = await bridge(CLIRequest(command: .copy, query: codeID, field: "totp", url: page))
+                check(codeCopy.ok && pb.string(forType: .string)?.count == 6, "browser: code-only context-menu copy")
+                pb.clearContents()
+                for item in model.items where ["Selftest totp fill", "Selftest code only"].contains(item.name) { await model.deleteForever(item) }
                 UserDefaults.standard.removeObject(forKey: Pref.browserCopyTotpAfterFill)
                 // Saving never takes the screen: a submitted login waits in the bell until it's answered.
+                for retryUser in ["web-user", ""] {
+                    let tab = UUID()
+                    _ = await bridge(CLIRequest(command: .save, url: page, username: "web-user", password: "typo", saveScope: tab))
+                    let outdated = await bridge(CLIRequest(command: .pending, url: page, saveScope: tab))
+                    let corrected = await bridge(CLIRequest(command: .save, url: page, username: retryUser, password: "web-pass-1", saveScope: tab))
+                    let stale = await bridge(CLIRequest(command: .pending, query: outdated.rows?.first?.id, field: "save", url: page, saveScope: tab))
+                    check(outdated.rows?.count == 1 && corrected.value == "unchanged" && stale.code == "save_gone" &&
+                          model.cli.pendingSaves.isEmpty && !model.cli.revealSavesOnActivate,
+                          "browser: a corrected retry withdraws the stale update (password only: \(retryUser.isEmpty))")
+                }
                 let same = await bridge(CLIRequest(command: .save, url: page, username: "web-user", password: "web-pass-1"))
                 let changed = await bridge(CLIRequest(command: .save, url: page, username: "web-user", password: "web-pass-2"))
                 let reauth = await bridge(CLIRequest(command: .save, url: page, password: "sudo-prompt"))
@@ -2053,7 +2085,7 @@ enum SelfTest {
                 let retried = await bridge(CLIRequest(command: .save, url: newSite, username: "newbie", password: "n-1"))
                 let offered = await bridge(CLIRequest(command: .save, url: "https://other.chiikawa.test/", username: "x", password: "y"))
                 let waiting = model.cli.pendingSaves
-                let unwritten = model.items.first { $0.id == webID }?.password == "web-pass-1" && !model.items.contains { $0.host == "new.chiikawa.test" }
+                let unwritten = model.items.first { $0.id == webItemID }?.password == "web-pass-1" && !model.items.contains { $0.host == "new.chiikawa.test" }
                 let folderID = await model.createFolder(name: "Selftest/Browser", accountId: firstID)
                 for save in waiting {
                     guard save.host == "new.chiikawa.test", let folderID else {
@@ -2069,7 +2101,7 @@ enum SelfTest {
                 check(same.value == "unchanged" && changed.value == "pending" && reauth.value == "ignored" && added.value == "pending"
                       && retried.value == "pending" && offered.value == "pending" && waiting.count == 3 && unwritten
                       && again.value == "skipped" && model.cli.pendingSaves.isEmpty
-                      && model.items.first { $0.id == webID }?.password == "web-pass-2"
+                      && model.items.first { $0.id == webItemID }?.password == "web-pass-2"
                       && newItem?.username == "newbie" && newItem?.password == "n-1"
                       && !model.items.contains { $0.host == "other.chiikawa.test" },
                       "browser: queue new and changed logins without a dialog, ignore re-auth prompts, retry replaces, respect Not Now")

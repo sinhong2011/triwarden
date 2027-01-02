@@ -47,11 +47,15 @@ final class CLIBridge {
     private var revealedSites: [String: Date] = [:]
     private static let revealSeconds: TimeInterval = 60
     /// When each login was last filled into a page, so the ones you use come first. In memory only, dropped on lock.
-    private var lastFilled: [String: Date] = [:]
+    private var lastFilled: [BrowserLogins.ID: Date] = [:]
     /// Logins filled from a search, by site: submitting one is not a new login to save. In memory only, dropped on lock.
-    private var filledFromSearch: [String: Set<String>] = [:]
+    private var filledFromSearch: [String: Set<BrowserLogins.ID>] = [:]
     /// "Fill and remember" approvals waiting for the `remember` that follows the fill: login id and site. Used once.
-    private var approvedRemember: (id: String, host: String, until: Date)?
+    private var approvedRemember: (target: LoginUpdateTarget, host: String, until: Date)?
+    @ObservationIgnored private var browserLogins = BrowserLogins()
+    private static var unavailableLogin: CLIResponse {
+        .failure(String(localized: "This login is unavailable. Choose again in Triwarden."), code: "login_unavailable")
+    }
     private weak var model: AppModel?
     /// Self-test hook: skip the Touch ID prompt.
     var approveOverride: ((String) -> Bool)?
@@ -80,7 +84,7 @@ final class CLIBridge {
         return queuedSaves.filter { !$0.isSaving }.map { pending in
             var copy = resolvingChoices(pending, in: model)
             if let session = model.session(for: pending.accountID) {
-                if model.accounts.count > 1 { copy.accountLabel = labels[session.id] }
+                if labels.count > 1 { copy.accountLabel = labels[session.id] }
                 if let folder = pending.folderID {
                     copy.folderName = session.folders.first { $0.id == folder }?.name ?? String(localized: "Unavailable")
                 }
@@ -171,6 +175,7 @@ final class CLIBridge {
         approvedUntil = [:]
         revealedSites = [:]
         lastFilled = [:]
+        browserLogins = BrowserLogins()
         filledFromSearch = [:]
         approvedRemember = nil
         LoginSaveNotifier.withdraw(queuedSaves.map(\.id))
@@ -190,16 +195,27 @@ final class CLIBridge {
                               items: items)
     }
 
+    private func correctedLogin(host: String, username: String, password: String, scope: UUID?, items: [VaultItem]) -> String {
+        let retired = queuedSaves.retireCorrectedLogin(host: host, username: username, password: password, scope: scope, items: items)
+        if !retired.isEmpty {
+            LoginSaveNotifier.withdraw(retired)
+            if queuedSaves.isEmpty { revealSavesOnActivate = false }
+        }
+        return "unchanged"
+    }
+
     /// Queues a submitted login for you to answer later, without taking the screen. Returns what happened.
     /// With `provider`, it is a "Sign in with" to remember: `password` is empty and `username` the provider's email.
     /// `currentPassword`: the old password, when the page was a change-password form.
     func queueSave(host: String, scheme: String, username: String, password: String, currentPassword: String? = nil,
-                   provider: SignInProvider? = nil, items: [VaultItem]) -> String {
+                   provider: SignInProvider? = nil, scope: UUID? = nil, items: [VaultItem]) -> String {
         let targets: [LoginUpdateTarget]
         let decision = provider.map { LoginSaveRules.decide(host: host, username: username, provider: $0, items: items) }
             ?? Self.decide(host: host, username: username, password: password, currentPassword: currentPassword, items: items)
         switch decision {
-        case .unchanged: return "unchanged"
+        case .unchanged:
+            guard provider == nil else { return "unchanged" }
+            return correctedLogin(host: host, username: username, password: password, scope: scope, items: items)
         case .ignore: return "ignored"
         case .add: targets = []
         case .update(let matches): targets = matches
@@ -207,22 +223,23 @@ final class CLIBridge {
         let key = PendingLoginSave.key(host: host, username: username, provider: provider)
         // Discard puts away that attempt only: the same login with a new password asks again.
         guard !declinedSaves.contains(key + "\u{0}" + password) else { return "skipped" }
-        // One entry per site and username: a retry after a typo replaces the first attempt instead of piling up. The same
-        // password under another username on the site is the same attempt with the username edited (offered when a
-        // suggested password was used, then again on submit), so it replaces too.
-        // Capture the destination now so changing the sidebar selection can't redirect the save.
-        let accounts = model?.sessions ?? []
-        // The sidebar can be focused on a locked account while another vault is open.
-        let defaultAccount = accounts.first { $0.id == model?.defaultAccountId } ?? accounts.first
-        guard let accountID = targets.count == 1 ? targets[0].accountID : defaultAccount?.id else { return "ignored" }
-        let replaced = queuedSaves.filter { $0.key == key || ($0.host == host && $0.password == password) }
+        // A retry replaces the same tab's earlier offer. A suggested password may
+        // arrive before the username. Two named accounts remain independent.
+        // With more than one unlocked account every prompt names the one Save writes to — captured here, used at
+        // answer time, so what the card says is what happens. An update writes in the existing login's account, so
+        // that account is the one named; a new login goes to the default account.
+        guard let accountID = targets.count == 1 ? targets[0].accountID : model?.defaultAccountId else { return "ignored" }
+        let replaced = queuedSaves.filter { offer in
+            guard offer.saveScope == scope, offer.host == host, offer.provider == provider else { return false }
+            return offer.key == key || (provider == nil && offer.username.isEmpty && offer.password == password)
+        }
         if let same = replaced.first(where: { $0.key == key }), same.password == password, same.targets == targets {
             return "pending"
         }
         queuedSaves.removeAll { old in replaced.contains { $0.id == old.id } }
         LoginSaveNotifier.withdraw(replaced.map(\.id))
         let pending = PendingLoginSave(host: host, scheme: scheme, username: username, password: password,
-                                       targets: targets, accountID: accountID, provider: provider)
+                                       saveScope: scope, targets: targets, accountID: accountID, provider: provider)
         queuedSaves.append(pending)
         if queuedSaves.count > Self.maxPendingSaves {
             let dropped = queuedSaves.prefix(queuedSaves.count - Self.maxPendingSaves)
@@ -273,7 +290,7 @@ final class CLIBridge {
         guard let action = current.action(for: loginChoice) else {
             return .failure("Choose a login in Triwarden or save as new.", code: "save_login")
         }
-        let written: Bool
+        let written: ItemSaveOutcome
         switch action {
         case .update(let target):
             guard accountID == nil, folderID == nil else {
@@ -288,7 +305,7 @@ final class CLIBridge {
             let pending = queuedSaves[index]
             // A "Sign in with" login gets the email it was missing; it has no password to replace.
             let edit = pending.provider == nil ? CipherEdit(password: pending.password) : CipherEdit(username: pending.username)
-            written = await model.updateItem(target.itemID, edit: edit, accountID: target.accountID)
+            written = await model.updateItemResult(target.itemID, edit: edit, accountID: target.accountID)
         case .add:
             // A stale destination must never silently fall back to the default vault or root folder.
             queuedSaves[index].loginChoice = loginChoice
@@ -309,18 +326,23 @@ final class CLIBridge {
                 edit.password = nil
                 edit.customFields = [CustomField(name: SignInProvider.fieldName, value: provider.displayName, kind: .text)]
             }
-            written = await model.createItem(.login, edit: edit, accountId: pending.accountID)
+            written = await model.createItemResult(.login, edit: edit, accountId: pending.accountID)
         }
         // Keep a failed write in its original slot. Never resurrect a login replaced or cleared on lock.
-        if written {
-            queuedSaves.removeAll { $0.id == id }
+        if let status = queuedSaves.finishSave(id, result: written.receipt) {
             if queuedSaves.isEmpty { revealSavesOnActivate = false }
-            return .success("done")
+            return .success(status)
         }
-        guard let retry = queuedSaves.firstIndex(where: { $0.id == id }) else { return Self.saveGone }
-        queuedSaves[retry].isSaving = false
+        guard queuedSaves.contains(where: { $0.id == id }) else { return Self.saveGone }
         revealSavesOnActivate = true
+        if case .unconfirmed = written {
+            return .failure(ItemSaveOutcome.unconfirmedMessage, code: "save_unconfirmed")
+        }
         return .failure("Couldn't save it. It's still waiting in Triwarden.")
+    }
+
+    private func browserLogin(_ query: String?, in model: AppModel) -> VaultItem? {
+        browserLogins.resolve(query, in: model.items, allowLegacy: model.accounts.allSatisfy { model.isUnlocked($0.id) })
     }
 
     private func handle(_ request: CLIRequest, peer: FramedSocketServer.Peer) async -> CLIResponse {
@@ -377,7 +399,13 @@ final class CLIBridge {
             guard let host = request.url.flatMap(URL.init(string:))?.host()?.lowercased() else {
                 return .list([], autoShow: autoShow)
             }
-            let matches = Self.logins(for: host, page: request.url.flatMap(URL.init(string:)), in: model.items, equivalents: model.equivalentDomains)
+            let purpose: LoginSaveRules.Purpose = request.codes == true ? .code :
+                (request.includeCodeOnly == true ? .contextMenu : .signIn)
+            func currentMatches() -> [VaultItem] {
+                Self.logins(for: host, page: request.url.flatMap(URL.init(string:)), in: model.items,
+                            equivalents: model.equivalentDomains, includePasskeys: request.includePasskeys == true, purpose: purpose)
+            }
+            var matches = currentMatches()
             // Codes are secrets: they only come when the person asked for them (the icon in the field, the shortcut),
             // never because a field was focused. One approval covers that site for a minute, so a code that rolls over
             // or the fill that follows does not ask again.
@@ -385,25 +413,25 @@ final class CLIBridge {
             if request.codes == true, request.reveal == true, matches.contains(where: { $0.totp != nil && !$0.reprompt }) {
                 if let until = revealedSites[host], until > .now {
                     withCodes = true
-                } else if await approve(String(localized: "show one-time codes for \(host)"), peer: peer, browser: true, browserBundleID: request.browser) {
-                    revealedSites[host] = .now.addingTimeInterval(Self.revealSeconds)
-                    withCodes = true
+                } else {
+                    withCodes = await approve(String(localized: "show one-time codes for \(host)"), peer: peer, browser: true, browserBundleID: request.browser)
+                    // The site or its matching accounts can change during approval.
+                    guard model.isUnlocked else { return .failure(Self.locked, code: Self.lockedCode) }
+                    matches = currentMatches()
+                    if withCodes { revealedSites[host] = .now.addingTimeInterval(Self.revealSeconds) }
                 }
             }
             // Exact address first, then the logins filled most recently, then by name.
             let ordered = matches.sorted { a, b in
                 let ea = a.hosts.contains(host), eb = b.hosts.contains(host)
                 if ea != eb { return ea }
-                let da = lastFilled[a.id] ?? .distantPast, db = lastFilled[b.id] ?? .distantPast
+                let da = lastFilled[a.browserID] ?? .distantPast, db = lastFilled[b.browserID] ?? .distantPast
                 if da != db { return da > db }
                 return a.name.localizedStandardCompare(b.name) == .orderedAscending
             }
             var reply = CLIResponse.list(ordered.map {
-                CLIResponse.Row(id: $0.id, name: $0.name, detail: $0.username ?? "", totpPeriod: $0.totp?.period,
-                                icon: Self.iconPNG(for: $0, model: model),
-                                code: withCodes && !$0.reprompt ? $0.totp?.code() : nil,
-                                exact: $0.hosts.contains(host), passkey: $0.hasPasskey,
-                                provider: $0.signInProvider?.rawValue)
+                $0.browserLoginRow(token: browserLogins.token(for: $0), icon: Self.iconPNG(for: $0, model: model),
+                                   exact: $0.hosts.contains(host), includeCode: withCodes)
             }, autoShow: autoShow)
             reply.canSearch = true
             return reply
@@ -411,59 +439,65 @@ final class CLIBridge {
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return lockedFillOrCopy() }
             return .list(LoginSaveRules.search(request.query ?? "", withCode: request.codes == true, in: model.items).map {
-                CLIResponse.Row(id: $0.id, name: $0.name, detail: $0.username ?? "", totpPeriod: $0.totp?.period,
-                                icon: Self.iconPNG(for: $0, model: model))
+                $0.browserLoginRow(token: browserLogins.token(for: $0), icon: Self.iconPNG(for: $0, model: model))
             })
         case .remember:
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return .failure(Self.locked, code: Self.lockedCode) }
             guard let url = request.url.flatMap(URL.init(string:)), let host = url.host()?.lowercased(),
-                  let approved = approvedRemember, approved.id == request.query, approved.host == host, approved.until > .now else {
+                  let approved = approvedRemember, approved.host == host, approved.until > .now else {
                 return .failure(Self.denied)
             }
+            guard let item = browserLogin(request.query, in: model),
+                  approved.target.matches(item) else { return Self.unavailableLogin }
             approvedRemember = nil
-            guard let item = model.items.first(where: { $0.id == approved.id && $0.kind == .login && !$0.isDeleted && !$0.isArchived }) else {
-                return .failure("That login is no longer in your vault.")
-            }
             let site = "\(url.scheme ?? "https")://\(host)" + (url.port.map { ":\($0)" } ?? "")
             var edit = CipherEdit()
             // Already listed but set to Never, say: back to the default, which is what remembering asks for.
             edit.uris = item.websites.contains(site) ? item.websites : item.websites + [site]
             edit.uriMatches = item.uriMatches.filter { $0.key != site }
-            return await model.updateItem(item.id, edit: edit)
+            return await model.updateItem(item.id, edit: edit, accountID: item.accountId)
                 ? .success("remembered") : .failure("Couldn't add the site to “\(item.name)”.")
         case .fill:
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return lockedFillOrCopy() }
-            guard let item = model.items.first(where: { $0.id == request.query && $0.kind == .login && !$0.isDeleted && !$0.isArchived }) else {
-                return .failure("That login is no longer in your vault.")
-            }
+            guard let item = browserLogin(request.query, in: model) else { return Self.unavailableLogin }
             let host = request.url.flatMap(URL.init(string:))?.host() ?? ""
             // Only fill a login on the site it belongs to, unless the person searched for it: then every fill is asked
             // about, naming the site, and no earlier approval covers it.
-            let belongs = Self.logins(for: host.lowercased(), page: request.url.flatMap(URL.init(string:)), in: [item], equivalents: model.equivalentDomains).count == 1
+            let codeOnly = request.codes == true
+            let belongs = Self.logins(for: host.lowercased(), page: request.url.flatMap(URL.init(string:)), in: [item],
+                                      equivalents: model.equivalentDomains, purpose: codeOnly ? .code : .signIn).count == 1
             guard belongs || (request.anySite == true && !host.isEmpty) else { return .failure("“\(item.name)” isn't for \(host).") }
             // A code reveal a moment ago on this site covers the fill that follows, except for logins that ask for the
             // master password: those are never waved through.
             let revealed = !item.reprompt && (revealedSites[host.lowercased()].map { $0 > .now } ?? false)
-            // Refused before Touch ID: there is nothing to fill, so nothing to approve.
-            if item.password == nil, let provider = item.signInProvider {
-                return .failure("“\(item.name)” signs in with \(provider.displayName): use that button on the page.")
-            }
+            if let failure = item.browserFillFailure(codeOnly: codeOnly) { return failure }
             if !belongs {
                 let remember = request.remember == true
                 let action = remember
                     ? String(localized: "fill “\(item.name)” on \(host) and add this site to the login")
                     : String(localized: "fill “\(item.name)” on \(host), a site it isn’t saved for")
                 guard await approve(action, peer: peer, browser: true, browserBundleID: request.browser, once: true) else { return .failure(Self.denied) }
-                filledFromSearch[host.lowercased(), default: []].insert(item.id)
-                approvedRemember = remember ? (item.id, host.lowercased(), .now.addingTimeInterval(Self.revealSeconds)) : nil
             } else if !revealed {
                 guard await approve(String(localized: "fill “\(item.name)” on \(host)"), peer: peer, browser: true, browserBundleID: request.browser) else { return .failure(Self.denied) }
             }
-            lastFilled[item.id] = .now
-            guard let totp = item.totp else { return .credentials(username: item.username, password: item.password, totp: nil) }
-            let fresh = await Self.freshCode(totp)
+            // The account could have locked or synced during approval or the OTP rollover wait.
+            let fresh: (code: String, remaining: Int)? = if let totp = item.totp { await Self.freshCode(totp) } else { nil }
+            guard model.isUnlocked, browserLogin(request.query, in: model) == item else {
+                return Self.unavailableLogin
+            }
+            if !belongs {
+                filledFromSearch[host.lowercased(), default: []].insert(item.browserID)
+                approvedRemember = request.remember == true
+                    ? (LoginUpdateTarget(item), host.lowercased(), .now.addingTimeInterval(Self.revealSeconds)) : nil
+            }
+            lastFilled[item.browserID] = .now
+            guard let totp = item.totp, let fresh else { return .credentials(username: item.username, password: item.password, totp: nil) }
+            if codeOnly {
+                return .credentials(username: nil, password: nil, totp: fresh.code,
+                                    totpRemaining: fresh.remaining, totpPeriod: totp.period)
+            }
             // Same approval as the fill. Settings › Browser copies the code so the next page can paste it
             // without a second Touch ID. The extension sends copyTotp:false when it filled an OTP field;
             // a missing flag (older content script) still copies — otherwise the setting does nothing.
@@ -478,13 +512,16 @@ final class CLIBridge {
         case .copy:
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return lockedFillOrCopy() }
-            guard let item = model.items.first(where: { $0.id == request.query && $0.kind == .login && !$0.isDeleted && !$0.isArchived }) else {
-                return .failure("That login is no longer in your vault.")
-            }
+            guard let item = browserLogin(request.query, in: model) else { return Self.unavailableLogin }
             let host = request.url.flatMap(URL.init(string:))?.host() ?? ""
-            guard Self.logins(for: host.lowercased(), page: request.url.flatMap(URL.init(string:)), in: [item], equivalents: model.equivalentDomains).count == 1 else { return .failure("“\(item.name)” isn't for \(host).") }
             let field = (request.field ?? "password").lowercased()
             guard ["username", "password", "totp"].contains(field) else { return .failure("Unsupported request.") }
+            let purpose: LoginSaveRules.Purpose = field == "totp" ? .code : (field == "username" ? .contextMenu : .signIn)
+            guard Self.logins(for: host.lowercased(), page: request.url.flatMap(URL.init(string:)), in: [item],
+                              equivalents: model.equivalentDomains, purpose: purpose).count == 1 else {
+                return .failure("“\(item.name)” isn't for \(host).")
+            }
+            if field == "password", let failure = item.browserFillFailure(codeOnly: false) { return failure }
             guard Self.value(field, of: item) != nil else {
                 return .failure("“\(item.name)” has no \(field == "totp" ? "one-time code" : field).")
             }
@@ -494,7 +531,10 @@ final class CLIBridge {
             guard await approve(String(localized: "copy \(what) of “\(item.name)”"), peer: peer, browser: true, browserBundleID: request.browser) else {
                 return .failure(Self.denied)
             }
-            lastFilled[item.id] = .now
+            guard model.isUnlocked, browserLogin(request.query, in: model) == item else {
+                return Self.unavailableLogin
+            }
+            lastFilled[item.browserID] = .now
             switch field {
             case "username": model.copy(item.username ?? "", label: String(localized: "Username"))
             case "totp": if let totp = item.totp { model.copy(totp.code(), label: String(localized: "Code")) }
@@ -514,24 +554,27 @@ final class CLIBridge {
                 guard let provider = SignInProvider(rawValue: raw), request.password == nil else { return .failure("Nothing to save.") }
                 let email = SignInProvider.isEmail(username) ? username : ""
                 return .success(queueSave(host: host, scheme: url.scheme ?? "https", username: email, password: "",
-                                          provider: provider, items: model.items))
+                                          provider: provider, scope: request.saveScope, items: model.items))
             }
             guard let password = request.password, !password.isEmpty else { return .failure("Nothing to save.") }
             // Filled from a search a moment ago, by choice without adding the site: not a new login.
             if let ids = filledFromSearch[host], model.items.contains(where: {
-                ids.contains($0.id) && $0.password == password
+                ids.contains($0.browserID) && $0.password == password
                     && (username.isEmpty || ($0.username ?? "").caseInsensitiveCompare(username) == .orderedSame)
-            }) { return .success("unchanged") }
+            }) {
+                return .success(correctedLogin(host: host, username: username, password: password,
+                                               scope: request.saveScope, items: model.items))
+            }
             return .success(queueSave(host: host, scheme: url.scheme ?? "https", username: username, password: password,
-                                      currentPassword: request.currentPassword, items: model.items))
+                                      currentPassword: request.currentPassword, scope: request.saveScope, items: model.items))
         case .pending:
             // The page's own save prompt: same waiting logins as the bell, for this site only, and only our extension.
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             guard model.isUnlocked else { return .failure(Self.locked) }
             guard let host = request.url.flatMap(URL.init(string:))?.host()?.lowercased() else { return .list([]) }
             guard let id = request.query else {
-                let offers = pendingSaves.filter { $0.host == host }
-                if offers.isEmpty, queuedSaves.contains(where: { $0.host == host && $0.isSaving }) {
+                let offers = pendingSaves.filter { $0.host == host && $0.saveScope == request.saveScope }
+                if offers.isEmpty, queuedSaves.contains(where: { $0.host == host && $0.saveScope == request.saveScope && $0.isSaving }) {
                     return Self.saveBusy
                 }
                 var reply = CLIResponse.list(offers.map { offer in
@@ -554,7 +597,7 @@ final class CLIBridge {
                 reply.canChooseFolder = true
                 return reply
             }
-            guard let pending = pendingSaves.first(where: { $0.id == id && $0.host == host }) else {
+            guard let pending = pendingSaves.first(where: { $0.id == id && $0.host == host && $0.saveScope == request.saveScope }) else {
                 return missingOffer(id, host: host)
             }
             if request.field == "shown" {
@@ -846,8 +889,10 @@ final class CLIBridge {
     }
 
     /// Logins for `host` (see `LoginSaveRules.logins`).
-    static func logins(for host: String, page: URL? = nil, in items: [VaultItem], equivalents: EquivalentDomains = .none) -> [VaultItem] {
-        LoginSaveRules.logins(for: host, page: page, in: items, equivalents: equivalents)
+    static func logins(for host: String, page: URL? = nil, in items: [VaultItem], equivalents: EquivalentDomains = .none,
+                       includePasskeys: Bool = true, purpose: LoginSaveRules.Purpose = .signIn) -> [VaultItem] {
+        LoginSaveRules.logins(for: host, page: page, in: items, equivalents: equivalents,
+                              includePasskeys: includePasskeys, purpose: purpose)
     }
 
     // MARK: Lookup

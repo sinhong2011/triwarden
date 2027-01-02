@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // `send` talks to the extension runtime; the tests only care what would be sent.
 const sent: Array<Record<string, unknown>> = [];
+vi.mock('wxt/browser', () => ({ browser: {} }));
 vi.mock('./send', () => ({
   send: vi.fn(async (request: Record<string, unknown>) => {
     sent.push(request);
@@ -11,6 +12,7 @@ vi.mock('./send', () => ({
 }));
 
 const { watchForSubmits } = await import('./save');
+const { send } = await import('./send');
 
 // jsdom has no layout, so every box measures 0 x 0 and the real `visible()` (which picks the username field) would call
 // every field hidden. Give them a size instead of replacing `visible()`, which `usernameFor` uses from inside dom.ts.
@@ -29,7 +31,6 @@ const click = (el: Element) => el.dispatchEvent(new MouseEvent('click', { bubble
 const press = (el: Element, key: string) => el.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
 const fill = (el: Element | null, value: string) => ((el as HTMLInputElement).value = value);
 
-// A password is only offered once per username and password pair, so each test uses its own.
 let n = 0;
 const creds = () => ({ user: ` user${++n}@example.com `, pw: `pw-${n}-secret` });
 
@@ -54,6 +55,7 @@ describe('offering to save a login', () => {
   it('offers when the form’s submit button is clicked', () => {
     const { user, pw } = creds();
     mount('<form><input name=u type=email><input name=p type=password><button type=submit id=go>Go</button></form>');
+    document.querySelector('form')!.addEventListener('submit', (e) => e.preventDefault());
     fill(document.querySelector('[name=u]'), user);
     fill(document.querySelector('[name=p]'), pw);
     click(document.getElementById('go')!);
@@ -97,7 +99,7 @@ describe('offering to save a login', () => {
     expect(saves()).toHaveLength(0);
   });
 
-  it('does not offer the same login twice in a row', () => {
+  it('coalesces repeated submits while the app is answering', () => {
     const { user, pw } = creds();
     mount('<form id=f><input name=u type=email><input name=p type=password></form>');
     fill(document.querySelector('[name=u]'), user);
@@ -106,6 +108,44 @@ describe('offering to save a login', () => {
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     expect(saves()).toHaveLength(1);
+  });
+
+  it.each(['vault_locked', 'app_not_running', 'connection_disabled'])(
+    'retries the same credentials on the same page after %s',
+    async (code) => {
+      mount('<form><input name=u value=alex><input type=password value=example><button>Log in</button></form>');
+      const form = document.querySelector('form')!;
+      form.addEventListener('submit', (e) => e.preventDefault());
+      const button = form.querySelector('button')!;
+      vi.mocked(send).mockResolvedValueOnce({ ok: false, code });
+      const start = vi.mocked(send).mock.calls.length;
+      click(button); // submit control click followed by a submit event
+      await Promise.resolve();
+      expect(vi.mocked(send).mock.calls.length - start).toBe(1);
+      click(button);
+      expect(vi.mocked(send).mock.calls.length - start).toBe(2);
+      expect(saves()).toEqual([{ command: 'save', username: 'alex', password: 'example' }]);
+    },
+  );
+
+  it('keeps a corrected retry in flight when the previous answer arrives late', async () => {
+    mount('<form><input name=u value=alex><input type=password value=typo></form>');
+    const form = document.querySelector('form')!;
+    const submit = () => form.dispatchEvent(new Event('submit', { bubbles: true }));
+    let failed!: () => void;
+    let accepted!: () => void;
+    vi.mocked(send)
+      .mockImplementationOnce(() => new Promise((done) => { failed = () => done({ ok: false }); }))
+      .mockImplementationOnce(() => new Promise((done) => { accepted = () => done({ ok: true }); }));
+    const start = vi.mocked(send).mock.calls.length;
+    submit();
+    fill(form.querySelector('[type=password]'), 'correct');
+    submit();
+    failed();
+    await Promise.resolve();
+    submit();
+    expect(vi.mocked(send).mock.calls.slice(start).map(([r]) => r.password)).toEqual(['typo', 'correct']);
+    accepted();
   });
 
   it('on a change-password form saves the new password, not the old one', () => {
@@ -124,12 +164,12 @@ describe('offering to save a login', () => {
   });
 });
 
-describe.each(['submit', 'SPA removal'])('checkout form on %s', (action) => {
+describe.each(['submit', 'submit then SPA removal', 'SPA removal'])('checkout form on %s', (action) => {
   const finish = async () => {
     const form = document.querySelector('form')!;
-    if (action === 'submit') form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
-    else form.remove();
-    await Promise.resolve(); // Let the removal observer run before checking what was sent.
+    if (action !== 'SPA removal') form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    if (action !== 'submit') form.remove();
+    await Promise.resolve();
   };
   const number = '<input autocomplete=cc-number value=4111111111111111>';
 
@@ -147,7 +187,7 @@ describe.each(['submit', 'SPA removal'])('checkout form on %s', (action) => {
     expect(saves()).toEqual([]);
   });
 
-  it('saves only the account credentials when signing up during checkout', async () => {
+  it('only sends account credentials when checkout was explicitly submitted', async () => {
     const { user, pw } = creds();
     mount(
       `<form><input type=email>${number}<input type=password autocomplete=new-password>` +
@@ -156,6 +196,7 @@ describe.each(['submit', 'SPA removal'])('checkout form on %s', (action) => {
     fill(document.querySelector('[type=email]'), user);
     fill(document.querySelector('[autocomplete=new-password]'), pw);
     await finish();
+    if (action === 'SPA removal') return expect(saves()).toEqual([]);
     expect(saves()).toEqual([{ command: 'save', username: user.trim(), password: pw }]);
   });
 });
@@ -267,7 +308,7 @@ describe('pages with no form', () => {
 });
 
 describe('SPA success after register', () => {
-  it('offers when the filled registration form is removed without a submit click', async () => {
+  it('never treats removal of a filled form alone as a submission', async () => {
     const { user, pw } = creds();
     mount(
       '<div id=app><form><input name=u type=email><input name=p type=password autocomplete=new-password>' +
@@ -275,9 +316,42 @@ describe('SPA success after register', () => {
     );
     fill(document.querySelector('[name=u]'), user);
     fill(document.querySelector('[name=p]'), pw);
-    // Success route: SPA unmounts the form (Apple's save sheet appears around then).
     document.getElementById('app')!.innerHTML = '<p>Welcome</p>';
-    await Promise.resolve(); // MutationObserver delivers as a microtask
+    await Promise.resolve();
+    expect(saves()).toEqual([]);
+  });
+
+  it.each(['Cancel', 'Back', 'Sign in another way', 'Continue with Google', 'Sign in with a passkey', 'Sign in with a code', '切換登入方式', '取消'])(
+    'ignores %s even when a default submit button removes the form or changes routes',
+    async (label) => {
+      mount(`<form><input name=u value=alex><input type=password value=example><button>${label}</button></form>`);
+      const form = document.querySelector('form')!;
+      form.addEventListener('submit', (e) => e.preventDefault());
+      click(form.querySelector('button')!);
+      form.remove();
+      history.replaceState({}, '', '/sign-in');
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await Promise.resolve();
+      expect(saves()).toEqual([]);
+    },
+  );
+
+  it('offers exactly once for a script registration that removes its form and navigates', async () => {
+    const { user, pw } = creds();
+    mount('<form><input name=u><input type=password autocomplete=new-password><button type=button>註冊</button></form>');
+    const form = document.querySelector('form')!;
+    fill(form.querySelector('[name=u]'), user);
+    fill(form.querySelector('[type=password]'), pw);
+    const button = form.querySelector('button')!;
+    button.addEventListener('click', async () => {
+      await Promise.resolve();
+      form.dispatchEvent(new Event('submit', { bubbles: true }));
+      form.remove();
+      history.pushState({}, '', '/welcome');
+    });
+    click(button);
+    await Promise.resolve();
+    expect(form.isConnected).toBe(false);
     expect(saves()).toEqual([{ command: 'save', username: user.trim(), password: pw }]);
   });
 

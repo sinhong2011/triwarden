@@ -138,7 +138,7 @@
   scrollbar-color: color-mix(in srgb, var(--ink) 25%, transparent) transparent;
 }
 
-/* "Passkeys" / "Passwords", only when a site has both. */
+/* Section headings in the generator and save picker. */
 .group {
   padding: 8px 10px 4px;
   font-size: 11px;
@@ -148,6 +148,23 @@
 }
 .group:first-child {
   padding-top: 4px;
+}
+
+/* Password filling and system passkey sign-in have separate entry points. */
+.fill-password {
+  font-size: 12px;
+  font-weight: 500;
+  max-width: 44%;
+  color: color-mix(in srgb, var(--ink) 76%, transparent);
+}
+.passkey-hint {
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--edge);
+  font-size: 12px;
+  color: color-mix(in srgb, var(--ink) 68%, transparent);
 }
 
 /* Keys that work in a menu that opened by itself. */
@@ -191,6 +208,18 @@ button.note-action:focus-visible {
   color: var(--ink);
   background: var(--wash);
   outline: none;
+}
+button.search-all {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-weight: 500;
+  background: var(--chip);
+}
+button.search-all:focus-visible {
+  outline: 1px solid currentColor;
+  outline-offset: -2px;
 }
 
 /* ---- Search every login, when the site has none ---- */

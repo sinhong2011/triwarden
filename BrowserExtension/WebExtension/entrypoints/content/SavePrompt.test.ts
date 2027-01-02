@@ -48,6 +48,7 @@ async function showCard() {
   await tick();
   return {
     host,
+    dispose,
     button: (selector: string) => host.querySelector<HTMLButtonElement>(selector)!,
     options: () => host.querySelectorAll<HTMLElement>('[role="menuitemradio"]'),
   };
@@ -64,6 +65,30 @@ const matchingLogins: Row[] = [
   { id: 'opaque-a', name: 'Example', detail: 'me@example.com · bitwarden.com · alex' },
   { id: 'opaque-b', name: 'Example', detail: 'me@example.com · vault.example · alex' },
 ];
+
+it.each(['', 'Existing login'])('retires a confirmed save awaiting sync without offering another write (%s)', async (name) => {
+  waiting = [{ id: 'committed', name, accountID: 'a1' }];
+  const { host, button } = await showCard();
+  vi.mocked(send).mockResolvedValueOnce({ ok: true, value: 'saved_pending_sync' });
+  button('.save-go').click();
+  await tick();
+  expect(host.querySelector('.save-title')?.textContent).toBe('Saved. Sync Triwarden to see your changes.');
+  expect(host.querySelector('.save-go')).toBeNull();
+  document.dispatchEvent(new Event('visibilitychange'));
+  await tick();
+  expect(send).toHaveBeenCalledTimes(2);
+});
+
+it('warns about an unconfirmed write without dropping the offer or sending another write', async () => {
+  waiting = [{ id: 'unknown', name: '', accountID: 'a1' }];
+  const { host, button } = await showCard();
+  vi.mocked(send).mockResolvedValueOnce({ ok: false, code: 'save_unconfirmed' });
+  button('.save-go').click();
+  await tick();
+  expect(host.querySelector('.save-error')?.textContent).toBe('Save not confirmed. Sync and check your vault before trying again.');
+  expect(button('.save-go')).not.toBeNull();
+  expect(send).toHaveBeenCalledTimes(2);
+});
 
 it('requires an explicit choice between matching logins and keeps the selected account visible', async () => {
   canChooseFolder = true;
@@ -527,6 +552,26 @@ it('keeps the current choice during another write and ignores a delayed refresh 
   expect(button('.save-go').disabled).toBe(false);
 });
 
+it.each([false, true])('does not refresh a disposed card after saving (late reply: %s)', async (late) => {
+  waiting = [{ id: 'leaving', name: '' }];
+  const { button, dispose } = await showCard();
+  vi.useFakeTimers();
+  try {
+    let finish!: (reply: Reply) => void;
+    vi.mocked(send).mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+    button('.save-go').click();
+    if (late) dispose();
+    finish({ ok: true, value: 'done' });
+    await vi.advanceTimersByTimeAsync(0);
+    if (!late) dispose();
+    await vi.advanceTimersByTimeAsync(2000);
+    expect(browser.runtime.sendMessage).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('closing keeps a login for the bell and only Discard declines it', async () => {
   waiting = [{ id: 'hold', name: '', detail: 'someone' }];
   const first = await showCard();
@@ -538,4 +583,16 @@ it('closing keeps a login for the bell and only Discard declines it', async () =
   second.button('.save-later').click();
   await tick();
   expect(waiting).toHaveLength(0);
+});
+
+it('dismisses a stale update when the same tab submits the correct saved password', async () => {
+  waiting = [{ id: 'mistyped', name: 'Example', accountID: 'a1', detail: 'alex' }];
+  const { host } = await showCard();
+  expect(host.querySelector('.save-go')?.textContent).toBe('Update');
+  waiting = [];
+  const listener = vi.mocked(browser.runtime.onMessage.addListener).mock.calls.at(-1)![0];
+  listener({ trigger: 'saves' }, {}, vi.fn());
+  await tick();
+  expect(host.querySelector('.save-go')).toBeNull();
+  expect(vi.mocked(send).mock.calls.some(([r]) => r.field === 'save')).toBe(false);
 });

@@ -68392,6 +68392,76 @@
         }
       }
     },
+    "Choose your passkey in macOS AutoFill.": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wähle deinen Passkey in der macOS-Funktion „Automatisch ausfüllen“."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Elige tu llave de acceso en Autorrelleno de macOS."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sélectionnez votre clé d’accès dans le remplissage automatique de macOS."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS の自動入力でパスキーを選択してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "macOS 자동 완성에서 패스키를 선택하세요."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Wybierz klucz dostępu w autouzupełnianiu macOS."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เลือกพาสคีย์ในการป้อนอัตโนมัติของ macOS"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виберіть ключ доступу в автозаповненні macOS."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请在 macOS 的“自动填充”中选择通行密钥。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在 macOS「自動填入」中選擇通行密鑰。"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請喺 macOS「自動填入」揀密碼匙。"
+          }
+        }
+      }
+    },
     "Passkey or security key": {
       "extractionState": "stale",
       "localizations": {

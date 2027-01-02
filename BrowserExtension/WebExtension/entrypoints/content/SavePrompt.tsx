@@ -66,6 +66,8 @@ export default function SavePrompt() {
   /** Closed with × or Escape on this page: stays in the app's bell, not shown again here until something new waits. */
   const hidden = new Set<string>();
   let asking = 0;
+  let disposed = false;
+  let nextOfferTimer: ReturnType<typeof setTimeout> | undefined;
   let canReportShown = false;
   let shown: string | undefined;
   let promptEl: HTMLDivElement | undefined;
@@ -111,7 +113,7 @@ export default function SavePrompt() {
   }
 
   async function check(retryID?: string) {
-    if (busy() === 'answer') return;
+    if (disposed || busy() === 'answer') return;
     const mine = ++asking;
     const url = (await browser.runtime.sendMessage({ ask: 'saves' }).catch(() => null)) as string | null;
     if (mine !== asking) return;
@@ -179,7 +181,7 @@ export default function SavePrompt() {
       ...(account && { account }), ...(target !== undefined && { folder: target }),
     });
     setBusy(null);
-    if (row()?.id !== r.id) return;
+    if (disposed || row()?.id !== r.id) return;
     if (!reply.ok) {
       if (reply.code === 'save_gone') return gone(r.id);
       if (reply.code === 'save_login') {
@@ -196,14 +198,18 @@ export default function SavePrompt() {
       } else if (reply.code === 'save_account') {
         setFolders(null);
         setError(t('save.accountUnavailable'));
+      } else if (reply.code === 'save_unconfirmed') {
+        setError(t('save.unconfirmed'));
       } else setError(replyErrorMessage(reply));
       if (reply.code === 'save_account') await check(r.id);
       return;
     }
     hidden.add(r.id);
     if (save) {
-      setDone(!creating ? t(r.provider ? 'save.loginUpdated' : 'save.updated') : to ? t('save.savedTo', to) : t('save.saved'));
-      setTimeout(() => void check(), 1600);
+      if (reply.value === 'saved_pending_sync') setDone(t('save.syncPending'));
+      else setDone(!creating ? t(r.provider ? 'save.loginUpdated' : 'save.updated') : to ? t('save.savedTo', to) : t('save.saved'));
+      clearTimeout(nextOfferTimer);
+      nextOfferTimer = setTimeout(() => void check(), 1600);
     } else void check();
   }
 
@@ -300,6 +306,9 @@ export default function SavePrompt() {
     document.addEventListener('keydown', keys, true);
     document.addEventListener('mousedown', outside, true);
     onCleanup(() => {
+      disposed = true;
+      ++asking;
+      clearTimeout(nextOfferTimer);
       browser.runtime.onMessage.removeListener(asked);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       document.removeEventListener('keydown', keys, true);

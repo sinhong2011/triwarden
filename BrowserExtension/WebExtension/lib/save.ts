@@ -6,44 +6,36 @@
 // Enter in the password field or such a button. Other clicks (show password, menus, anything outside the form) never
 // offer to save.
 //
-// SPAs often navigate (or unmount the form) after a successful Register without a second submit we can hear. We stage
-// the typed login on the attempt, then offer again when the password fields disappear or the history URL changes —
-// the same moment Apple's "Save Password" sheet typically appears. Deduped with the immediate offer so you are not
-// asked twice.
+// A SPA can replace a form after a login, Cancel, Back or a switch to a provider. Only an explicit
+// attempt authorizes reading a password, never navigation or removing fields from the document.
 // The app keeps the login in its bell until you answer and only posts a notification if the card doesn't appear.
 import { send } from './send';
+import { detectProvider } from './sign-in-with';
 import { isPaymentField, passwordFields, textLike, usernameFor, visible } from './dom';
 
 const LOGIN_LABEL =
-  /\b(log ?in|log ?on|sign ?in|sign ?on|sign ?up|register|create (?:an? |your |new )?account|join|get started|continue|next|submit|save|update|change password)\b/i;
+  /\b(log ?in|log ?on|sign ?in|sign ?on|sign ?up|register|create (?:an? |your |new )?account|join|get started|continue|next|submit|save|update|change password|anmelden|registrieren|zaloguj|zarejestruj)\b|увійти|зареєструватися|登入|登[錄录]|註冊|注册|建立帳號|创建账号|ログイン|登録|로그인|가입/i;
 
-/** Buttons that act on a field, not the form: they never submit, whatever else they say. */
-const FIELD_ACTION = /show|hide|reveal|toggle|generate|copy|forgot|cancel|back|close/i;
-
-/** How long a staged login stays eligible for an SPA success offer after the attempt. */
-const STAGE_MS = 60_000;
+/** Exclude controls that leave the form or switch to another sign-in method, even default submit buttons. */
+const OTHER_ACTION = /\b(show|hide|reveal|toggle|generate|copy|forgot|cancel|back|close|return|switch|instead|another|different|abbrechen|zurück|anuluj|wstecz)\b|скасувати|назад|取消|返回|上一步|切換|切换|改用|キャンセル|戻る|취소|뒤로/i;
+const OTHER_METHOD = /\b(passkeys?|sso|security key|magic link|with (?:a |an )?(?:one[ -]time )?code)\b|密碼匙|通行密[鑰钥]|驗證碼登入|验证码登录|パスキー/i;
 
 const labelOf = (b: Element): string =>
   `${b.textContent || ''} ${(b as HTMLInputElement).value || ''} ${b.getAttribute('aria-label') || ''}`;
 
+const otherAction = (b: Element): boolean => {
+  const label = labelOf(b);
+  return OTHER_ACTION.test(label) || OTHER_METHOD.test(label) || !!detectProvider(b);
+};
+
 /** A form whose own submit control is missing or hidden: the page submits it from script. */
 const scriptSubmitted = (form: HTMLFormElement): boolean =>
   ![...form.querySelectorAll<HTMLElement>('button, input[type="submit"], input[type="image"]')].some(
-    (b) => (b as HTMLButtonElement).type !== 'button' && (b as HTMLButtonElement).type !== 'reset' && visible(b),
+    (b) => (b as HTMLButtonElement).type !== 'button' && (b as HTMLButtonElement).type !== 'reset' && visible(b) && !otherAction(b),
   );
-
-const readsLikeSubmit = (b: Element): boolean => {
-  const label = labelOf(b);
-  return LOGIN_LABEL.test(label) && !FIELD_ACTION.test(label);
-};
-
-let lastOffer = '';
 
 /** What a submitted form offers to save. `currentPassword` only on a change-password form. */
 type Creds = { username: string; password: string; currentPassword?: string };
-
-/** Typed login waiting for SPA success (form unmount / history change) if the immediate offer was missed. */
-let staged: (Creds & { at: number }) | null = null;
 
 /** The password worth saving among filled password fields: the new one on a change-password form, else the last. */
 const newPassword = (filled: HTMLInputElement[]): HTMLInputElement | undefined =>
@@ -75,11 +67,7 @@ function credsFrom(scope: ParentNode): Creds | null {
   const filled = passwordFields(scope).filter((p) => !editedPaymentFields.has(p) && p.value);
   const pw = newPassword(filled);
   if (!pw) return null;
-  // Removed inputs no longer have layout. Prefer the detached subtree, then the live document.
-  const local = !pw.isConnected && [...scope.querySelectorAll('input')].reverse().find(
-    (i) => i !== pw && !editedPaymentFields.has(i) && textLike(i) && i.value,
-  );
-  const user = local || usernameFor(pw);
+  const user = usernameFor(pw);
   const username = user && !editedPaymentFields.has(user) ? user.value.trim() : '';
   const creds: Creds = { username, password: pw.value };
   const current = currentPasswordOf(filled, pw);
@@ -87,81 +75,36 @@ function credsFrom(scope: ParentNode): Creds | null {
   return creds;
 }
 
-function stage(creds: Creds | null): void {
-  if (!creds) return;
-  staged = { ...creds, at: Date.now() };
-}
-
-function offerCreds(creds: Creds | null): void {
-  if (!creds) return;
-  const key = `${creds.username}\u0000${creds.password}`;
-  if (key === lastOffer) {
-    staged = null;
-    return;
-  }
-  lastOffer = key;
-  staged = null;
-  void send({
-    command: 'save',
-    username: creds.username,
-    password: creds.password,
-    ...(creds.currentPassword ? { currentPassword: creds.currentPassword } : {}),
-  });
-}
+// A click, Enter and the resulting submit can all belong to a single attempt.
+// A failure can be retried immediately. After success also coalesce a script
+// that dispatches submit in a microtask following the click.
+const pending = new WeakMap<ParentNode, Creds>();
 
 function offerSave(scope: ParentNode): void {
   const creds = credsFrom(scope);
-  stage(creds);
-  offerCreds(creds);
-}
+  if (!creds) return;
+  const previous = pending.get(scope);
+  if (previous?.username === creds.username && previous.password === creds.password &&
+      previous.currentPassword === creds.currentPassword) return;
 
-/** After SPA success: flush a recent staged login once (deduped against the immediate offer). */
-function flushStaged(): void {
-  if (!staged) return;
-  if (Date.now() - staged.at > STAGE_MS) {
-    staged = null;
-    return;
-  }
-  offerCreds({ username: staged.username, password: staged.password, currentPassword: staged.currentPassword });
-}
-
-function watchSpaSuccess(): void {
-  // Form unmount after Register: Apple's save sheet appears around then; harvest values from the removed tree.
-  const observer = new MutationObserver((records) => {
-    for (const record of records) {
-      for (const node of record.removedNodes) {
-        if (!(node instanceof Element)) continue;
-        const fromNode = credsFrom(node);
-        if (fromNode) {
-          stage(fromNode);
-          flushStaged();
-          return;
-        }
-      }
-    }
-    // Soft success: attempt happened, then password fields vanished (replaced without carrying values on the node).
-    if (staged && !passwordFields().length) flushStaged();
-  });
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-
-  const onNavigate = () => flushStaged();
-  window.addEventListener('popstate', onNavigate);
-  window.addEventListener('hashchange', onNavigate);
-  // pushState / replaceState do not fire popstate; wrap them so client-side routers still flush.
-  const wrap = <T extends typeof history.pushState>(fn: T): T =>
-    function (this: History, ...args: Parameters<T>) {
-      const ret = fn.apply(this, args);
-      onNavigate();
-      return ret;
-    } as T;
-  history.pushState = wrap(history.pushState.bind(history));
-  history.replaceState = wrap(history.replaceState.bind(history));
+  pending.set(scope, creds);
+  const release = () => {
+    // An older response cannot release a newer attempt on the same form.
+    if (pending.get(scope) === creds) pending.delete(scope);
+  };
+  void send({ command: 'save', ...creds }).then((reply) => {
+    if (reply.ok) setTimeout(release, 0);
+    else release();
+  }, release);
 }
 
 export function watchForSubmits(): void {
   document.addEventListener('input', trackPaymentField, true);
   document.addEventListener('change', trackPaymentField, true);
-  document.addEventListener('submit', (e) => offerSave(e.target as HTMLFormElement), true);
+  document.addEventListener('submit', (e) => {
+    if (e.submitter && otherAction(e.submitter)) return;
+    if (e.target instanceof HTMLFormElement) offerSave(e.target);
+  }, true);
 
   document.addEventListener(
     'click',
@@ -169,17 +112,17 @@ export function watchForSubmits(): void {
       const b = (e.target as Element | null)?.closest?.<HTMLButtonElement>(
         'button, input[type="submit"], input[type="button"], [role="button"]',
       );
-      if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true') return;
+      if (!b || b.disabled || b.getAttribute('aria-disabled') === 'true' || otherAction(b)) return;
       const form = b.form ?? b.closest('form');
       if (form) {
         // Inside a form its submit button counts. Other controls (type="button", [role=button]) count only when the
         // form has no visible submit button and they read like one ("Register", "Create account"): show password and
         // the like never do, and a form with a real submit button is covered by that button and the submit event.
         if (b.type === 'submit' && b.form) offerSave(form);
-        else if (scriptSubmitted(form) && readsLikeSubmit(b)) offerSave(form);
+        else if (scriptSubmitted(form) && LOGIN_LABEL.test(labelOf(b))) offerSave(form);
         return;
       }
-      if (readsLikeSubmit(b)) offerSave(document);
+      if (LOGIN_LABEL.test(labelOf(b))) offerSave(document);
     },
     true,
   );
@@ -188,7 +131,7 @@ export function watchForSubmits(): void {
     'keydown',
     (e) => {
       const t = e.target;
-      if (e.key !== 'Enter' || !(t instanceof HTMLInputElement)) return;
+      if (e.key !== 'Enter' || e.isComposing || e.repeat || !(t instanceof HTMLInputElement)) return;
       if (t.type === 'password' ? isPaymentField(t) : !textLike(t)) return;
       // With a submit button the browser fires submit; without one (script-submitted forms) Enter is the attempt.
       if (!t.form) offerSave(document);
@@ -196,6 +139,4 @@ export function watchForSubmits(): void {
     },
     true,
   );
-
-  watchSpaSuccess();
 }

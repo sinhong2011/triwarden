@@ -13,8 +13,10 @@ export type Row = {
   code?: string;
   /** The login's address is exactly this site (sorted first by the app). */
   exact?: boolean;
-  /** The login also holds a passkey. The extension still fills its password: passkey sign-in is the app's. */
+  /** Passkeys are selected in macOS AutoFill. A login may also have a password. */
   passkey?: boolean;
+  /** Whether the app has a nonempty password to fill. Older helpers omit this. */
+  hasPassword?: boolean;
   /** `pending`: display label, including the server for accounts with the same email. */
   account?: string;
   /** `pending`: the destination ID is stable even if its label changes. */
@@ -28,6 +30,11 @@ export type Row = {
   /** `match` / `pending`: the login is a "Sign in with <provider>" login, not a password (canonical id: `google`, `apple`, …). */
   provider?: string;
 };
+
+/** Keep older password logins working, but don't infer a password from a passkey. */
+export function canFillPassword(row: Row): boolean {
+  return !row.provider && (row.hasPassword ?? !row.passkey);
+}
 
 /** Options echoed by `generate` (and accepted on the request) — same keys as the app Generator prefs. */
 export type GeneratorOptions = {
@@ -86,7 +93,7 @@ export type Reply = {
   totpPeriod?: number;
   /** `fill`: the app also put the one-time code on the clipboard (same approval as the fill). */
   totpCopied?: boolean;
-  /** `generate`: the fresh password or passphrase. `fillCardCode`: the separately requested security code. */
+  /** `generate`: the fresh password or passphrase. `fillCardCode`: the separately requested security code. `pending` save: done or saved_pending_sync. */
   value?: string;
 } & GeneratorOptions;
 
@@ -121,7 +128,12 @@ export type Request = {
   provider?: string;
   /** `get` / `copy` / `generate`: for generate, `passphrase` asks for a passphrase instead of a password. */
   field?: string;
+  /** A code field: only match, search or fill logins with a one-time code. */
   codes?: boolean;
+  /** The background menu can copy codes from entries that have no password. Never requests digits. */
+  includeCodeOnly?: boolean;
+  /** `match`: this extension can guide passkey-only logins to macOS AutoFill. */
+  includePasskeys?: boolean;
   /** The person asked (icon or shortcut). With `codes`, also return the digits. A field that only took focus never sets this. */
   reveal?: boolean;
   /**
