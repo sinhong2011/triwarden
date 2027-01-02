@@ -1,232 +1,6 @@
 import SwiftUI
 import VaultwardenAPI
 
-/// Local password health checks; breach lookups only on request (k-anonymity, see `PwnedPasswords`).
-struct WatchtowerReport {
-    enum Issue: CaseIterable, Hashable {
-        case breached, reused, weak, insecure, twoFactor, cardExpiring, duplicate, oldPassword
-
-        /// Advice, not a problem: doesn't count against the score.
-        var isAdvisory: Bool { [.twoFactor, .cardExpiring, .duplicate, .oldPassword].contains(self) }
-
-        var title: LocalizedStringKey {
-            switch self {
-            case .breached: "Exposed in data breaches"
-            case .reused: "Reused passwords"
-            case .weak: "Weak passwords"
-            case .insecure: "Unsecured websites"
-            case .twoFactor: "Two-step login available"
-            case .cardExpiring: "Cards expiring"
-            case .duplicate: "Duplicate logins"
-            case .oldPassword: "Passwords not changed in years"
-            }
-        }
-        var symbol: String {
-            switch self {
-            case .breached: "exclamationmark.shield"
-            case .reused: "arrow.triangle.2.circlepath"
-            case .weak: "lock.open"
-            case .insecure: "network.slash"
-            case .twoFactor: "person.badge.shield.checkmark"
-            case .cardExpiring: "creditcard"
-            case .duplicate: "square.on.square"
-            case .oldPassword: "calendar.badge.clock"
-            }
-        }
-        var tint: Color {
-            switch self {
-            case .breached: .red
-            case .reused, .weak: .orange
-            case .insecure: .yellow
-            case .twoFactor: .blue
-            case .cardExpiring: .orange
-            case .duplicate, .oldPassword: .secondary
-            }
-        }
-        /// The mark at the end of an item's row.
-        var rowSymbol: String {
-            switch self {
-            case .breached: "exclamationmark.shield.fill"
-            case .reused: "arrow.triangle.2.circlepath"
-            case .weak: "exclamationmark.triangle.fill"
-            case .insecure: "lock.open.fill"
-            default: symbol
-            }
-        }
-        /// The word on the list's chip.
-        var shortLabel: LocalizedStringKey {
-            switch self {
-            case .breached: "Breached"
-            case .reused: "Reused"
-            case .weak: "Weak"
-            case .insecure: "Unencrypted"
-            default: title
-            }
-        }
-        /// What that mark says, for its tooltip.
-        var rowLabel: LocalizedStringKey {
-            switch self {
-            case .breached: "Password found in a data breach"
-            case .reused: "Password used on other items too"
-            case .weak: "Weak password"
-            case .insecure: "Saved for an http:// site, sent unencrypted"
-            default: title
-            }
-        }
-        var advice: LocalizedStringKey {
-            switch self {
-            case .breached: "These passwords appear in known breaches. Change them on each site."
-            case .reused: "One leak exposes every site that shares a password. Give each its own."
-            case .weak: "Short or simple passwords are easy to guess. Generate a longer one."
-            case .insecure: "These sites are saved with http://, so the password travels unencrypted."
-            case .twoFactor: "These sites offer one-time codes. Turn two-step login on there, then save the code here."
-            case .cardExpiring: "Expired, or expiring in the next two months. Put the new card's dates in once it arrives."
-            case .duplicate: "The same username for the same site, saved more than once. Keep the one that's right and move the rest to Trash."
-            case .oldPassword: "Unchanged for three years or more. No need to change a strong, unique one; worth it for an account that matters."
-            }
-        }
-    }
-
-    let logins: [VaultItem]
-    let issues: [Issue: [VaultItem]]
-    /// Logins that share a password, grouped; `issues[.reused]` lists the same items in this order.
-    let reuseGroups: [ReuseGroup]
-
-    /// Logins in one vault account with the same password. The password itself stays out of it: the group is known
-    /// by an opaque, stable ID (its lowest item ID), and nothing here is shown or kept beyond the report.
-    struct ReuseGroup: Identifiable, Equatable {
-        let id: String
-        let items: [VaultItem]
-        static func == (a: Self, b: Self) -> Bool { a.id == b.id && a.items.map(\.id) == b.items.map(\.id) }
-    }
-
-    /// `twoFactor`: sites that offer one-time codes (2fa.directory), by domain, with their setup guide.
-    init(items: [VaultItem], breaches: [String: Int]?, twoFactor: [String: URL] = [:]) {
-        logins = items.filter { !$0.isDeleted && $0.kind == .login && $0.password != nil }
-        var issues: [Issue: [VaultItem]] = [:]
-        for item in logins {
-            guard let pw = item.password else { continue }
-            if let n = breaches?[item.id], n > 0 { issues[.breached, default: []].append(item) }
-            if Self.isWeak(pw) { issues[.weak, default: []].append(item) }
-            if item.websites.contains(where: Self.isInsecure) { issues[.insecure, default: []].append(item) }
-            if item.totp == nil, !item.hasPasskey, let host = item.host, Self.guide(for: host, in: twoFactor) != nil {
-                issues[.twoFactor, default: []].append(item)
-            }
-        }
-        let cards = items.filter { !$0.isDeleted && !$0.isArchived && $0.kind == .card }
-        let expiring = cards.filter { $0.cardExpiry.map { $0 < Self.expiryHorizon } ?? false }
-            .sorted { ($0.cardExpiry ?? .distantPast) < ($1.cardExpiry ?? .distantPast) }
-        if !expiring.isEmpty { issues[.cardExpiring] = expiring }
-        let old = logins.filter { $0.passwordSince.map { $0 < Self.oldPasswordDate } ?? false }
-            .sorted { ($0.passwordSince ?? .distantPast) < ($1.passwordSince ?? .distantPast) }
-        if !old.isEmpty { issues[.oldPassword] = old }
-        let duplicates = Self.duplicateGroups(logins).flatMap { $0 }
-        if !duplicates.isEmpty { issues[.duplicate] = duplicates }
-        reuseGroups = Self.reuseGroups(logins)
-        let reused = reuseGroups.flatMap(\.items)
-        if !reused.isEmpty { issues[.reused] = reused }
-        self.issues = issues
-    }
-
-    /// Groups the logins that share a password within one account (as the sync counts reuse), biggest group first,
-    /// each in name order. A group that is only copies of one login is left to Duplicate logins. One pass over the
-    /// logins; the passwords are only dictionary keys here.
-    static func reuseGroups(_ logins: [VaultItem]) -> [ReuseGroup] {
-        var byPassword: [String: [VaultItem]] = [:]
-        for item in logins {
-            guard let pw = item.password, !pw.isEmpty else { continue }
-            byPassword[item.accountId + "\u{1F}" + pw, default: []].append(item)
-        }
-        return byPassword.values.compactMap { group -> ReuseGroup? in
-            guard group.count > 1 else { return nil }
-            // One login saved more than once isn't reuse to fix here: Duplicate logins keeps one and trashes the rest.
-            if let key = duplicateKey(group[0]), group.allSatisfy({ duplicateKey($0) == key }) { return nil }
-            let sorted = group.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
-            return ReuseGroup(id: group.map(\.id).min()!, items: sorted)
-        }
-        .sorted { a, b in
-            a.items.count != b.items.count ? a.items.count > b.items.count
-                : a.items[0].name.localizedStandardCompare(b.items[0].name) == .orderedAscending
-        }
-    }
-
-    /// Cards that expire before this are worth a word.
-    static var expiryHorizon: Date { Calendar.current.date(byAdding: .day, value: 60, to: .now) ?? .now }
-    static var oldPasswordDate: Date { Calendar.current.date(byAdding: .year, value: -3, to: .now) ?? .distantPast }
-
-    /// Logins saved more than once: the same site and username in the same vault, newest first in each group.
-    static func duplicateGroups(_ logins: [VaultItem]) -> [[VaultItem]] {
-        let keyed = Dictionary(grouping: logins.filter { !$0.isArchived }, by: duplicateKey)
-        return keyed.compactMap { key, group in
-            key == nil || group.count < 2 ? nil
-                : group.sorted { ($0.revised ?? .distantPast) > ($1.revised ?? .distantPast) }
-        }
-        .sorted { $0[0].name.localizedStandardCompare($1[0].name) == .orderedAscending }
-    }
-
-    /// The same login, in the same vault: its site (without www.) and username. Nil without both.
-    static func duplicateKey(_ item: VaultItem) -> String? {
-        guard let host = item.host?.lowercased(), let user = item.username?.lowercased(), !user.isEmpty else { return nil }
-        let site = host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
-        return [item.organizationId ?? item.accountId, site, user].joined(separator: "\u{1F}")
-    }
-
-    var problemCount: Int { Set(issues.filter { !$0.key.isAdvisory }.values.flatMap { $0.map(\.id) }).count }
-
-    /// The same count as a report's `problemCount`, without building the report (its lists, cards, duplicate groups
-    /// and password ages): the sidebar's badge asks for it on every redraw. The problems are the issues that aren't
-    /// advisory (breached, reused, weak, insecure), counted once per item.
-    static func countProblems(in items: [VaultItem], breaches: [String: Int]?) -> Int {
-        var ids = Set<String>()
-        var sharing: [VaultItem] = []
-        for item in items where !item.isDeleted && item.kind == .login {
-            guard let pw = item.password else { continue }
-            if (breaches?[item.id] ?? 0) > 0 || Self.isWeak(pw) || item.websites.contains(where: Self.isInsecure) {
-                ids.insert(item.id)
-            }
-            if item.reuseCount > 0 { sharing.append(item) } // all of them: a weak one's partner still counts
-        }
-        // Reuse as the report groups it (copies of one login don't count), over only the logins that share a password.
-        for group in reuseGroups(sharing) { ids.formUnion(group.items.map(\.id)) }
-        return ids.count
-    }
-
-    /// The setup guide for a host or the domain it falls under.
-    static func guide(for host: String, in directory: [String: URL]) -> URL? {
-        var parts = host.lowercased().split(separator: ".")
-        while parts.count >= 2 {
-            if let url = directory[parts.joined(separator: ".")] { return url }
-            parts.removeFirst()
-        }
-        return nil
-    }
-
-    /// Share of logins with no issues, 0…1.
-    var score: Double { logins.isEmpty ? 1 : 1 - Double(problemCount) / Double(logins.count) }
-
-    static func isWeak(_ pw: String) -> Bool {
-        let classes = [pw.contains(where: \.isLowercase), pw.contains(where: \.isUppercase),
-                       pw.contains(where: \.isNumber), pw.contains { !$0.isLetter && !$0.isNumber }].filter { $0 }.count
-        return pw.count < 10 || (pw.count < 14 && classes < 3)
-    }
-
-    /// http:// on a public host (local and private-network addresses are fine).
-    static func isInsecure(_ uri: String) -> Bool {
-        guard let url = URL(string: uri), url.scheme?.lowercased() == "http", let host = url.host()?.lowercased() else { return false }
-        if host == "localhost" || host.hasSuffix(".local") || host.hasSuffix(".lan") || host.hasSuffix(".home.arpa")
-            || host.hasSuffix(".internal") || !host.contains(".") { return false }
-        let octets = host.split(separator: ".").compactMap { Int($0) }
-        if octets.count == 4 {
-            switch (octets[0], octets[1]) {
-            case (10, _), (127, _), (192, 168), (169, 254): return false
-            case (172, 16...31): return false
-            default: return true
-            }
-        }
-        return true
-    }
-}
-
 struct WatchtowerView: View {
     @Environment(AppModel.self) private var model
     var onOpen: (VaultItem) -> Void
@@ -238,7 +12,7 @@ struct WatchtowerView: View {
     @State private var showAllReuse = false
     /// The reused-password group picking logins to move to Trash, and what's picked in it.
     @State private var selectingGroup: String?
-    @State private var selection: Set<String> = []
+    @State private var selection: Set<VaultItem.Reference> = []
     @State private var reportCache = WatchtowerReportCache()
 
     var body: some View {
@@ -270,7 +44,7 @@ struct WatchtowerView: View {
                             .padding(.top, 20)
                     }
                 }
-                if report.problemCount == 0 && model.watchtowerIssueFilter == nil {
+                if report.issues.isEmpty && model.watchtowerIssueFilter == nil {
                     ContentUnavailableView {
                         Label("Looking good", systemImage: "checkmark.shield")
                             .symbolEffect(.bounce.up, options: .speed(0.9), value: allClear)
@@ -296,9 +70,9 @@ struct WatchtowerView: View {
         .task { directory = await TwoFactorDirectory.load() }
         // Opened from an item's Watchtower row: to its issue, highlighted for a moment.
         .onChange(of: model.watchtowerFocus, initial: true) { _, id in
-            guard let id, let item = model.items.first(where: { $0.id == id }) else { return }
+            guard let id, let item = model.vaultItems.first(where: { $0.watchtowerID == id }) else { return }
             model.watchtowerFocus = nil
-            let listed = { (issue: WatchtowerReport.Issue) in report.issues[issue]?.contains(where: { $0.id == id }) == true }
+            let listed = { (issue: WatchtowerReport.Issue) in report.issues[issue]?.contains(where: { $0.watchtowerID == id }) == true }
             let issue = item.passwordIssue(breaches: model.breachCounts).flatMap { listed($0) ? $0 : nil }
                 ?? WatchtowerReport.Issue.allCases.first(where: listed)
             guard let issue else { return }
@@ -347,8 +121,9 @@ struct WatchtowerView: View {
             if issue == .reused, !report.reuseGroups.isEmpty || !model.reuseFollowUps.isEmpty {
                 card(reusedPieces(report.reuseGroups))
             } else if let items = report.issues[issue], !items.isEmpty {
-                card([Piece(id: "header-\(issue)", kind: .issueHeader(issue, count: items.count))]
-                     + items.map { Piece(id: WatchtowerRowID.row(issue, $0.id), kind: .issueRow(issue, $0)) })
+                var rows = [Piece(id: "header-\(issue)", kind: .issueHeader(issue, count: items.count))]
+                rows += items.map { Piece(id: WatchtowerRowID.row(issue, $0.watchtowerID), kind: .issueRow(issue, $0)) }
+                card(rows)
             }
         }
         return all
@@ -361,17 +136,17 @@ struct WatchtowerView: View {
         let shown = showAllReuse ? groups : Array(groups.prefix(Self.firstReuseGroups))
         var rows = [Piece(id: "header-reused", kind: .reuseHeader(count: groups.reduce(0) { $0 + $1.items.count }))]
         // Logins given a new password from here that have since left their group: their site still has the old one.
-        let reused = Set(groups.flatMap { $0.items.map(\.id) })
-        let live = Dictionary(model.items.lazy.filter { !$0.isDeleted }.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let pending = model.reuseFollowUps.compactMap { live[$0] }.filter { !reused.contains($0.id) }
+        let reused = Set(groups.flatMap { $0.items.map(\.watchtowerID) })
+        let live = Dictionary(model.vaultItems.lazy.filter { !$0.isDeleted }.map { ($0.watchtowerID, $0) }, uniquingKeysWith: { a, _ in a })
+        let pending = model.reuseFollowUps.compactMap { live[$0] }.filter { !reused.contains($0.watchtowerID) }
         if !pending.isEmpty {
             rows.append(Piece(id: "followups", kind: .followUpHeader))
-            rows += pending.map { Piece(id: "followup-\($0.id)", kind: .followUp($0)) }
+            rows += pending.map { Piece(id: "followup-\($0.watchtowerID)", kind: .followUp($0)) }
         }
         for group in shown {
-            let keeper = group.items.first { model.reuseKeepers.contains($0.id) }?.id
+            let keeper = group.items.first { model.reuseKeepers.contains($0.watchtowerID) }?.watchtowerID
             rows.append(Piece(id: "group-\(group.id)", kind: .groupHeader(group, keeper: keeper)))
-            rows += group.items.map { Piece(id: WatchtowerRowID.row(.reused, $0.id), kind: .groupRow($0, group, keeper: keeper)) }
+            rows += group.items.map { Piece(id: WatchtowerRowID.row(.reused, $0.watchtowerID), kind: .groupRow($0, group, keeper: keeper)) }
         }
         if groups.count > shown.count { rows.append(Piece(id: "show-all-groups", kind: .showAllGroups(groups.count))) }
         return rows
@@ -409,8 +184,8 @@ struct WatchtowerView: View {
         case .groupRow(let item, let group, let keeper):
             WatchtowerReuseRow(item: item, group: group, keeper: keeper,
                                selecting: selectingGroup == group.id,
-                               selected: Binding(get: { selection.contains(item.id) },
-                                                 set: { on in if on { selection.insert(item.id) } else { selection.remove(item.id) } }),
+                               selected: Binding(get: { selection.contains(item.reference) },
+                                                 set: { on in if on { selection.insert(item.reference) } else { selection.remove(item.reference) } }),
                                onOpen: onOpen)
         case .showAllGroups(let count):
             VStack(spacing: 0) {
@@ -513,20 +288,24 @@ private struct WatchtowerHeader: View {
 
             VStack(alignment: .leading, spacing: 6) {
                 Text("Watchtower").font(.system(size: 24, weight: .bold))
+                Text(verbatim: model.watchtowerScopeTitle)
+                    .font(.subheadline).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityIdentifier("watchtowerScope")
                 Text("\(problems) of \(logins) logins need attention.")
                     .foregroundStyle(.secondary)
                 HStack(spacing: 10) {
                     Button {
-                        Task { await model.checkBreaches() }
+                        model.checkBreaches()
                     } label: {
                         HStack(spacing: 6) {
-                            if model.isCheckingBreaches { ProgressView().controlSize(.small) }
+                            if model.breachCheck.isChecking { ProgressView().controlSize(.small) }
                             Text(model.breachCounts == nil ? "Check for breaches" : "Check again")
                         }
                     }
                     .buttonStyle(.appPrimarySmall)
-                    .disabled(model.isCheckingBreaches || logins == 0)
-                    if let checked = model.breachesCheckedAt {
+                    .disabled(model.breachCheck.isChecking || logins == 0)
+                    if let checked = model.breachCheck.checkedAt {
                         Text("Checked \(checked, format: .relative(presentation: .named))").font(.caption).foregroundStyle(.secondary)
                     }
                 }
@@ -608,9 +387,6 @@ private struct WatchtowerIssueRow: View {
                 } else if issue == .cardExpiring {
                     Button("Update Card") { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } }
                         .buttonStyle(.appSecondarySmall)
-                } else if issue == .duplicate {
-                    Button("Move to Trash…") { model.confirmTrash(item) }
-                        .buttonStyle(.appSecondarySmall)
                 } else if let host = item.host, !host.isEmpty, [.breached, .reused, .weak, .oldPassword].contains(issue) {
                     // Change it where it lives, then save the new one here.
                     ChangeOnSiteButton(host: host)
@@ -633,7 +409,7 @@ private struct WatchtowerIssueRow: View {
 
     private var detail: String {
         switch issue {
-        case .breached: String(localized: "Seen \(model.breachCounts?[item.id] ?? 0) times")
+        case .breached: String(localized: "Seen \(model.breachCounts?[item.watchtowerID] ?? 0) times")
         case .reused: String(AttributedString(localized: "Shared with ^[\(item.reuseCount) other item](inflect: true)").characters)
         case .weak: [item.username, item.host].compactMap { $0 }.joined(separator: " · ")
         case .insecure: item.uri ?? ""
@@ -675,7 +451,7 @@ private struct WatchtowerFollowUpRow: View {
             WatchtowerItemText(item: item)
             Spacer(minLength: 8)
             if let host = item.host, !host.isEmpty { ChangeOnSiteButton(host: host) }
-            Button("Done") { withAnimation(.snappy(duration: 0.3)) { model.reuseFollowUps.removeAll { $0 == item.id } } }
+            Button("Done") { withAnimation(.snappy(duration: 0.3)) { model.reuseFollowUps.removeAll { $0 == item.watchtowerID } } }
                 .buttonStyle(.appSecondarySmall)
                 .help(Text("The site has the new password"))
         }
@@ -691,7 +467,7 @@ private struct WatchtowerReuseGroupHeader: View {
     let group: WatchtowerReport.ReuseGroup
     let keeperChosen: Bool
     let selecting: Bool
-    @Binding var selection: Set<String>
+    @Binding var selection: Set<VaultItem.Reference>
     var onSelect: () -> Void
     var onDone: () -> Void
 
@@ -736,7 +512,7 @@ private struct WatchtowerReuseRow: View {
     var onOpen: (VaultItem) -> Void
 
     var body: some View {
-        let isKeeper = item.id == keeper
+        let isKeeper = item.watchtowerID == keeper
         HStack(spacing: 12) {
             if selecting {
                 Toggle(isOn: $selected) { Text(item.name) }
@@ -903,44 +679,5 @@ enum TwoFactorDirectory {
             for d in [domain] + (info["additional-domains"] as? [String] ?? []) { out[d.lowercased()] = guide }
         }
         return out
-    }
-}
-
-extension VaultItem {
-    /// The last day a card works (the end of its expiry month), if it has a month and year.
-    var cardExpiry: Date? {
-        guard kind == .card, let m = properties["expMonth"].flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }),
-              var y = properties["expYear"].flatMap({ Int($0.trimmingCharacters(in: .whitespaces)) }), (1...12).contains(m) else { return nil }
-        if y < 100 { y += 2000 }
-        let calendar = Calendar.current
-        guard let first = calendar.date(from: DateComponents(year: y, month: m, day: 1)),
-              let next = calendar.date(byAdding: .month, value: 1, to: first) else { return nil }
-        return next.addingTimeInterval(-1)
-    }
-
-    var isCardExpired: Bool { cardExpiry.map { $0 < .now } ?? false }
-
-    /// "Expired 03/2025" or "Expires 11/2026".
-    var cardExpiryText: String? {
-        guard let expiry = cardExpiry else { return nil }
-        let date = expiry.formatted(.dateTime.month(.twoDigits).year())
-        return expiry < .now ? String(localized: "Expired \(date)") : String(localized: "Expires \(date)")
-    }
-
-    /// When the current password was set: the server's record, else when the one before it was replaced, else
-    /// when the item was made.
-    var passwordSince: Date? {
-        guard password != nil else { return nil }
-        return passwordRevised ?? passwordHistory.compactMap(\.date).max() ?? created
-    }
-
-    /// The worst thing Watchtower would say about this login's password, for a mark in the item list.
-    func passwordIssue(breaches: [String: Int]?) -> WatchtowerReport.Issue? {
-        guard kind == .login, !isDeleted, let pw = password, !pw.isEmpty else { return nil }
-        if let n = breaches?[id], n > 0 { return .breached }
-        if reuseCount > 0 { return .reused }
-        if WatchtowerReport.isWeak(pw) { return .weak }
-        if let uri, WatchtowerReport.isInsecure(uri) { return .insecure }
-        return nil
     }
 }

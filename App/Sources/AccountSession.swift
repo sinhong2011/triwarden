@@ -5,7 +5,7 @@ import VaultwardenAPI
 
 /// One unlocked account: its key, decrypted vault, server connection and live sync.
 @MainActor @Observable
-final class AccountSession {
+final class AccountSession: ItemSaveSession {
     private(set) var account: SavedAccount
     private(set) var items: [VaultItem] = []
     private(set) var folders: [Grouping] = []
@@ -16,7 +16,10 @@ final class AccountSession {
     private(set) var equivalents = EquivalentDomains.none
     /// The same rules split into your own groups and the built-in ones, for Settings.
     private(set) var syncedDomainRules: DomainRules?
-    private(set) var lastSynced: Date?
+    private var syncState = VaultSyncState()
+    var lastSynced: Date? { syncState.lastSynced }
+    var lastItemUpdate: Date? { syncState.lastItemUpdate }
+    var hasPartialSync: Bool { syncState.hasPartialSync }
     private(set) var isSyncing = false
     /// Set when a sync retry fails. Cleared on the next successful sync.
     private(set) var lastSyncError: String?
@@ -39,13 +42,16 @@ final class AccountSession {
     private struct CipherMetadata {
         let type: Int
         let hasFieldData: Bool
+        let hasAttachments: Bool
         let organizationId: String?
         let itemKey: String?
     }
     private var cipherIndex: [String: CipherMetadata] = [:]
+    /// Scope unreadable records to their own vault, including missing group names.
     private var profile: SyncResponse.Profile?
-    /// The server's revision date at the last sync or one-item update: while it's the same, there's nothing new.
-    private var knownRevision: String?
+    /// A confirmed write must be read back even when a later revision check says nothing changed.
+    private var savedItemsAwaitingSync: Set<String> = []
+    private var isClosed = false
     /// Items live notifications named, waiting for the debounce; or a full sync, when one said something else.
     private var pendingIDs: Set<String> = []
     private var pendingFull = false
@@ -113,10 +119,10 @@ final class AccountSession {
                 let revision = try? await client.revisionDate()
                 let data = try await client.syncData()
                 try Task.checkCancellation()
+                guard !isClosed else { throw CancellationError() }
                 try load(data)
                 AccountStore.saveCache(data, account.id)
-                knownRevision = revision
-                lastSynced = .now
+                syncState.fullRead(revision: revision)
                 lastSyncError = nil
                 await startLiveSync()
             } catch {
@@ -130,23 +136,32 @@ final class AccountSession {
     /// are decrypted again. `removed`: items deleted for good, dropped without asking. Falls back to a full sync for
     /// many items, or if anything goes wrong (an item gone or out of reach, say), so the vault never ends up stale.
     func reload(_ ids: Set<String>, removed: Set<String> = []) async throws {
+        guard !isClosed else { throw CancellationError() }
         guard let client else { throw WriteError.offline }
+        let ids = ids.union(savedItemsAwaitingSync)
         guard !ids.isEmpty || !removed.isEmpty else { return }
         guard ids.count <= 20, !payload.isEmpty else { try await refresh(); return }
         // A full sync already downloading would replace the payload under us; let it land first.
         await fullSync.wait()
+        let generation = syncState.generation
         do {
-            let revision = try await client.revisionDate()
             var changes: [String: Data?] = [:]
             for id in removed { changes.updateValue(nil, forKey: id) }
             for id in ids where !removed.contains(id) { changes[id] = try await client.cipherData(id: id) }
+            guard !isClosed else { throw CancellationError() }
+            // Never patch a newer payload with an older response. A full sync
+            // started in the meantime may also predate the write being read back.
+            guard !fullSync.isRunning, syncState.generation == generation else {
+                await fullSync.wait()
+                try await refresh()
+                return
+            }
             guard let data = SyncPayload.replacingCiphers(in: payload, with: changes) else { throw WriteError.offline }
             try load(data, changed: ids.union(removed))
             AccountStore.saveCache(data, account.id)
-            knownRevision = revision
-            lastSynced = .now
-            lastSyncError = nil
+            syncState.partialRead()
         } catch {
+            guard !isClosed else { throw CancellationError() }
             // The connection failed: a full sync would fail the same way, only after downloading far more.
             if case .http(let status, _) = error as? APIError, status == -1 {
                 lastSyncError = syncMessage(for: error)
@@ -156,20 +171,21 @@ final class AccountSession {
         }
     }
 
-    /// A full sync only if the server's revision moved since the last one (switching back to the app, the timer).
+    /// Only skip a full sync when the last complete payload still covers this revision.
     private func syncIfChanged() async throws {
         guard let client else { return }
         // A sync is already downloading: it brings everything this check would.
         if fullSync.isRunning { await fullSync.wait(); return }
-        guard let known = knownRevision else { try await refresh(); return }
+        guard savedItemsAwaitingSync.isEmpty, syncState.revision != nil else { try await refresh(); return }
+        let generation = syncState.generation
         let now: String
         do { now = try await client.revisionDate() } catch {
             // The cheap check failed (offline, slow, signed out): don't fall back to downloading the whole vault.
             lastSyncError = syncMessage(for: error)
             throw error
         }
-        guard now == known else { try await refresh(); return }
-        lastSynced = .now
+        guard !isClosed else { throw CancellationError() }
+        guard syncState.confirm(now, since: generation) else { try await refresh(); return }
         lastSyncError = nil
         await startLiveSync()
     }
@@ -256,7 +272,8 @@ final class AccountSession {
                                             unchanged: unchanged, reusable: reusable)
         payload = data
         cipherIndex = Dictionary(vault.sync.ciphers.map {
-            ($0.id, CipherMetadata(type: $0.type, hasFieldData: $0.hasFieldData, organizationId: $0.organizationId, itemKey: $0.key))
+            ($0.id, CipherMetadata(type: $0.type, hasFieldData: $0.hasFieldData, hasAttachments: $0.attachments?.isEmpty == false,
+                                    organizationId: $0.organizationId, itemKey: $0.key))
         }, uniquingKeysWith: { a, _ in a })
         cipherFingerprints = vault.fingerprints
         profile = vault.sync.profile
@@ -268,6 +285,7 @@ final class AccountSession {
         keyring = vault.keyring
         equivalents = vault.equivalents
         syncedDomainRules = vault.domainRules
+        if let changed { savedItemsAwaitingSync.subtract(changed) } else { savedItemsAwaitingSync.removeAll() }
         onChange()
     }
 
@@ -288,6 +306,7 @@ final class AccountSession {
     /// Stops background work; the session object is then discarded.
     func close() {
         cardPreferences = nil
+        isClosed = true
         debounce?.cancel()
         resumeTask?.cancel()
         fullSync.cancel()
@@ -326,6 +345,22 @@ final class AccountSession {
 
     enum WriteError: Error { case offline }
 
+    func reloadSavedItem(_ itemID: String) async throws {
+        guard !isClosed else { throw CancellationError() }
+        do {
+            try await reload([itemID])
+            guard !isClosed, items.contains(where: { $0.id == itemID }) else { throw WriteError.offline }
+        } catch {
+            guard !isClosed else { throw CancellationError() }
+            savedItemsAwaitingSync.insert(itemID)
+            if !Self.isSignInExpired(error) {
+                lastSyncError = String(localized: "Saved to the server. Sync to see your changes on this Mac.")
+            }
+            throw error
+        }
+    }
+
+    /// Server write only. ItemSave owns the separate read and any retries.
     func create(_ kind: CipherEditor.Kind, edit: CipherEdit, organizationId: String? = nil,
                 collectionIds: [String] = []) async throws -> String {
         guard let client else { throw WriteError.offline }
@@ -341,7 +376,6 @@ final class AccountSession {
         } else {
             id = try await client.createCipher(CipherEditor.newCipher(kind: kind, edit: edit, key: userKey))
         }
-        try await reload([id])
         return id
     }
 
@@ -353,19 +387,17 @@ final class AccountSession {
         }
     }
 
+    /// Server write only, just like create.
     func update(_ id: String, edit: CipherEdit) async throws {
         try requireWritableItems([id])
         guard let client, let raw = CipherEditor.rawCipher(id: id, fromSync: payload), let key = itemKey(id) else { throw WriteError.offline }
         try await client.updateCipher(id: id, CipherEditor.updatedCipher(raw: raw, edit: edit, key: key))
-        try await reload([id])
     }
 
     /// The key that encrypts this item's fields (its own key, the org key, or the user key).
     private func itemKey(_ id: String) -> SymmetricKeyPair? {
         cipherIndex[id].flatMap { keyring?.key(organizationId: $0.organizationId, itemKey: $0.itemKey) }
     }
-
-    // MARK: Import and export
 
     /// Vaults this account may import into and export: Personal (nil id), then each organization where the user is an
     /// owner or admin, or has the import/export permission.

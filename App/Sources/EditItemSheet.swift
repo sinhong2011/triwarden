@@ -27,6 +27,7 @@ struct EditItemSheet: View {
     /// A new item's starting name, website and password.
     struct Prefill: Equatable {
         var name = ""
+        var username = ""
         var uri = ""
         var password = ""
         var accountIDs: [String]? = nil
@@ -51,6 +52,7 @@ struct EditItemSheet: View {
     var prefill: Prefill?
     /// In the detail panel rather than a sheet: Cancel and Save sit at the top, by the title.
     var inPanel = false
+    var requestID: UUID? = nil
     /// The actual saved account and item IDs. Global selection may already have moved during sync.
     var onSaved: ((_ accountID: String, _ itemID: String) -> Void)? = nil
 
@@ -80,14 +82,20 @@ struct EditItemSheet: View {
     @State private var showSecrets = false
     @State private var showGenerator = false
     @State private var saving = false
+    @State private var visible = false
+    @State private var pendingSave: ItemSave?
+    @State private var unconfirmedAccount: String?
+    @State private var retryFailed = false
     @FocusState private var focus: Field?
     /// The form as it was opened, to tell whether closing it would lose anything.
     @State private var original: Draft?
     @State private var confirmingDiscard = false
     @State private var choosingSSHKey = false
     @State private var sshImportError: String?
-    @State private var scanning = false
+    @State private var scan = QRScanner.Scan.idle
     @State private var scanProblem: String?
+    @State private var editConflict: ItemEditMerge.Conflict?
+    @State private var editUnavailable = false
     /// The website row under the pointer, its travel, and where that drag began.
     @State private var draggingWebsite: UUID?
     @State private var dragTranslation: CGFloat = 0
@@ -167,7 +175,11 @@ struct EditItemSheet: View {
               attachments: attachmentRows)
     }
 
-    private var hasChanges: Bool { original.map { $0 != draft } ?? false }
+    private var hasChanges: Bool { pendingSave == nil && (original.map { $0 != draft } ?? false) }
+
+    private var isCurrentForm: Bool {
+        visible && (requestID == nil || model.editing?.id == requestID)
+    }
 
     private func cancel() {
         // Escape while naming a new folder backs out of that, not the whole form.
@@ -177,6 +189,7 @@ struct EditItemSheet: View {
 
     /// Closes the sheet, or the panel's form (cancelled: back to the item selected before; saved: the new item).
     private func close(saved: Bool = false) {
+        guard isCurrentForm else { return }
         if inPanel {
             withAnimation(.snappy(duration: 0.25)) { model.closeNewItemForm(restoringSelection: !saved) }
         } else {
@@ -184,8 +197,14 @@ struct EditItemSheet: View {
         }
     }
 
+    private var validatedTOTP: String? {
+        let original: String? = if case .edit(let item) = mode { item.totpSecret } else { nil }
+        return CodeSetupInput.editorValue(totp, original: original)
+    }
+
     /// Not while naming a folder, so Return there makes the folder rather than saving the item.
     private var saveDisabled: Bool {
+        if kind == .login && (scan.active || validatedTOTP == nil) { return true }
         let keys = customFields.filter { $0.name == APIKeyTemplate.keyField }
         let missingAPIKey = isAPIKey && (hasDuplicateAPIFields || apiVariableProblem != nil || keys.count != 1 || !keys.contains { $0.kind == .hidden && !$0.value.isEmpty && !$0.value.utf8.contains(0) && $0.value.utf8.count <= 32_768 })
         let invalidAttachmentName = attachmentRows.contains { $0.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
@@ -301,21 +320,101 @@ struct EditItemSheet: View {
     /// Hidden item values or custom fields hide until asked for.
     private var hasHiddenValues: Bool {
         kind == .card || kind == .identity || kind == .sshKey || kind.isDocument
-            || customFields.contains { $0.kind == .hidden }
+            || (kind == .login && !totp.isEmpty) || customFields.contains { $0.kind == .hidden }
     }
 
     var body: some View {
         Group {
-            if inPanel { panelBody } else { sheetBody }
+            if let pendingSave {
+                savedAwaitingSync(pendingSave)
+            } else if inPanel { panelBody } else { sheetBody }
         }
-        .onAppear(perform: load)
-        .onChange(of: hasChanges) { _, dirty in if inPanel { model.newItemFormDirty = dirty } }
+        .onAppear {
+            visible = true
+            guard isCurrentForm else { return }
+            if pendingSave == nil, original == nil { load() }
+            if inPanel { model.editingAccountID = folderAccountId }
+        }
+        .onDisappear { visible = false; editConflict = nil }
+        .onChange(of: model.vaultGeneration) {
+            // New-key sheets launched from Tools are independent of the vault detail panel.
+            guard !inPanel, vaultSession == nil else { return }
+            visible = false
+            editConflict = nil
+            dismiss()
+        }
+        .onChange(of: folderAccountId) { _, id in
+            if inPanel, isCurrentForm { model.editingAccountID = id }
+        }
+        .disabled(saving)
+        .onChange(of: hasChanges) { _, dirty in if inPanel, isCurrentForm { model.newItemFormDirty = dirty } }
+        .alert("This item changed while you were editing.", isPresented: Binding(
+            get: { editConflict != nil },
+            set: { if !$0 { editConflict = nil } }
+        ), presenting: editConflict) { conflict in
+            Button("Use Synced Changes") { Task { await save(decision: (conflict, .synced)) } }
+            Button("Use My Changes", role: .destructive) { Task { await save(decision: (conflict, .mine)) } }
+            Button("Keep Editing", role: .cancel) {}
+        } message: { conflict in
+            Text(verbatim: conflict.labels.joined(separator: " · ") + "\n\n" +
+                 String(localized: "Choose which version to keep for conflicting fields. Other changes will be combined."))
+        }
+        .alert("This item is no longer available for editing. Close this form and open the item again.", isPresented: $editUnavailable) {
+            Button("Keep Editing", role: .cancel) {}
+        }
+        .alert(ItemSaveOutcome.unconfirmedMessage, isPresented: Binding(
+            get: { unconfirmedAccount != nil },
+            set: { if !$0 { unconfirmedAccount = nil } }
+        ), presenting: unconfirmedAccount) { account in
+            Button("Sync Now") { if isCurrentForm { model.session(for: account)?.scheduleSync() } }
+            Button("Cancel", role: .cancel) {}
+        }
         .confirmationDialog("Discard your changes?", isPresented: $confirmingDiscard) {
             Button("Discard Changes", role: .destructive) { close() }
             Button("Keep Editing", role: .cancel) {}
         } message: {
             Text("What you've typed here isn't saved yet.")
         }
+    }
+
+    /// A server ID has already been issued. Keep the original destination and
+    /// staged attachments, but never expose the form's write action again.
+    private func savedAwaitingSync(_ receipt: ItemSave) -> some View {
+        let pendingExtras = hasAttachmentChanges || movingTo != nil || {
+            if case .edit(let item) = mode { return item.organizationId != nil && Set(item.collectionIds) != chosenCollections }
+            return false
+        }()
+        return ContentUnavailableView {
+            Label("Saved", systemImage: "checkmark.circle")
+        } description: {
+            if pendingExtras {
+                Text("The item was saved. Sync before continuing with attachments or shared folders.")
+            } else {
+                Text("Saved to the server. Sync to see your changes on this Mac.")
+            }
+            if retryFailed { Text("Couldn't sync").foregroundStyle(.secondary) }
+        } actions: {
+            HStack {
+                Button("Close") { close(saved: true) }.buttonStyle(.appSecondary).keyboardShortcut(.cancelAction)
+                Button("Sync Now") { Task { await retrySync(receipt) } }
+                    .buttonStyle(.appPrimary).keyboardShortcut(.defaultAction)
+                if saving { ProgressView().controlSize(.small) }
+            }
+        }
+        .frame(width: inPanel ? nil : 580, height: inPanel ? nil : kind == .note ? 560 : 700)
+        .interactiveDismissDisabled(saving)
+    }
+
+    private func retrySync(_ receipt: ItemSave) async {
+        guard !saving, isCurrentForm else { return }
+        saving = true
+        defer { saving = false }
+        let result = await receipt.retrySync(in: model.session(for: receipt.accountID))
+        guard isCurrentForm else { return }
+        guard result.belongs(to: model.session(for: result.accountID)) else { close(saved: true); return }
+        guard result.isSynced else { retryFailed = true; return }
+        model.selectedReference = VaultItem.Reference(accountID: result.accountID, itemID: result.itemID)
+        await finishSaving(accountID: result.accountID, itemID: result.itemID)
     }
 
     private var sheetBody: some View {
@@ -713,31 +812,32 @@ struct EditItemSheet: View {
             }
             FormField(label: "One-time code secret", note: "From the site's two-factor setup: scan its QR code, or paste the otpauth:// link or the key under it.") {
                 HStack(spacing: 8) {
-                    TextField("One-time code secret", text: $totp, prompt: Text("otpauth://… or base32 key"))
-                        .focused($focus, equals: .totp)
-                        .textFieldStyle(SoftFieldStyle())
-                        .font(.system(size: 13, design: .monospaced))
-                    Button { Task { await scanQRCode() } } label: {
-                        Group {
-                            if scanning { ProgressView().controlSize(.small) } else { Image(systemName: "qrcode.viewfinder") }
+                    Group {
+                        if showSecrets {
+                            TextField("One-time code secret", text: $totp, prompt: Text("otpauth://… or base32 key"))
+                        } else {
+                            SecureField("One-time code secret", text: $totp, prompt: Text("otpauth://… or base32 key"))
                         }
-                        .font(.system(size: 14, weight: .medium))
-                        .frame(width: 38, height: 38)
-                        .background(Color.formInputFill, in: .rect(cornerRadius: 9, style: .continuous))
-                        .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Color(nsColor: .separatorColor)))
-                        .contentShape(.rect)
                     }
-                    .buttonStyle(.plain)
-                    .disabled(scanning)
-                    .help(Text("Scan the QR code from a window on screen, or from a copied image"))
-                    .accessibilityLabel(Text("Scan QR code"))
+                    .focused($focus, equals: .totp)
+                    .textFieldStyle(SoftFieldStyle())
+                    .font(.system(size: 13, design: .monospaced))
+                    .onChange(of: totp) { scanProblem = nil }
+                    .disabled(scan.active)
+                    QRScanButton(scan: $scan, problem: $scanProblem,
+                                 canScan: { isCurrentForm && model.isUnlocked && !saving }) { details in
+                        totp = details.secret
+                        showSecrets = false
+                        if name.trimmingCharacters(in: .whitespaces).isEmpty, let issuer = details.issuer { name = issuer }
+                        if username.isEmpty, let account = details.account { username = account }
+                    }
                 }
                 if let scanProblem {
                     Label(scanProblem, systemImage: "qrcode")
                         .font(.system(size: 11)).foregroundStyle(.secondary)
                 }
-                if !totp.isEmpty, TOTP(totp) == nil {
-                    Label("That doesn't look like a valid one-time code secret.", systemImage: "exclamationmark.triangle")
+                if validatedTOTP == nil {
+                    Label(CodeSetupInput.problem(for: totp), systemImage: "exclamationmark.triangle")
                         .font(.system(size: 11)).foregroundStyle(.orange)
                 }
             }
@@ -1219,22 +1319,6 @@ struct EditItemSheet: View {
         }
     }
 
-    /// Fills the code secret from a QR code, and the name and username too when they're still empty.
-    private func scanQRCode() async {
-        scanning = true
-        scanProblem = nil
-        defer { scanning = false }
-        do {
-            guard let link = try await QRScanner.scan() else { return }
-            totp = link
-            let details = QRScanner.details(of: link)
-            if name.trimmingCharacters(in: .whitespaces).isEmpty, let issuer = details.issuer { name = issuer }
-            if username.isEmpty, let account = details.account { username = account }
-        } catch {
-            scanProblem = error.localizedDescription
-        }
-    }
-
     // MARK: Load / save
 
     private var isAPIKey: Bool {
@@ -1330,6 +1414,7 @@ struct EditItemSheet: View {
             // After the fields have settled (pickers tidy their values on appear). Handed-in properties (a key made on
             // the Generator page) count as input, so closing the form asks before the key is lost.
             DispatchQueue.main.async {
+                guard isCurrentForm else { return }
                 var start = draft
                 if case .create = mode, prefill?.properties.isEmpty == false { start.props = [:] }
                 original = start
@@ -1337,7 +1422,9 @@ struct EditItemSheet: View {
         }
         focus = prefill?.focusTOTP == true ? .totp : .name
         // After the sheet has appeared, so the popover has its button to point at.
-        if prefill?.openGenerator == true { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { showGenerator = true } }
+        if prefill?.openGenerator == true {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if isCurrentForm { showGenerator = true } }
+        }
         if let ids = prefill?.accountIDs {
             accountId = ids.count == 1 ? ids.first : nil
         } else { accountId = model.defaultAccountId }
@@ -1352,10 +1439,11 @@ struct EditItemSheet: View {
         case .create:
             if let prefill {
                 name = prefill.name
+                username = prefill.username
                 password = prefill.password
                 if !prefill.properties.isEmpty { props = prefill.properties }
                 if !prefill.uri.isEmpty { websites = [WebsiteRow(text: prefill.uri)] }
-                if prefill.importSSH { DispatchQueue.main.async { choosingSSHKey = true } }
+                if prefill.importSSH { DispatchQueue.main.async { if isCurrentForm { choosingSSHKey = true } } }
                 if prefill.apiKey { customFields = APIKeyTemplate.fields }
             }
             return
@@ -1389,24 +1477,22 @@ struct EditItemSheet: View {
         }
     }
 
-    private func save() async {
-        guard kind != .unsupported, !saveDisabled else { return }
+    private func save(decision: (ItemEditMerge.Conflict, ItemEditMerge.Choice)? = nil) async {
+        guard isCurrentForm, !saving, pendingSave == nil, kind != .unsupported, !saveDisabled else { return }
         switch mode {
-        case .edit(let item), .clone(let item): guard model.allowMutation([item.id]) else { return }
+        case .edit(let item), .clone(let item): guard model.allowMutation([item.id], accountID: item.accountId) else { return }
         case .create: break
         }
         saving = true
         defer { saving = false }
         let cleanFields = customFields.filter { !$0.name.trimmingCharacters(in: .whitespaces).isEmpty }
-        let savedAccountID: String
-        let savedItemID: String
+        let outcome: ItemSaveOutcome
         switch mode {
         case .create, .clone:
             guard let accountId else { return }
-            savedAccountID = accountId
             if let path = prefill?.folderPath,
                chosenSession?.folders.contains(where: { $0.name == path }) != true {
-                guard let createdFolder = await model.createFolder(name: path, accountId: accountId) else { return }
+                guard let createdFolder = await model.createFolder(name: path, accountId: accountId), isCurrentForm else { return }
                 folderId = createdFolder
             }
             guard let newKind = AppModel.NewItemKind(kind) else { return }
@@ -1420,7 +1506,7 @@ struct EditItemSheet: View {
             edit.reprompt = reprompt
             edit.favorite = prefill?.favorite ?? false
             if newKind == .login {
-                (edit.username, edit.password, edit.totp) = (username, password, totp)
+                (edit.username, edit.password, edit.totp) = (username, password, validatedTOTP)
                 // Opt-in (Settings › General): a brand-new login keeps only each website's site.
                 let rows = websites.filter { !$0.website.isEmpty }.map { row in
                     (savesSiteOnly && row.match?.usesFullAddress != true ? WebsiteSiteOnly.apply(row.website) : row.website, row.match)
@@ -1430,9 +1516,8 @@ struct EditItemSheet: View {
             }
             edit.properties = props.filter { !$0.value.isEmpty }
             if !cleanFields.isEmpty { edit.customFields = cleanFields }
-            guard let id = await model.createItemID(newKind, edit: edit, accountId: accountId,
-                                                    organizationId: creationOrganizationID, collectionIds: creationCollectionIDs) else { return }
-            savedItemID = id
+            outcome = await model.createItemResult(newKind, edit: edit, accountId: accountId,
+                                                 organizationId: creationOrganizationID, collectionIds: creationCollectionIDs)
         case .edit(let item):
             // Send only what changed.
             var edit = CipherEdit()
@@ -1450,7 +1535,7 @@ struct EditItemSheet: View {
             if item.kind == .login {
                 if username != (item.username ?? "") { edit.username = username }
                 if password != (item.password ?? "") { edit.password = password }
-                if totp != (item.totpSecret ?? "") { edit.totp = totp }
+                if let value = validatedTOTP, !value.utf8.elementsEqual((item.totpSecret ?? "").utf8) { edit.totp = value }
                 if websiteValues != item.websites || websiteMatches != item.uriMatches {
                     edit.uris = websiteValues
                     edit.uriMatches = websiteMatches
@@ -1460,23 +1545,53 @@ struct EditItemSheet: View {
             if cleanFields != item.customFields.filter({ $0.kind != .linked }) { edit.customFields = cleanFields }
             // Folders are personal; the item is leaving its own behind when it moves into a shared vault.
             if movingTo != nil, item.folderId != nil { edit.folderId = .some(nil) }
-            let changed = edit != CipherEdit()
-            // Fields first, then the move: sharing re-encrypts the server's copy of the item, so it has to run
-            // after the edit or the new values would be overwritten with the old ones.
-            if changed, !(await model.updateItem(item.id, edit: edit)) { return }
+            let changingAccess = movingTo != nil || (item.organizationId != nil && Set(item.collectionIds) != chosenCollections)
+            switch ItemEditMerge.resolve(edit, from: item, in: model.items, decision: decision,
+                                         editingAttachments: hasAttachmentChanges, changingAccess: changingAccess) {
+            case .unavailable:
+                editUnavailable = true
+                return
+            case .conflict(let conflict):
+                showSecrets = false
+                editConflict = conflict
+                return
+            case .ready(let merged): edit = merged
+            }
+            guard edit != CipherEdit() else {
+                await finishSaving(accountID: item.accountId, itemID: item.id)
+                return
+            }
+            outcome = await model.updateItemResult(item.id, edit: edit, accountID: item.accountId)
+        }
+        guard isCurrentForm else { return }
+        if case .unconfirmed(let account) = outcome { unconfirmedAccount = account; return }
+        guard let saved = outcome.receipt else { return }
+        guard saved.belongs(to: model.session(for: saved.accountID)) else { close(saved: true); return }
+        guard saved.isSynced else {
+            if inPanel { model.newItemFormDirty = false }
+            pendingSave = saved
+            return
+        }
+        await finishSaving(accountID: saved.accountID, itemID: saved.itemID)
+    }
+
+    private func finishSaving(accountID: String, itemID: String) async {
+        guard isCurrentForm else { return }
+        if case .edit(let item) = mode {
+            // Sharing re-encrypts the server's copy. Wait until the edited item was actually fetched.
             if let organizationId = movingTo {
                 let collectionIds = Array(chosenCollections)
-                guard await model.share([item.id], organizationId: organizationId, collectionIds: collectionIds) else { return }
+                guard await model.share([item.id], organizationId: organizationId, collectionIds: collectionIds, accountID: accountID) else { return }
             } else if item.organizationId != nil, Set(item.collectionIds) != chosenCollections {
                 guard await model.setCollections(item, collectionIds: Array(chosenCollections)) else { return }
             }
-            savedItemID = item.id
-            savedAccountID = item.accountId
         }
         // The item itself now exists or has been updated. If an attachment request fails, close onto its detail
         // view so the successful work is visible and retrying cannot accidentally create a duplicate item.
-        _ = await saveAttachments(to: savedItemID)
-        onSaved?(savedAccountID, savedItemID)
+        guard isCurrentForm else { return }
+        _ = await saveAttachments(to: itemID, accountID: accountID)
+        guard isCurrentForm else { return }
+        onSaved?(accountID, itemID)
         close(saved: true)
     }
 
@@ -1495,14 +1610,15 @@ struct EditItemSheet: View {
 
     /// Uploads additions and safe replacements before processing removals, so failure cannot discard an existing
     /// attachment before its successor is on the server.
-    private func saveAttachments(to itemID: String) async -> Bool {
+    private func saveAttachments(to itemID: String, accountID: String) async -> Bool {
         guard hasAttachmentChanges else { return true }
-        guard let item = model.items.first(where: { $0.id == itemID }) else {
+        guard let item = model.items.first(where: { $0.id == itemID && $0.accountId == accountID }) else {
             model.flash(String(localized: "The item was saved, but its attachments could not be updated."))
             return false
         }
 
         for row in attachmentRows {
+            guard isCurrentForm else { return false }
             let name = row.name.trimmingCharacters(in: .whitespacesAndNewlines)
             if let original = row.original {
                 if let chosen = row.chosen {
@@ -1517,6 +1633,7 @@ struct EditItemSheet: View {
 
         let kept = Set(attachmentRows.compactMap { $0.original?.id })
         for attachment in originalAttachments where !kept.contains(attachment.id) {
+            guard isCurrentForm else { return false }
             guard await model.deleteAttachment(attachment, of: item) else { return false }
         }
         return true

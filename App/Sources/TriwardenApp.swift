@@ -34,6 +34,7 @@ struct TriwardenApp: App {
         Snapshot.runSecretsIfRequested()
         Bench.runUnlockIfRequested()
         Bench.runWatchtowerIfRequested()
+        VaultBoundarySelfTest.runIfRequested()
         CompatibilitySelfTest.runIfRequested()
         CredentialExchangeSelfTest.runIfRequested()
         SecretsSelfTest.runIfRequested()
@@ -240,8 +241,8 @@ private struct ItemMenuContent: View {
         let item = model.selectedItem
         // Several items picked in the list (⌘-click, ⇧-click, ⇧↓, ⌘A): Archive and Move to Trash act on all
         // of them, as the selection bar's buttons do. The multi-selection only holds items that are listed.
-        let picked = model.multiSelection.count > 1 ? model.items.filter { model.multiSelection.contains($0.id) } : []
-        let pickedIDs = picked.map(\.id)
+        let picked = model.multiSelection.count > 1 ? model.items.filter { model.multiSelection.contains($0.reference) } : []
+        let pickedIDs = picked.map(\.reference)
         let clearPicked = { model.multiSelection = [] }
         Button("Edit") { if let item { model.guarded(item) { model.beginEditing(EditRequest(mode: .edit(item))) } } }
             .keyboardShortcut("e", modifiers: .command)

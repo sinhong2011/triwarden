@@ -39,6 +39,13 @@ final class IconStoreTests: XCTestCase {
         XCTAssertTrue(predicate(), file: file, line: line)
     }
 
+    // An atomic write can leave a temporary file in the directory before
+    // the cache entry is readable. Only count the final keyed filenames.
+    private func hasDiskEntries(_ count: Int, in directory: URL) -> Bool {
+        guard let names = try? FileManager.default.contentsOfDirectory(atPath: directory.path) else { return false }
+        return names.count == count && names.allSatisfy { $0.count == 64 && $0.allSatisfy(\.isHexDigit) }
+    }
+
     func testLRUBudgetAndEncryptedDiskRefill() async throws {
         let dir = try directory(), key = SymmetricKey(size: .bits256), data = png()
         var downloads = 0
@@ -57,7 +64,7 @@ final class IconStoreTests: XCTestCase {
         XCTAssertNil(store.images["b.test"])
         XCTAssertNotNil(store.images["a.test"])
         XCTAssertLessThanOrEqual(store.memoryCost, store.memoryBudget)
-        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == 3 }
+        await eventually { self.hasDiskEntries(3, in: dir) }
         let files = try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
         XCTAssertEqual(files.count, 3)
         for file in files {
@@ -164,7 +171,7 @@ final class IconStoreTests: XCTestCase {
                     HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         store.request(host: "oversize.test", environment: environment)
-        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == 1 }
+        await eventually { self.hasDiskEntries(1, in: dir) }
         XCTAssertTrue(store.images.isEmpty)
         XCTAssertEqual(store.memoryCost, 0)
         store.request(host: "oversize.test", environment: nil)
@@ -324,7 +331,7 @@ final class IconStoreTests: XCTestCase {
             store.request(host: host, environment: environment)
             await eventually { store.images[host] != nil }
         }
-        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == hosts.count }
+        await eventually { self.hasDiskEntries(hosts.count, in: dir) }
         store.clearMemory()
 
         @MainActor final class Counter { var taskRuns = 0 }
@@ -393,7 +400,7 @@ final class IconStoreTests: XCTestCase {
              HTTPURLResponse(url: url, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         store.request(host: "async.test", environment: environment)
-        await eventually { (try? FileManager.default.contentsOfDirectory(atPath: dir.path).count) == 1 }
+        await eventually { self.hasDiskEntries(1, in: dir) }
         store.clearMemory()
 
         // Requesting a disk-cached host must return immediately without synchronously decoding on MainActor.

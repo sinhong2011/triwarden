@@ -184,9 +184,21 @@ targets:
       - App/Sources/SingleFlight.swift
       - App/Sources/LoginSaveDecision.swift
       - App/Sources/AccessUnlockBehavior.swift
+      - App/Sources/ItemSave.swift
+      - App/Sources/WatchtowerReport.swift
+      - App/Sources/VaultListSearch.swift
       - App/Sources/APIKeyTemplate.swift
+      - App/Sources/VaultTargets.swift
+      - App/Sources/ItemEditMerge.swift
+      - App/Sources/VaultSyncState.swift
       - App/Sources/ToolBrowserIndex.swift
+      - App/Sources/CodeLogin.swift
+      - App/Sources/CodeSetupInput.swift
+      - App/Sources/CodeSave.swift
+      - App/Sources/QRScanner.swift
       - App/Sources/VaultItemAutoType.swift
+      - Shared/DocumentLabels.swift
+      - Shared/VaultDecoder.swift
       - Shared/EquivalentDomains.swift
       - Shared/IdentifiedArrayBinding.swift
       - Shared/PasskeySaveTarget.swift

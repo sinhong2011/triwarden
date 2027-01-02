@@ -329,6 +329,9 @@ jobs:
           # Older release tags predate this entry point; current PRs must run it.
           if [[ -f App/Sources/CompatibilitySelfTest.swift ]]; then
             build/Build/Products/Debug/Triwarden.app/Contents/MacOS/Triwarden --selftest-compatibility | tee build/ci/compatibility.log
+            if grep -q 'VaultBoundarySelfTest' App/Sources/CompatibilitySelfTest.swift; then
+              build/Build/Products/Debug/Triwarden.app/Contents/MacOS/Triwarden --selftest-vault-boundaries | tee build/ci/vault-boundaries.log
+            fi
           elif [[ '${{ github.event_name }}' != workflow_dispatch ]]; then
             echo 'Compatibility self-test is missing' >&2
             exit 1

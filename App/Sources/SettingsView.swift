@@ -1262,6 +1262,10 @@ private struct AccountSettingsPage: View {
                         HStack(spacing: 8) {
                             if session.isSyncing {
                                 ProgressView().controlSize(.small)
+                            } else if let error = session.lastSyncError {
+                                Text("Couldn't sync").foregroundStyle(.secondary).help(error)
+                            } else if session.hasPartialSync {
+                                Text("Full sync pending").foregroundStyle(.secondary)
                             } else if let synced = session.lastSynced {
                                 Text(synced, format: .relative(presentation: .named)).foregroundStyle(.secondary)
                             } else {

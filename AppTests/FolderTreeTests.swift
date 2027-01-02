@@ -9,6 +9,18 @@ final class FolderTreeTests: XCTestCase {
         Grouping(id: "b-k3-sub", name: "K3/SubB", accountId: "acct-b", canWrite: true),
     ]
 
+    func testEqualFolderIDsAreStillScopedToTheirOriginalAccountAndPath() {
+        let home = Grouping(id: "same", name: "Home", accountId: "home")
+        let work = Grouping(id: "same", name: "Client", accountId: "work")
+        let other = Grouping(id: "same", name: "Home", accountId: "other")
+        let tree = FolderNode.tree([home, work, other])
+        XCTAssertEqual(tree.first { $0.path == "Home" }?.folders, [home, other])
+        XCTAssertEqual(tree.first { $0.path == "Client" }?.folders, [work])
+        XCTAssertEqual(FolderScope.commonDestinations(in: [home, work, other], for: ["home", "other"]), ["Home": [home, other]])
+        XCTAssertTrue(FolderScope.commonDestinations(in: [home, work], for: ["home", "work"]).isEmpty)
+        XCTAssertTrue(FolderScope.commonDestinations(in: [home, home], for: ["home"]).isEmpty)
+    }
+
     func testAllAccountsMergesSharedFolderNamesIntoOneRow() {
         let visible = FolderScope.visible(in: allFolders, focusedAccountID: nil)
         let tree = FolderNode.tree(visible)

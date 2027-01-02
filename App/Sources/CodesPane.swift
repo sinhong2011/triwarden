@@ -9,7 +9,9 @@ import SwiftUI
 /// each card's code and ring read the app's one shared clock (`OTPClock`), so a tick refreshes just those small views.
 struct CodesPane: View {
     @Environment(AppModel.self) private var model
-    @State private var copiedID: String?
+    @State private var copiedID: CodeLogin.ID?
+    @State private var addedID: CodeLogin.ID?
+    @State private var adding: CodeSetupScope?
     @State private var query = ""
     @FocusState private var searchFocused: Bool
     /// Which tag is picked: every code, recently copied ones, or one vault.
@@ -73,7 +75,14 @@ struct CodesPane: View {
                 .frame(height: 32)
                 .padding(.leading, VaultView.pageInset)
                 .padding(.bottom, 10)
-            codes(list: list, pinned: pinned, rest: rest)
+            ScrollViewReader { proxy in
+                codes(list: list, pinned: pinned, rest: rest)
+                    .onChange(of: addedID) { _, id in
+                        guard let id else { return }
+                        proxy.scrollTo(id, anchor: .center)
+                        addedID = nil
+                    }
+            }
         }
         .onChange(of: model.wantsCodesSearchFocus, initial: true) { _, wants in
             guard wants else { return }
@@ -81,6 +90,14 @@ struct CodesPane: View {
             query = ""
             filter = .all
             Task { @MainActor in searchFocused = true }
+        }
+        .sheet(item: $adding) { scope in
+            AddCodeSheet(scope: scope) { item, code in
+                query = ""
+                if filter == .recent { filter = .all }
+                addedID = item.codeLoginID
+                copy(code, for: item)
+            }
         }
     }
 
@@ -94,7 +111,15 @@ struct CodesPane: View {
                         if query.isEmpty, filter == .recent {
                             Text("Copy a code to see it here.")
                         } else if query.isEmpty {
-                            Text("Add a code secret to a login to see it here.")
+                            Text("Scan a QR code or paste a setup key to add a code to a login.")
+                        }
+                    } actions: {
+                        if !query.isEmpty {
+                            Button("Clear Search") { query = "" }.buttonStyle(.appSecondary)
+                        } else {
+                            Button(action: addCode) { Label("Add Code", systemImage: "plus") }
+                                .buttonStyle(.appPrimary)
+                                .accessibilityIdentifier("codesEmptyAdd")
                         }
                     }
                     .frame(maxWidth: .infinity, minHeight: 300)
@@ -109,7 +134,7 @@ struct CodesPane: View {
             }
             .padding(.leading, VaultView.pageInset)
             .padding(.top, 4).padding(.bottom, 24)
-            .animation(.snappy(duration: 0.25), value: list.map(\.id))
+            .animation(.snappy(duration: 0.25), value: list.map(\.codeLoginID))
         }
         .modifier(SideOverflowClip())
         .thinScroller()
@@ -117,7 +142,7 @@ struct CodesPane: View {
 
     private func grid(_ items: [VaultItem]) -> some View {
         LazyVGrid(columns: [GridItem(.adaptive(minimum: 230), spacing: 12)], spacing: 12) {
-            ForEach(items) { card($0) }
+            ForEach(items, id: \.codeLoginID) { card($0) }
         }
     }
 
@@ -197,8 +222,11 @@ struct CodesPane: View {
                     .accessibilityLabel(Text("Clear Search"))
                 }
             }
-            .padding(.horizontal, 12).frame(width: 200, height: 32)
+            .padding(.horizontal, 12).frame(minWidth: 104, idealWidth: 180, maxWidth: 200, minHeight: 32, maxHeight: 32)
             .modifier(HeaderChrome(shape: .capsule))
+            Button(action: addCode) { Label("Add Code", systemImage: "plus") }
+                .buttonStyle(.appPrimarySmall)
+                .accessibilityIdentifier("codesHeaderAdd")
         }
         .padding(.trailing, 16)
         .accessibilityElement(children: .contain)
@@ -208,6 +236,29 @@ struct CodesPane: View {
             if case .vault(let id) = filter, id != AppModel.VaultFilter.personalKey, !ids.contains(id) {
                 filter = .all
             }
+        }
+    }
+
+    private func addCode() {
+        // SidebarScope.contains(.codes) excludes the very logins we want to add to.
+        // Keep its vault and account boundaries, leaving out the code-only filter.
+        let sidebar = model.sidebarSearchScope.flatMap { $0.destination == .codes ? $0 : nil }
+        var ids = sidebar?.accountIDs ?? model.focusedAccountID.map { [$0] } ?? model.sessions.map(\.id)
+        #if DEBUG
+        if model.previewUnlocked, ids.isEmpty { ids = Array(Set(model.vaultItems.map(\.accountId))) }
+        #endif
+        let tag: String? = if case .vault(let id) = filter { id } else { nil }
+        adding = CodeSetupScope(accountIDs: ids, vaultKeys: (sidebar?.vaultFilter ?? model.vaultFilter).keys, tag: tag)
+    }
+
+    private func copy(_ code: String, for item: VaultItem) {
+        model.copy(code, label: String(localized: "Code"))
+        PaletteRecents.note(item.id)
+        let id = item.codeLoginID
+        withAnimation(.snappy) { copiedID = id }
+        Task {
+            try? await Task.sleep(for: .seconds(1.4))
+            if copiedID == id { withAnimation(.snappy) { copiedID = nil } }
         }
     }
 
@@ -222,13 +273,11 @@ struct CodesPane: View {
     private func card(_ item: VaultItem) -> some View {
         Group {
             if let totp = item.totp {
-                CodeCard(item: item, totp: totp, ownRing: totp.period != sharedPeriod?.period, copied: copiedID == item.id) {
-                    model.guarded(item) { model.copy(totp.code(at: .now), label: String(localized: "Code")) }
-                    PaletteRecents.note(item.id) // feeds the Recently Used tag
-                    withAnimation(.snappy) { copiedID = item.id }
-                    Task {
-                        try? await Task.sleep(for: .seconds(1.4))
-                        if copiedID == item.id { withAnimation(.snappy) { copiedID = nil } }
+                CodeCard(item: item, totp: totp, ownRing: totp.period != sharedPeriod?.period, copied: copiedID == item.codeLoginID) {
+                    model.guarded(item) {
+                        guard let current = base.first(where: { $0.codeLoginID == item.codeLoginID }),
+                              current.totp == totp, current.reprompt == item.reprompt else { return }
+                        copy(totp.code(), for: current)
                     }
                 } pin: {
                     Task { await model.toggleFavorite(item) }
@@ -283,7 +332,13 @@ private struct CodeCard: View {
                 }
                 // The code, centred; its middle dot turns orange in the last seconds. A ring only for an odd period,
                 // at the edge, so the code stays centred.
-                LiveOTPCode(totp: totp, size: 28)
+                Group {
+                    if item.reprompt {
+                        Label("••• •••", systemImage: "lock.fill").font(.system(size: 24, design: .monospaced))
+                    } else {
+                        LiveOTPCode(totp: totp, size: 28)
+                    }
+                }
                     .frame(maxWidth: .infinity, minHeight: 40)
                     .overlay(alignment: .trailing) {
                         if ownRing { LiveCountdownRing(totp: totp, size: 40, lively: false) }

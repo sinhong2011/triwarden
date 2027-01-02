@@ -111,12 +111,13 @@ struct VaultView: View {
 
     private var sort: ItemSort { ItemSort(rawValue: sortRaw) ?? .title }
 
-    private var filtered: [VaultItem] {
-        let matching = (model.sidebarSearchScope.map { scope in model.items.filter(scope.contains) } ?? model.vaultItems)
-            .filter(section.includes)
-            .filter(model.passesSearchFilters)
-            .filter { AppModel.searchMatches($0, query) }
-        return ItemSort.sorted(matching, by: sort, ascending: ascending)
+    private var filtered: VaultListSearch.Results {
+        let source = model.sidebarSearchScope.map { scope in model.items.filter(scope.contains) } ?? model.vaultItems
+        let search = VaultListSearch(filters: model.searchFilters, query: query)
+        var result = search.results(in: source, section: section,
+                                    breachCounts: model.searchFilters.hasIssue ? model.breachCounts : nil)
+        result.items = ItemSort.sorted(result.items, by: sort, ascending: ascending)
+        return result
     }
 
     var body: some View {
@@ -192,10 +193,10 @@ struct VaultView: View {
 
     // MARK: Panes
 
-    private func compactPanes(_ items: [VaultItem]) -> [AnyView] {
+    private func compactPanes(_ list: VaultListSearch.Results) -> [AnyView] {
         let sidebar = AnyView(sidebarPane)
         guard isItemSection else { return [sidebar, AnyView(sectionPane)] }
-        return [sidebar, AnyView(listPane(items)), AnyView(detailPane.environment(\.showsDetailToolbar, depth == 2))]
+        return [sidebar, AnyView(listPane(list)), AnyView(detailPane.environment(\.showsDetailToolbar, depth == 2))]
     }
 
     /// The sidebar as a pane on the narrow-window strip: the same list, on the app's panel.
@@ -216,7 +217,7 @@ struct VaultView: View {
         default:
             WatchtowerView { item in
                 section = .section(item.isDeleted ? .trash : .all)
-                model.selectedID = item.id
+                model.selectedReference = item.reference
                 if compact { depth = 2 }
             }
         }
@@ -229,27 +230,20 @@ struct VaultView: View {
         return model.accounts.first { $0.id == id }
     }
 
-    /// `items`: the list as filtered and sorted, worked out once per update by `content`.
-    private func listPane(_ items: [VaultItem]) -> some View {
+    /// Filtered and sorted once per update by `content`.
+    private func listPane(_ list: VaultListSearch.Results) -> some View {
         let locked = lockedFocus
         return ZStack {
             if let account = locked {
                 AccountUnlockPane(account: account) // the account in focus is locked: unlock it right here
                     .id(account.id)
                     .transition(.opacity)
-            } else if section == .section(.apiKeys), filtered.isEmpty, query.isEmpty {
-                ContentUnavailableView {
-                    Label("API Keys", systemImage: "key.horizontal")
-                } description: {
-                    Text("Save a provider key here, then choose which tool may use it.")
-                } actions: {
-                    Button("Add API Key") { model.beginAPIKey() }.buttonStyle(.appPrimary)
-                }
             } else {
-                ItemColumn(items: items, isTrash: section == .section(.trash), selection: Binding(get: { model.selectedID }, set: { id in
+                ItemColumn(items: list.items, apiKeyEmptyState: list.apiKeyEmptyState, isTrash: section == .section(.trash),
+                           selection: Binding(get: { model.selectedReference }, set: { id in
                     // Picking an item leaves a new item's form (asking first when it has input).
                     model.leaveNewItemForm {
-                        model.selectedID = id
+                        model.selectedReference = id
                         if compact, id != nil { depth = 2 } // tapping an item slides to it
                     }
                 }), query: $query, sort: $sortRaw, ascending: $ascending, listID: section)
@@ -334,7 +328,7 @@ struct VaultView: View {
             // A tool page has no detail panel for a new item's form.
             if !isItemSection { model.closeNewItemForm(restoringSelection: false) }
             if compact { depth = model.newItemForm == nil ? 1 : 2 } // picked a section: slide to it (or stay on the form)
-            if isItemSection, let destination = model.requestedVaultItem, model.selectedID == destination.itemID {
+            if isItemSection, let destination = model.requestedVaultItem, model.selectedReference == destination {
                 if compact { depth = 2 }
                 model.requestedVaultItem = nil
             }
@@ -346,10 +340,10 @@ struct VaultView: View {
         }
         // When the selected item leaves the list (trashed, restored, deleted, filtered out), select its neighbour
         // so the list and the detail never disagree.
-        .onChange(of: list.map(\.id)) { old, new in
-            guard let selected = model.selectedID, !new.contains(selected) else { return }
+        .onChange(of: list.items.map(\.reference)) { old, new in
+            guard let selected = model.selectedReference, !new.contains(selected) else { return }
             let at = old.firstIndex(of: selected) ?? 0
-            model.selectedID = new.isEmpty ? nil : new[min(at, new.count - 1)]
+            model.selectedReference = new.isEmpty ? nil : new[min(at, new.count - 1)]
         }
         .onChange(of: model.sidebarSearchRequest) { query = "" }
         .onChange(of: model.requestedSection) { _, requested in
@@ -370,7 +364,9 @@ struct VaultView: View {
         .onChange(of: model.showingGenerator) { _, show in
             if show { section = .generator; model.showingGenerator = false }
         }
-        .sheet(item: $model.repromptRequest) { request in RepromptSheet(request: request) }
+        .sheet(item: $model.repromptRequest) { request in
+            RepromptSheet(item: request.item) { model.passReprompt(request) }
+        }
         .sheet(item: $model.signInPrompt) { prompt in SignInApprovalSheet(prompt: prompt) }
         .sheet(isPresented: Binding(get: { model.eventLogFor != nil }, set: { if !$0 { model.eventLogFor = nil } })) {
             if let id = model.eventLogFor { EventLogSheet(organizationId: id) }
@@ -440,7 +436,8 @@ struct VaultView: View {
     }
 
     private func selectFirst() {
-        if model.selectedID == nil, model.newItemForm == nil { model.selectedID = initialSelection ?? model.items.first(where: \.favorite)?.id ?? model.items.first?.id }
+        if model.selectedReference == nil, model.newItemForm == nil { model.selectedReference = initialSelection.flatMap { VaultItem.Reference.unique($0, in: model.items) }
+            ?? model.items.first(where: \.favorite)?.reference ?? model.items.first?.reference }
     }
 }
 
@@ -451,12 +448,12 @@ private struct VaultDetailPane: View {
     var body: some View {
         if let request = model.newItemForm {
             // New, clone, and edit all happen right here, where the item shows.
-            EditItemSheet(mode: request.mode, prefill: request.prefill, inPanel: true)
+            EditItemSheet(mode: request.mode, prefill: request.prefill, inPanel: true, requestID: request.id)
                 .id(request.id)
                 .transition(.opacity.combined(with: .offset(y: 8)))
         } else if let item = model.selectedItem {
             ItemDetail(item: item)
-                .id(item.id)
+                .id(item.reference)
                 .transition(.opacity.combined(with: .offset(y: 8)))
         } else {
             ContentUnavailableView {
@@ -472,7 +469,7 @@ private struct SelectionAnimation: ViewModifier {
     @Environment(AppModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.animation(.snappy(duration: 0.25), value: model.selectedID)
+        content.animation(.snappy(duration: 0.25), value: model.selectedReference)
     }
 }
 
@@ -488,51 +485,7 @@ private struct BackOutWhenNothingSelected: ViewModifier {
 
 // MARK: Sidebar
 
-/// What the sidebar has selected: a built-in category, a folder, an organization or a collection.
-enum SidebarSelection: Hashable {
-    case section(VaultSection)
-    case folder(String)
-    case folders
-    /// Your own items (not in any shared vault).
-    case myVault
-    case organization(String)
-    case collection(String)
-    case account(String)
-    case watchtower
-    case sends
-    case generator
-    case codes
-    case toolLaunches
-    case access
-
-    /// The vault a row stands for ("personal" or an organization id), for the vault filter.
-    var vaultKey: String? {
-        switch self {
-        case .myVault: AppModel.VaultFilter.personalKey
-        case .organization(let id): id
-        default: nil
-        }
-    }
-
-    func includes(_ item: VaultItem) -> Bool {
-        switch self {
-        case .folders: !item.isDeleted && !item.isArchived && item.folderName != nil
-        case .codes: !item.isDeleted && !item.isArchived && item.hasTOTP
-        case .watchtower, .sends, .generator, .toolLaunches, .access: false
-        case .account(let id): !item.isDeleted && !item.isArchived && item.accountId == id
-        case .section(let s): s.includes(item)
-        case .folder(let path): !item.isDeleted && !item.isArchived && (item.folderName == path || item.folderName?.hasPrefix(path + "/") == true)
-        case .myVault: !item.isDeleted && !item.isArchived && item.organizationId == nil
-        case .organization(let id): !item.isDeleted && !item.isArchived && item.organizationId == id
-        case .collection(let id): !item.isDeleted && !item.isArchived && item.collectionIds.contains(id)
-        }
-    }
-}
-
-enum VaultSection: Hashable, CaseIterable {
-    case all, favorites, logins, passkeys, cards, identities, documents, notes, apiKeys, sshKeys
-    case archive, trash
-
+extension VaultSection {
     /// Shown nested under All Items: narrower views of the same items. Documents (bank accounts, driver's licences,
     /// passports) shows once the vault holds one (`showsNavigation`); new ones are made from the + menu.
     static let underAll: [VaultSection] = [.favorites, .logins, .passkeys, .cards, .identities, .documents, .notes, .apiKeys, .sshKeys]
@@ -554,27 +507,6 @@ enum VaultSection: Hashable, CaseIterable {
         case .documents: "person.text.rectangle"
         case .apiKeys: "key.horizontal"
         case .archive: "archivebox"; case .trash: "trash"
-        }
-    }
-
-    func includes(_ item: VaultItem) -> Bool {
-        if self == .trash { return item.isDeleted }
-        if item.isDeleted { return false }
-        // Archived items live only in Archive (as in Bitwarden): out of every other list.
-        if self == .archive { return item.isArchived }
-        if item.isArchived { return false }
-        switch self {
-        case .trash, .archive: return true
-        case .all: return true
-        case .favorites: return item.favorite
-        case .logins: return item.kind == .login
-        case .passkeys: return item.hasPasskey
-        case .sshKeys: return item.kind == .sshKey
-        case .cards: return item.kind == .card
-        case .identities: return item.kind == .identity
-        case .documents: return item.kind.isDocument
-        case .notes: return item.kind == .note
-        case .apiKeys: return item.isAPIKey
         }
     }
 }
@@ -766,7 +698,7 @@ private struct Sidebar: View {
                         SidebarHeading(title: "Vaults")
                         tool("My vault", symbol: "person", .myVault, count: count(.myVault))
                             .opacity(model.vaultShown(AppModel.VaultFilter.personalKey) ? 1 : 0.45)
-                        ForEach(model.visibleOrganizations) { org in
+                        ForEach(model.visibleOrganizations, id: \.self) { org in
                             SharedVaultRow(org: org, section: section, pick: pick, count: count, open: open)
                                 .opacity(model.vaultShown(org.id) ? 1 : 0.45)
                         }
@@ -861,7 +793,7 @@ private struct Sidebar: View {
                 Section("Vaults") {
                     nativeTool("My vault", symbol: "person", .myVault, count: count(.myVault))
                         .opacity(model.vaultShown(AppModel.VaultFilter.personalKey) ? 1 : 0.45)
-                    ForEach(model.visibleOrganizations) { org in
+                    ForEach(model.visibleOrganizations, id: \.self) { org in
                         NativeSharedVaultRow(org: org, count: count, open: open)
                     }
                 }
@@ -1073,7 +1005,7 @@ private struct SyncFooterButton: View {
     private func showTick() {
         guard asked else { return }
         asked = false
-        guard model.lastSynced.map({ Date.now.timeIntervalSince($0) < 5 }) ?? false else { return } // it failed
+        guard !model.hasPartialSync, model.lastSynced.map({ Date.now.timeIntervalSince($0) < 5 }) ?? false else { return } // it failed
         done = true
     }
 }
@@ -1230,6 +1162,8 @@ private struct SyncStatusText: View {
             Text("Couldn't sync")
         } else if model.previewUnlocked {
             Text("Synced just now") // the demo vault (screenshots, UI tests): there's no server to be offline from
+        } else if model.hasPartialSync {
+            Text("Full sync pending")
         } else if let date = model.lastSynced {
             TimelineView(.periodic(from: .now, by: 30)) { context in
                 if context.date.timeIntervalSince(date) < 60 {
@@ -1345,7 +1279,7 @@ private struct FolderRow: View {
                 guard !node.folderIds.isEmpty else { return false }
                 let ids = payloads.flatMap(\.itemIDs)
                 guard !ids.isEmpty else { return false }
-                Task { await model.move(itemIDs: ids, toFolderIn: node.folderIds) }
+                Task { await model.move(itemIDs: ids, toFolderIn: node.folders) }
                 return true
             } isTargeted: { targeted = $0 }
             .id(destination)
@@ -1440,7 +1374,7 @@ private struct NativeFolderRow: View {
                 guard !node.folderIds.isEmpty else { return false }
                 let ids = payloads.flatMap(\.itemIDs)
                 guard !ids.isEmpty else { return false }
-                Task { await model.move(itemIDs: ids, toFolderIn: node.folderIds) }
+                Task { await model.move(itemIDs: ids, toFolderIn: node.folders) }
                 return true
             } isTargeted: { targeted = $0 }
             .sidebarCommandClick(destination)
@@ -1790,7 +1724,7 @@ private struct SSHRequestsPopover: View {
                                         $0.kind == .sshKey && !$0.isDeleted && $0.name == group.latest.keyName
                                     }) else { return }
                                     close()
-                                    model.showItem(item.id)
+                                    model.showItem(item.reference)
                                 }
                             }
                             .appContextMenu([
@@ -1799,7 +1733,7 @@ private struct SSHRequestsPopover: View {
                                         $0.kind == .sshKey && !$0.isDeleted && $0.name == group.latest.keyName
                                     }) else { return }
                                     close()
-                                    model.showItem(item.id)
+                                    model.showItem(item.reference)
                                 },
                                 ActionMenuEntry(title: String(localized: "Dismiss"), symbol: "xmark", separatorBefore: true) {
                                     for event in group.events { model.hideInbox("ssh-" + event.id.uuidString) }
@@ -2390,10 +2324,10 @@ private enum Inbox {
                 ))
             }
         }
-        let report = WatchtowerReport(items: model.items, breaches: model.breachCounts)
+        let report = WatchtowerReport(items: model.vaultItems, breaches: model.breachCounts)
         for item in (report.issues[.breached] ?? []).prefix(3) {
             notes.append(InboxNote(
-                id: "watch-" + item.id,
+                id: "watch-" + item.watchtowerID,
                 symbol: "exclamationmark.shield",
                 tint: Color(red: 0.95, green: 0.45, blue: 0.42),
                 title: item.name,
@@ -2578,10 +2512,13 @@ private enum ListLine: Identifiable {
     case header(String)
     case item(VaultItem)
 
-    var id: String {
+    enum ID: Hashable {
+        case header(String), item(VaultItem.Reference)
+    }
+    var id: ID {
         switch self {
-        case .header(let title): "header:" + title
-        case .item(let item): item.id
+        case .header(let title): .header(title)
+        case .item(let item): .item(item.reference)
         }
     }
 
@@ -2825,9 +2762,10 @@ final class TableRotor: NSObject, NSAccessibilityCustomRotorItemSearchDelegate {
 
 private struct ItemColumn: View {
     let items: [VaultItem]
+    let apiKeyEmptyState: VaultListSearch.APIKeyEmptyState?
     /// The Trash: a note on when its items go for good.
     var isTrash = false
-    @Binding var selection: VaultItem.ID?
+    @Binding var selection: VaultItem.Reference?
     @Binding var query: String
     @Binding var sort: String
     @Binding var ascending: Bool
@@ -2839,12 +2777,12 @@ private struct ItemColumn: View {
     @FocusState private var listFocused: Bool
 
     private func picked(_ item: VaultItem) -> Bool {
-        model.multiSelection.isEmpty ? item.id == selection : model.multiSelection.contains(item.id)
+        model.multiSelection.isEmpty ? item.reference == selection : model.multiSelection.contains(item.reference)
     }
 
     /// Drops picked items that are no longer listed. One left is no longer a multi-selection: it becomes the item
     /// that's open, as it would after ⌘-clicking the others away.
-    private func keepListedPicks(_ shown: [VaultItem.ID]) {
+    private func keepListedPicks(_ shown: [VaultItem.Reference]) {
         guard !model.multiSelection.isEmpty else { return }
         let kept = model.multiSelection.intersection(shown)
         guard kept != model.multiSelection else { return }
@@ -2857,24 +2795,24 @@ private struct ItemColumn: View {
         let flags = NSEvent.modifierFlags
         if flags.contains(.command) {
             var picked = model.multiSelection.isEmpty ? Set(selection.map { [$0] } ?? []) : model.multiSelection
-            if picked.contains(item.id) { picked.remove(item.id) } else { picked.insert(item.id) }
+            if picked.contains(item.reference) { picked.remove(item.reference) } else { picked.insert(item.reference) }
             withAnimation(.snappy(duration: 0.2)) { model.multiSelection = picked.count > 1 ? picked : [] }
-            if picked.count <= 1 { selection = picked.first ?? item.id }
-        } else if flags.contains(.shift), let anchor = selection, let a = ordered.firstIndex(where: { $0.id == anchor }),
-                  let b = ordered.firstIndex(where: { $0.id == item.id }), a != b {
-            withAnimation(.snappy(duration: 0.2)) { model.multiSelection = Set(ordered[min(a, b)...max(a, b)].map(\.id)) }
+            if picked.count <= 1 { selection = picked.first ?? item.reference }
+        } else if flags.contains(.shift), let anchor = selection, let a = ordered.firstIndex(where: { $0.reference == anchor }),
+                  let b = ordered.firstIndex(where: { $0.reference == item.reference }), a != b {
+            withAnimation(.snappy(duration: 0.2)) { model.multiSelection = Set(ordered[min(a, b)...max(a, b)].map(\.reference)) }
         } else {
             if !model.multiSelection.isEmpty { withAnimation(.snappy(duration: 0.2)) { model.multiSelection = [] } }
-            selection = item.id
+            selection = item.reference
         }
     }
 
     private func step(_ delta: Int, _ proxy: ScrollViewProxy) {
         guard !items.isEmpty else { return }
-        let current = items.firstIndex { $0.id == selection } ?? (delta > 0 ? -1 : items.count)
-        let next = items[min(max(current + delta, 0), items.count - 1)].id
+        let current = items.firstIndex { $0.reference == selection } ?? (delta > 0 ? -1 : items.count)
+        let next = items[min(max(current + delta, 0), items.count - 1)].reference
         selection = next
-        proxy.scrollTo(next)
+        proxy.scrollTo(ListLine.ID.item(next))
     }
 
     /// The app's own list: rows slip out when trashed, and another section crossfades in.
@@ -2891,13 +2829,13 @@ private struct ItemColumn: View {
                         SectionHeader(title: title)
                     case .item(let item):
                         ItemRow(item: item, isSelected: picked(item), highlight: query)
-                            .modifier(ArrivalPop(arrived: model.arrivedID == item.id))
+                            .modifier(ArrivalPop(arrived: model.arrivedID == item.reference))
                             .onTapGesture { click(item, ordered: items) } // the sections run in the list's own order
                             .accessibilityElement(children: .combine)
-                            .accessibilityAddTraits(item.id == selection ? [.isButton, .isSelected] : .isButton)
-                            .accessibilityAction { selection = item.id }
-                            .draggable(VaultItemDrag(dragging: item.id, multiSelection: model.multiSelection, ordered: items.map(\.id))) {
-                                VaultItemDragPreview(item: item, count: VaultItemDrag.count(dragging: item.id, multiSelection: model.multiSelection))
+                            .accessibilityAddTraits(item.reference == selection ? [.isButton, .isSelected] : .isButton)
+                            .accessibilityAction { selection = item.reference }
+                            .draggable(VaultItemDrag(dragging: item.reference, multiSelection: model.multiSelection, ordered: items.map(\.reference))) {
+                                VaultItemDragPreview(item: item, count: VaultItemDrag.count(dragging: item.reference, multiSelection: model.multiSelection))
                             }
                             .appContextMenu(model.itemContextActions(item))
                             // Trashed, archived or deleted: the row slips out; restored ones fade back in.
@@ -2923,7 +2861,7 @@ private struct ItemColumn: View {
         }
         .onKeyPress(characters: ["a"], phases: .down) { press in
             guard press.modifiers.contains(.command), items.count > 1 else { return .ignored }
-            withAnimation(.snappy(duration: 0.2)) { model.multiSelection = Set(items.map(\.id)) }
+            withAnimation(.snappy(duration: 0.2)) { model.multiSelection = Set(items.map(\.reference)) }
             return .handled
         }
         }
@@ -2931,7 +2869,7 @@ private struct ItemColumn: View {
 
     /// The table's selection: one item is `selection` (the detail pane shows it); several are the multi-selection.
     /// Clicking, ⌘/⇧-clicking, the arrow keys, Home/End, Page Up/Down and ⌘A all come from the table.
-    private var tableSelection: Binding<Set<VaultItem.ID>> {
+    private var tableSelection: Binding<Set<VaultItem.Reference>> {
         Binding {
             model.multiSelection.isEmpty ? Set(selection.map { [$0] } ?? []) : model.multiSelection
         } set: { picked in
@@ -2949,9 +2887,9 @@ private struct ItemColumn: View {
     private func nativeList(_ order: ItemSort) -> some View {
         // Only items, no header rows: VoiceOver counts every row of the table, so with the A–Z (or month) headers in
         // it, Airbnb would be "row 2 of 257" for 231 items. The headers are a rotor instead (VO-U, or VO-⌘-↑/↓), see `TableRotor`.
-        let rows = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.id, $0) })
+        let rows = Dictionary(uniqueKeysWithValues: items.enumerated().map { ($1.reference, $0) })
         let starts = ItemSort.sections(items, by: order).compactMap { section in
-            section.items.first.flatMap { rows[$0.id] }.map { (title: section.title, row: $0) }
+            section.items.first.flatMap { rows[$0.reference] }.map { (title: section.title, row: $0) }
         }.sorted { $0.row < $1.row }
         let rotor = TableRotor.Marks(name: order == .title ? String(localized: "Letters") : String(localized: "Months"),
                                      starts: starts)
@@ -2962,8 +2900,8 @@ private struct ItemColumn: View {
         let highlight = query
         let picks = model.multiSelection.isEmpty ? Set(selection.map { [$0] } ?? []) : model.multiSelection
         return List(selection: tableSelection) {
-            ForEach(items) { item in
-                NativeItemLine(item: item, highlight: highlight, isSelected: picks.contains(item.id))
+            ForEach(items, id: \.reference) { item in
+                NativeItemLine(item: item, highlight: highlight, isSelected: picks.contains(item.reference))
                     .listRowInsets(EdgeInsets(top: 3, leading: 6, bottom: 3, trailing: 6))
                     .listRowSeparator(.hidden)
                     .listRowBackground(TableChrome(rotor: rotor))
@@ -2985,6 +2923,48 @@ private struct ItemColumn: View {
         }
     }
 
+    @ViewBuilder private var emptyState: some View {
+        switch apiKeyEmptyState {
+        case .noKeys:
+            ContentUnavailableView {
+                Label("API Keys", systemImage: "key.horizontal")
+            } description: {
+                Text("Save a provider key here, then choose which tool may use it.")
+            } actions: {
+                Button("Add API Key") { model.beginAPIKey() }.buttonStyle(.appPrimary)
+            }
+        case .noResults(let retry):
+            ContentUnavailableView {
+                Label("No Results", systemImage: "magnifyingglass")
+            } description: {
+                Text("No API keys match your search or filters.")
+            } actions: {
+                Button(retry.filters == model.searchFilters ? "Clear Search" : "Remove Conflicting Filters") {
+                    withAnimation(.snappy(duration: 0.25)) {
+                        query = retry.query
+                        model.searchFilters = retry.filters
+                    }
+                }
+                .accessibilityIdentifier("recoverFilteredAPIKeys")
+            }
+        case nil:
+            let searching = !query.isEmpty || model.hasSearchFilters
+            ContentUnavailableView {
+                Label(searching ? "No Results" : "No Items", systemImage: searching ? "magnifyingglass" : "tray")
+            } description: {
+                if model.hasSearchFilters { Text("Filters are on.") }
+            } actions: {
+                if model.hasSearchFilters {
+                    Button("Clear Filters") { withAnimation(.snappy(duration: 0.25)) { model.clearSearchFilters() } }
+                } else if !searching, !isTrash, !model.accounts.isEmpty {
+                    // Nothing here yet: bring items over from another app (or drop its export on the window).
+                    Button("Import…", systemImage: "square.and.arrow.down") { model.beginImport() }
+                        .buttonStyle(.appSecondary)
+                }
+            }
+        }
+    }
+
     var body: some View {
         let order = ItemSort(rawValue: sort) ?? .title
         VStack(spacing: 10) {
@@ -2992,7 +2972,7 @@ private struct ItemColumn: View {
             HStack(spacing: 6) {
                 VaultSearchField(query: $query, focused: $filterFocused) {
                     listFocused = true
-                    if selection == nil || !items.contains(where: { $0.id == selection }) { selection = items.first?.id }
+                    if selection == nil || !items.contains(where: { $0.reference == selection }) { selection = items.first?.reference }
                 }
                 SearchFilterMenu()
                 ActionMenu(entries: [.heading(String(localized: "Sort By"))] + ItemSort.allCases.map { choice in
@@ -3046,26 +3026,10 @@ private struct ItemColumn: View {
             .thinScroller() // the app's slim scroller: on hover and while scrolling
             .background(Color.panel, in: .rect(cornerRadius: 18, style: .continuous))
             .overlay {
-                if items.isEmpty {
-                    let searching = !query.isEmpty || model.hasSearchFilters
-                    ContentUnavailableView {
-                        Label(searching ? "No Results" : "No Items", systemImage: searching ? "magnifyingglass" : "tray")
-                    } description: {
-                        if model.hasSearchFilters { Text("Filters are on.") }
-                    } actions: {
-                        if model.hasSearchFilters {
-                            Button("Clear Filters") { withAnimation(.snappy(duration: 0.25)) { model.clearSearchFilters() } }
-                        } else if !searching, !isTrash, !model.accounts.isEmpty {
-                            // Nothing here yet: bring items over from another app (or drop its export on the window).
-                            Button("Import…", systemImage: "square.and.arrow.down") { model.beginImport() }
-                                .buttonStyle(.appSecondary)
-                        }
-                    }
-                    .modifier(WindowCentered())
-                }
+                if items.isEmpty { emptyState.modifier(WindowCentered()) }
             }
             .overlay(alignment: .bottom) {
-                let picked = items.filter { model.multiSelection.contains($0.id) }
+                let picked = items.filter { model.multiSelection.contains($0.reference) }
                 if picked.count > 1 {
                     SelectionBar(items: picked)
                         .padding(10)
@@ -3082,7 +3046,7 @@ private struct ItemColumn: View {
         // can't reach items that are no longer listed. Another section or vault starts afresh, like Mail and Finder;
         // a search, filter or trashed item keeps the picked items that are still listed.
         .onChange(of: listID) { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
-        .onChange(of: items.map(\.id), initial: true) { _, shown in keepListedPicks(shown) } // also on coming back
+        .onChange(of: items.map(\.reference), initial: true) { _, shown in keepListedPicks(shown) } // also on coming back
         // Leaving the list for another page (Generator, Send…) drops it too: the Item menu's ⌘⌫ mustn't reach items
         // that aren't on screen.
         .onDisappear { if !model.multiSelection.isEmpty { model.multiSelection = [] } }
@@ -3106,8 +3070,8 @@ private struct NativeItemLine: View {
     var body: some View {
         ItemRow(item: item, isSelected: isSelected, highlight: highlight)
             .accessibilityElement(children: .combine)
-            .draggable(VaultItemDrag(dragging: item.id, multiSelection: model.multiSelection)) {
-                VaultItemDragPreview(item: item, count: VaultItemDrag.count(dragging: item.id, multiSelection: model.multiSelection))
+            .draggable(VaultItemDrag(dragging: item.reference, multiSelection: model.multiSelection)) {
+                VaultItemDragPreview(item: item, count: VaultItemDrag.count(dragging: item.reference, multiSelection: model.multiSelection))
             }
             .appContextMenu(model.itemContextActions(item))
     }
@@ -3115,13 +3079,13 @@ private struct NativeItemLine: View {
 
 /// Carries one or more vault item IDs in a single drag gesture onto a sidebar folder.
 struct VaultItemDrag: Codable, Transferable, Sendable, Equatable {
-    let itemIDs: [String]
+    let itemIDs: [VaultItem.Reference]
 
-    init(itemIDs: [String]) {
+    init(itemIDs: [VaultItem.Reference]) {
         self.itemIDs = itemIDs
     }
 
-    init(dragging itemID: String, multiSelection: Set<String>, ordered: [String] = []) {
+    init(dragging itemID: VaultItem.Reference, multiSelection: Set<VaultItem.Reference>, ordered: [VaultItem.Reference] = []) {
         self.itemIDs = Self.itemIDs(dragging: itemID, multiSelection: multiSelection, ordered: ordered)
     }
 
@@ -3129,13 +3093,11 @@ struct VaultItemDrag: Codable, Transferable, Sendable, Equatable {
         CodableRepresentation(contentType: .json)
     }
 
-    static func itemIDs(dragging itemID: String, multiSelection: Set<String>, ordered: [String] = []) -> [String] {
-        guard multiSelection.count > 1, multiSelection.contains(itemID) else { return [itemID] }
-        let inOrder = ordered.filter { multiSelection.contains($0) }
-        return inOrder.count == multiSelection.count ? inOrder : Array(multiSelection)
+    static func itemIDs(dragging itemID: VaultItem.Reference, multiSelection: Set<VaultItem.Reference>, ordered: [VaultItem.Reference] = []) -> [VaultItem.Reference] {
+        VaultTargets.dragging(itemID, selection: multiSelection, ordered: ordered)
     }
 
-    static func count(dragging itemID: String, multiSelection: Set<String>) -> Int {
+    static func count(dragging itemID: VaultItem.Reference, multiSelection: Set<VaultItem.Reference>) -> Int {
         multiSelection.count > 1 && multiSelection.contains(itemID) ? multiSelection.count : 1
     }
 }
@@ -3168,6 +3130,20 @@ private struct VaultItemDragPreview: View {
         .padding(.top, count > 1 ? 6 : 0)
         .padding(.trailing, count > 1 ? 6 : 0)
         .padding(.bottom, count > 1 ? 4 : 0)
+    }
+}
+
+struct VaultRowBackground: View {
+    let isSelected: Bool
+    let hovered: Bool
+
+    var body: some View {
+        if isSelected {
+            RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.rowSelected)
+                .shadow(color: .black.opacity(0.12), radius: 9, y: 6)
+        } else if hovered {
+            RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.primary.opacity(0.04))
+        }
     }
 }
 
@@ -3232,14 +3208,7 @@ struct ItemRow: View {
             Spacer(minLength: 0)
         }
         .padding(9)
-        .background {
-            if isSelected {
-                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(Color.rowSelected)
-                    .shadow(color: .black.opacity(0.12), radius: 9, y: 6)
-            } else if hovered {
-                RoundedRectangle(cornerRadius: 13, style: .continuous).fill(.primary.opacity(0.04))
-            }
-        }
+        .background { VaultRowBackground(isSelected: isSelected, hovered: hovered) }
         .contentShape(.rect)
         .onHover { hovered = $0 }
         .animation(.snappy(duration: 0.18), value: isSelected)
@@ -3754,11 +3723,11 @@ struct ItemDetail: View {
                             }
                         }
                     }
-                    if let orgId = item.organizationId, let org = model.organizations.first(where: { $0.id == orgId }) {
+                    if let orgId = item.organizationId, let org = model.organizations.first(where: { $0.id == orgId && ($0.accountId == item.accountId || $0.accountId == nil) }) {
                         DetailRow(symbol: "building.2", title: "Vault") {
                             let paths = org.children.filter { item.collectionIds.contains($0.id) }.map(\.name)
                                 .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-                            Button { model.organizationSheet = .collections(item.id) } label: {
+                            Button { model.organizationSheet = .collections(item.reference) } label: {
                                 HStack(spacing: 8) {
                                     if paths.count == 1 {
                                         // One shared folder: the whole path, from the vault down.
@@ -3916,7 +3885,7 @@ struct ItemDetail: View {
     private var health: (text: LocalizedStringKey, tint: Color) {
         guard item.password != nil else { return ("", .secondary) }
         switch item.passwordIssue(breaches: model.breachCounts) {
-        case .breached?: return ("Seen in \(model.breachCounts?[item.id] ?? 0) data breaches", .red)
+        case .breached?: return ("Seen in \(model.breachCounts?[item.watchtowerID] ?? 0) data breaches", .red)
         case .reused?: return ("Reused in \(item.reuseCount + 1) items", .orange)
         case .weak?: return ("Weak password", .orange)
         case .insecure?: return ("Sent unencrypted (http://)", .yellow)
@@ -4820,7 +4789,7 @@ struct VaultSwitcherPicker: View {
                            only: { withAnimation(.snappy(duration: 0.25)) { model.showOnlyVault(AppModel.VaultFilter.personalKey) } }) {
                 withAnimation(.snappy(duration: 0.25)) { model.toggleVault(AppModel.VaultFilter.personalKey) }
             }
-            ForEach(model.visibleOrganizations) { org in
+            ForEach(model.visibleOrganizations, id: \.self) { org in
                 VaultPickerRow(title: org.name, symbol: "building.2", count: model.vaultCount(org.id), checked: model.vaultShown(org.id),
                                only: { withAnimation(.snappy(duration: 0.25)) { model.showOnlyVault(org.id) } }) {
                     withAnimation(.snappy(duration: 0.25)) { model.toggleVault(org.id) }
@@ -4887,7 +4856,7 @@ struct VaultToggles: View {
 
     var body: some View {
         toggle(AppModel.VaultFilter.personalKey, String(localized: "My vault"))
-        ForEach(model.visibleOrganizations) { org in toggle(org.id, org.name) }
+        ForEach(model.visibleOrganizations, id: \.self) { org in toggle(org.id, org.name) }
     }
 
     private func toggle(_ key: String, _ title: String) -> some View {
@@ -5054,10 +5023,11 @@ struct PasswordHistorySheet: View {
 }
 
 /// "Ask for master password": the item's secrets wait for the master password (or Touch ID).
-private struct RepromptSheet: View {
+struct RepromptSheet: View {
     @Environment(AppModel.self) private var model
     @Environment(\.dismiss) private var dismiss
-    let request: AppModel.RepromptRequest
+    let item: VaultItem
+    let verified: () -> Void
     @State private var password = ""
     @State private var wrong = false
     /// Asks the password field to take the keyboard. A plain flag, because a FocusState that no view is
@@ -5068,7 +5038,7 @@ private struct RepromptSheet: View {
         VStack(spacing: 0) {
             VStack(alignment: .leading, spacing: 16) {
                 FormHeader(symbol: "lock.shield", title: "Confirm it's you",
-                           subtitle: "“\(request.item.name)” asks for your master password.")
+                           subtitle: "“\(item.name)” asks for your master password.")
                 FormCard {
                     PasswordField(title: "Master password", text: $password, prompt: "Master password",
                                   isFocused: $focused, onSubmit: submit)
@@ -5076,8 +5046,8 @@ private struct RepromptSheet: View {
                         Label("That's not your master password.", systemImage: "exclamationmark.circle.fill")
                             .font(.system(size: 12)).foregroundStyle(.red)
                     }
-                    if AccountStore.isTouchIDEnabled(request.item.accountId) {
-                        let method = AccountStore.quickUnlockMethod(request.item.accountId) ?? .touchID
+                    if AccountStore.isTouchIDEnabled(item.accountId) {
+                        let method = AccountStore.quickUnlockMethod(item.accountId) ?? .touchID
                         Button { Task { await touchID() } } label: { Label("Use \(method.name)", systemImage: method.symbol) }
                             .buttonStyle(.appSecondary)
                     }
@@ -5093,8 +5063,8 @@ private struct RepromptSheet: View {
 
     private func submit() {
         guard !password.isEmpty else { return }
-        if model.verifyMasterPassword(password, accountId: request.item.accountId) {
-            model.passReprompt(request)
+        if model.verifyMasterPassword(password, accountId: item.accountId) {
+            verified()
         } else {
             withAnimation(.snappy) { wrong = true }
             password = ""
@@ -5102,8 +5072,8 @@ private struct RepromptSheet: View {
     }
 
     private func touchID() async {
-        let keys = await AccountStore.unlockAllWithTouchID([request.item.accountId], reason: String(localized: "show this item"))
-        if !keys.isEmpty { model.passReprompt(request) }
+        let keys = await AccountStore.unlockAllWithTouchID([item.accountId], reason: String(localized: "show this item"))
+        if !keys.isEmpty { verified() }
     }
 }
 
@@ -5502,7 +5472,7 @@ private struct APIKeyNavigation: ViewModifier {
                 let target = SidebarSelection.section(item.isAPIKey && model.showsAPIKeyTools ? .apiKeys : .all)
                 let changesSection = section != target
                 section = target
-                model.selectedID = item.id
+                model.selectedReference = item.reference
                 if !changesSection {
                     if compact { depth = 2 }
                     model.requestedVaultItem = nil

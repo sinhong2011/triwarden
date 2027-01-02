@@ -30,16 +30,22 @@ extension VaultItem {
 extension AppModel {
     /// Opens the Send composer prefilled with this item's fields; the usual Send options stay editable.
     func shareItemByLink(_ item: VaultItem) {
-        let text = item.shareText()
-        guard !text.isEmpty else {
+        let ref = item.reference
+        let source = session(for: ref.accountID)
+        guard source != nil || (previewUnlocked && sessions.isEmpty),
+              let current = items.first(where: { $0.reference == ref }) else { return }
+        guard !current.shareText().isEmpty else {
             flash(String(localized: "This item has nothing to share."))
             return
         }
         // The text carries real secrets, so a reprompt-protected item asks for the password again first.
-        guarded(item) {
-            self.leaveNewItemForm {
+        guarded(current) { [weak self, weak source] in
+            self?.leaveNewItemForm { [weak self, weak source] in
+                guard let self, self.session(for: ref.accountID) === source,
+                      source != nil || (previewUnlocked && sessions.isEmpty),
+                      let item = items.first(where: { $0.reference == ref }), isRepromptPassed(item) else { return }
                 // The item's own account wins over whatever the sidebar had selected, so no context IDs.
-                self.composeNewSend(prefill: SendPrefill(name: item.name, text: text, accountId: item.accountId))
+                composeNewSend(prefill: SendPrefill(name: item.name, text: item.shareText(), accountId: item.accountId))
             }
         }
     }
@@ -109,9 +115,9 @@ extension AppModel {
             rows.append(ActionMenuEntry(title: item.favorite ? String(localized: "Remove from Favorites") : String(localized: "Add to Favorites"), symbol: item.favorite ? "star.slash" : "star") { Task { await self.toggleFavorite(item) } })
             rows.append(ActionMenuEntry(title: item.isArchived ? String(localized: "Unarchive") : String(localized: "Archive"), symbol: "archivebox") { Task { await self.setArchived(item, !item.isArchived) } })
             if item.organizationId != nil {
-                rows.append(ActionMenuEntry(title: String(localized: "Shared Folders…"), symbol: "rectangle.stack") { self.organizationSheet = .collections(item.id) })
+                rows.append(ActionMenuEntry(title: String(localized: "Shared Folders…"), symbol: "rectangle.stack") { self.organizationSheet = .collections(item.reference) })
             } else if session(for: item.accountId)?.organizations.isEmpty == false {
-                rows.append(ActionMenuEntry(title: String(localized: "Move to Shared Vault…"), symbol: "building.2") { self.organizationSheet = .share([item.id]) })
+                rows.append(ActionMenuEntry(title: String(localized: "Move to Shared Vault…"), symbol: "building.2") { self.organizationSheet = .share([item.reference]) })
             }
             rows.append(ActionMenuEntry(title: String(localized: "Move to Trash…"), symbol: "trash", destructive: true, separatorBefore: true) { self.confirmTrash(item) })
         }

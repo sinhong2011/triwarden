@@ -325,7 +325,7 @@ public struct CipherBlob: Sendable, Equatable {
             }
             if let password = edit.password {
                 let old = copy.nonEmptyString("password", in: td)
-                if let old, old != password {
+                if let old, !old.utf8.elementsEqual(password.utf8) {
                     let nowStr = ISO8601DateFormatter().string(from: now)
                     var history = copy.value(for: "passwordHistory", in: copy.content)?.arrayValue ?? []
                     history.insert(.map([
