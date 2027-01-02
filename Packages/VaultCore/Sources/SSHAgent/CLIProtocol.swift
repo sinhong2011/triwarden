@@ -8,6 +8,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         case status, list, get, code, generate, lock
         /// Browser extension: logins for a page (names/usernames only), fill one, offer to save one.
         case match, fill, save
+        /// Payment cards have no saved site. Only fillCardCode may return a security code.
+        case cards, fillCard, fillCardCode, copyCard
         /// Browser extension: the page has no login, so the person looks one up by name (`query`; names/usernames only).
         /// `codes` leaves out the logins without a one-time code.
         case search
@@ -27,6 +29,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         public var isForBrowser: Bool {
             switch self {
             case .match, .fill, .save, .search, .remember, .copy, .generate, .pending: true
+            case .cards, .fillCard, .fillCardCode, .copyCard: true
             case .status, .list, .get, .code, .lock: false
             }
         }
@@ -35,6 +38,8 @@ public struct CLIRequest: Codable, Sendable, Equatable {
     public var query: String?
     /// Browser extension: the page URL, and the credentials typed into it (`save` only).
     public var url: String?
+    /// Cards only. The extension background assigns a fresh tab ID + nonce for each checkout.
+    public var checkout: String?
     public var username: String?
     public var password: String?
     /// For `get`: password (default), username, uri, notes, totp, or a custom field name.
@@ -99,7 +104,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
                 reveal: Bool? = nil, foreground: Bool? = nil, silent: Bool? = nil, copyTotp: Bool? = nil,
                 origin: String? = nil, browser: String? = nil, account: String? = nil, provider: String? = nil,
                 currentPassword: String? = nil, anySite: Bool? = nil, remember: Bool? = nil, folder: String? = nil,
-                loginChoice: String? = nil) {
+                loginChoice: String? = nil, checkout: String? = nil) {
         self.command = command; self.query = query; self.field = field; self.length = length
         self.uppercase = uppercase; self.lowercase = lowercase; self.digits = digits; self.symbols = symbols
         self.avoidAmbiguous = avoidAmbiguous; self.minNumbers = minNumbers; self.minSpecial = minSpecial
@@ -110,6 +115,7 @@ public struct CLIRequest: Codable, Sendable, Equatable {
         self.currentPassword = currentPassword; self.anySite = anySite; self.remember = remember
         self.folder = folder
         self.loginChoice = loginChoice
+        self.checkout = checkout
     }
 }
 
@@ -150,6 +156,36 @@ public struct CLIResponse: Codable, Sendable, Equatable {
         }
     }
 
+    /// A picker can show this without receiving the card number, the cardholder or the expiry date.
+    public struct CardSummary: Codable, Sendable, Equatable {
+        public let id: String
+        public let brand: String
+        public let last4: String
+        public let expired: Bool
+        public let hasCode: Bool
+        public let hasExpiry: Bool
+
+        public init(id: String, brand: String, last4: String, expired: Bool, hasCode: Bool, hasExpiry: Bool) {
+            self.id = id; self.brand = brand; self.last4 = last4
+            self.expired = expired; self.hasCode = hasCode; self.hasExpiry = hasExpiry
+        }
+    }
+
+    /// The approved fill deliberately has no security-code field.
+    public struct CardData: Codable, Sendable, Equatable {
+        public let number: String
+        public let cardholderName: String?
+        public let expMonth: String?
+        public let expYear: String?
+
+        public init(number: String, cardholderName: String?, expMonth: String?, expYear: String?) {
+            self.number = number; self.cardholderName = cardholderName
+            self.expMonth = expMonth; self.expYear = expYear
+        }
+    }
+
+    public var cards: [CardSummary]?
+    public var card: CardData?
     public var ok: Bool
     public var value: String?
     /// `fill`: what to put in the page.
@@ -297,6 +333,11 @@ public enum BridgeClient {
             guard defaults.object(forKey: BridgeStatus.wantedKey) != nil else { return nil }
             return defaults.bool(forKey: BridgeStatus.wantedKey)
         }()
+        return connectionFailure(errno: err, socket: socket, wanted: wanted)
+    }
+
+    /// A fresh install has no preference. Keep the mapping independent of the machine running the tests.
+    static func connectionFailure(errno err: Int32, socket: String?, wanted: Bool?) -> CLIResponse {
         let response: CLIResponse
         if err == ENAMETOOLONG {
             response = .failure(UnixSocketLocation.pathTooLongMessage, code: "socket_path_too_long")

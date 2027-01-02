@@ -47,8 +47,21 @@ export type GeneratorOptions = {
   entropyBits?: number;
 };
 
+/** The app issues opaque IDs. Only an approved fill returns CardData, which never holds the security code. */
+export type CardSummary = {
+  id: string;
+  brand: string;
+  last4: string;
+  expired: boolean;
+  hasCode: boolean;
+  hasExpiry: boolean;
+};
+export type CardData = { number: string; cardholderName?: string; expMonth?: string; expYear?: string };
+export type CardAction = 'fill' | 'number' | 'expiry' | 'cvv';
 export type Reply = {
   ok: boolean;
+  cards?: CardSummary[];
+  card?: CardData;
   error?: string;
   /** Machine-readable failure: `app_not_running`, `connection_disabled`, `vault_locked`, … */
   code?: string;
@@ -71,20 +84,24 @@ export type Reply = {
   totpPeriod?: number;
   /** `fill`: the app also put the one-time code on the clipboard (same approval as the fill). */
   totpCopied?: boolean;
-  /** `generate`: the fresh password or passphrase. */
+  /** `generate`: the fresh password or passphrase. `fillCardCode`: the separately requested security code. */
   value?: string;
 } & GeneratorOptions;
 
 /** `pending`: logins waiting to be saved for this site (rows: `name` = login it updates, `detail` = username); with
  *  `query` (a row id) with "save" or "never" answers it. "shown" acknowledges the card when canReportShown is set. */
 // `search`: logins for any site, by `query`. `remember`: add this site to the login a `fill` + `remember` was approved for.
-export type Command = 'match' | 'fill' | 'save' | 'copy' | 'generate' | 'pending' | 'search' | 'remember';
+export const CARD_COMMANDS = ['cards', 'fillCard', 'fillCardCode', 'copyCard'] as const;
+export type CardCommand = typeof CARD_COMMANDS[number];
+export type Command = 'match' | 'fill' | 'save' | 'copy' | 'generate' | 'pending' | 'search' | 'remember' | CardCommand;
 export const COMMANDS: ReadonlySet<string> = new Set<Command>([
-  'match', 'fill', 'save', 'copy', 'generate', 'pending', 'search', 'remember',
+  'match', 'fill', 'save', 'copy', 'generate', 'pending', 'search', 'remember', ...CARD_COMMANDS,
 ]);
 
 export type Request = {
   command: Command;
+  /** Cards only. Fresh for each checkout, scoped to the sending tab by the background script. */
+  checkout?: string;
   query?: string;
   /** `pending` Save or folders: the unlocked account (an `accounts` id) to save a new login to. */
   account?: string;

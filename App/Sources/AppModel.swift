@@ -1213,6 +1213,7 @@ final class AppModel {
         guard let id = accountId ?? unlockTarget?.id else { return }
         accessUnlock.cancel(accountID: id)
         sshAgent?.accountWillLock(id)
+        cli?.browserCards.reset(account: id)
         sshAgent?.forgetPublicKeys(accountID: id)
         if let session = session(for: id) { session.close() }
         sessions.removeAll { $0.id == id }
@@ -1956,6 +1957,7 @@ final class AppModel {
     func lock(_ accountId: String) {
         accessUnlock.cancel(accountID: accountId)
         sshAgent?.accountWillLock(accountId)
+        cli?.browserCards.reset(account: accountId)
         secrets?.reset()
         IconStore.shared.clearMemory()
         ItemSort.forgetLetters()

@@ -1,7 +1,7 @@
 {
   "extName": "Triwarden",
   "locale": "pl",
-  "extDescription": "Wypełniaj i zapisuj dane logowania z sejfu Triwarden. Wypełnianie wymaga Touch ID w aplikacji.",
+  "extDescription": "Wypełniaj dane logowania i kart z Triwarden oraz zapisuj nowe loginy. Zatwierdzaj wypełnianie przez Touch ID w aplikacji.",
   "cmdFillLogin": "Wypełnij dane logowania lub kod jednorazowy na tej stronie",
 
   "noAnswer": "Brak odpowiedzi od Triwarden.",
@@ -42,6 +42,35 @@
     "back": "Wstecz",
     "siteAdded": "Dodano tę witrynę do „$1”.",
     "siteNotAdded": "Wypełniono, ale nie udało się dodać witryny do „$1”."
+  },
+
+  "cards": {
+    "title": "Karty płatnicze",
+    "choose": "Wybierz kartę",
+    "loading": "Wyszukiwanie kart…",
+    "empty": "Brak kart płatniczych. Dodaj kartę z numerem w Triwarden.",
+    "expired": "Po terminie ważności",
+    "fill": "Wypełnij dane karty",
+    "copyNumber": "Kopiuj numer karty",
+    "copyExpiry": "Kopiuj datę ważności",
+    "copyCode": "Kopiuj kod zabezpieczający",
+    "fillCode": "Wypełnij kod zabezpieczający",
+    "separate": "Kod zabezpieczający jest wypełniany osobno.",
+    "approve": "Zatwierdź w Triwarden…",
+    "unlock": "Odblokuj Triwarden, aby użyć swoich kart.",
+    "retry": "Spróbuj ponownie",
+    "unavailable": "Ta karta jest już niedostępna. Wybierz kartę ponownie.",
+    "update": "Zaktualizuj Triwarden, aby wypełniać dane kart.",
+    "changed": "Formularz płatności się zmienił. Wybierz kartę ponownie.",
+    "filled": "Wypełniono dane karty",
+    "codeFilled": "Wypełniono kod zabezpieczający",
+    "copied": "Skopiowano",
+    "noCode": "Dla tej karty nie zapisano kodu zabezpieczającego.",
+    "onSite": "Wypełnij na stronie $1",
+    "card": "Karta",
+    "codeFor": "Kod zabezpieczający karty $1",
+    "denied": "Anulowano żądanie.",
+    "reprompt": "Otwórz tę kartę w Triwarden, aby potwierdzić hasło główne."
   },
 
   "ctx": {

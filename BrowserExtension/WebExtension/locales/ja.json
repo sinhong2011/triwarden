@@ -1,7 +1,7 @@
 {
   "extName": "Triwarden",
   "locale": "ja",
-  "extDescription": "Triwarden の保管庫からログイン情報を入力・保存します。入力時はアプリで Touch ID を求めます。",
+  "extDescription": "Triwarden からログイン情報とカード情報を自動入力し、新しいログイン情報を保存できます。入力時はアプリで Touch ID を使って承認します。",
   "cmdFillLogin": "このページのログインまたはワンタイムコードを入力",
 
   "noAnswer": "Triwarden から応答がありません。",
@@ -42,6 +42,35 @@
     "back": "戻る",
     "siteAdded": "このサイトを「$1」に追加しました。",
     "siteNotAdded": "入力しましたが、サイトを「$1」に追加できませんでした。"
+  },
+
+  "cards": {
+    "title": "お支払い用のカード",
+    "choose": "カードを選択",
+    "loading": "カードを検索中…",
+    "empty": "カードがありません。Triwarden でカード番号を入力してカードを追加してください。",
+    "expired": "有効期限切れ",
+    "fill": "カード情報を入力",
+    "copyNumber": "カード番号をコピー",
+    "copyExpiry": "有効期限をコピー",
+    "copyCode": "セキュリティコードをコピー",
+    "fillCode": "セキュリティコードを入力",
+    "separate": "セキュリティコードは別途入力します。",
+    "approve": "Triwarden で承認してください…",
+    "unlock": "カードを使うには Triwarden のロックを解除してください。",
+    "retry": "もう一度試す",
+    "unavailable": "このカードは利用できなくなりました。カードを選び直してください。",
+    "update": "カード情報を入力するには Triwarden をアップデートしてください。",
+    "changed": "支払いフォームが変更されました。カードを選び直してください。",
+    "filled": "カード情報を入力しました",
+    "codeFilled": "セキュリティコードを入力しました",
+    "copied": "コピーしました",
+    "noCode": "このカードのセキュリティコードは保存されていません。",
+    "onSite": "$1 で入力",
+    "card": "カード",
+    "codeFor": "$1 のセキュリティコード",
+    "denied": "リクエストをキャンセルしました。",
+    "reprompt": "Triwarden でこのカードを開き、マスターパスワードを確認してください。"
   },
 
   "ctx": {

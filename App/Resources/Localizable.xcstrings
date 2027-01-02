@@ -42613,6 +42613,158 @@
         }
       }
     },
+    "fill %@ on %@ and let you fill or copy its security code once in the next 60 seconds": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fill %1$@ on %2$@ and let you fill or copy its security code once in the next 60 seconds"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ で %1$@ を入力し、続く60秒間に1回だけセキュリティコードの入力またはコピーを許可する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 填写 %1$@，并允许你在接下来的 60 秒内填写或复制一次该卡的安全码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 填入 %1$@，並允許你在接下來的 60 秒內填入或複製一次該卡的安全碼"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喺 %2$@ 填入 %1$@，並允許你喺之後 60 秒內填入或複製一次張卡嘅安全碼"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@에서 %1$@ 정보를 입력하고 60초 이내에 보안 코드를 한 번 입력하거나 복사할 수 있게"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "remplir les champs de la carte %1$@ sur %2$@ et vous laisser saisir ou copier son cryptogramme une fois dans les 60 secondes qui suivent"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "rellenar los datos de %1$@ en %2$@ y dejarte introducir o copiar su código de seguridad una vez en los próximos 60 segundos"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรอกข้อมูลบัตร %1$@ บน %2$@ และให้คุณกรอกหรือคัดลอกรหัสความปลอดภัยได้หนึ่งครั้งภายใน 60 วินาทีถัดไป"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "die Daten von %1$@ auf %2$@ einzutragen und dir in den nächsten 60 Sekunden einmal das Eintragen oder Kopieren der Prüfziffer zu erlauben"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wypełnić dane karty %1$@ w witrynie %2$@ i umożliwić Ci jednorazowe wpisanie lub skopiowanie kodu zabezpieczającego w ciągu 60 sekund"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "заповнити дані картки %1$@ на сайті %2$@ і дати вам змогу один раз ввести або скопіювати код безпеки протягом наступних 60 секунд"
+          }
+        }
+      }
+    },
+    "fill the security code for %@ on %@": {
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fill the security code for %1$@ on %2$@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@ で %1$@ のセキュリティコードを入力する"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 填写 %1$@ 的安全码"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %2$@ 填入 %1$@ 的安全碼"
+          }
+        },
+        "zh-HK": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "喺 %2$@ 填入 %1$@ 嘅安全碼"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%2$@에서 %1$@의 보안 코드를 입력"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "saisir le cryptogramme de la carte %1$@ sur %2$@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "introducir el código de seguridad de %1$@ en %2$@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กรอกรหัสความปลอดภัยของบัตร %1$@ บน %2$@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "die Prüfziffer von %1$@ auf %2$@ einzutragen"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "wpisać kod zabezpieczający karty %1$@ w witrynie %2$@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ввести код безпеки картки %1$@ на сайті %2$@"
+          }
+        }
+      }
+    },
     "fill “%@” on %@": {
       "localizations": {
         "en": {

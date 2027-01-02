@@ -2,6 +2,18 @@
 
 WXT + Solid content/background scripts for Chrome, Firefox and Safari. The native app decides matches, Touch ID and saves; this package is the page UI and bridge relay.
 
+## Payment cards
+
+Save a card in Triwarden and open a checkout on an HTTPS page. Use the icon next to the card number
+to choose a card. On browsers with context menus, right-click and open **Triwarden › Payment cards**
+to fill a card or copy a field. Only the top document participates. Forms hosted in embedded frames
+are outside this version's scope.
+
+The picker and context menu use masked summaries. The background supplies the origin and tab ID.
+The app asks for approval before returning a card, and the initial response omits the security code.
+One separate security-code action for this checkout can reuse the approval within 60 seconds.
+Copy commands use the app's protected clipboard and never return the copied value.
+
 ## Localization
 
 User-visible strings live in `locales/` (`en` is the source of truth). `@wxt-dev/i18n` builds Chrome/Firefox `_locales/*/messages.json` at prepare/build. The UI follows the **browser UI language** — there is no in-extension language setting.

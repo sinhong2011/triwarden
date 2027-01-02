@@ -99,7 +99,7 @@ flowchart TB
     autofill["AutoFill extension"] -->|"fills only while you've<br/>unlocked, or asks first"| app
     tw["tw command"] -->|"private socket +<br/>code-signature check"| app
     ssh["ssh / git"] -->|"SSH agent socket,<br/>you approve each app"| app
-    browser["Browser extension"] -->|"via tw, names and<br/>usernames for that site only"| app
+    browser["Browser extension"] -->|"login suggestions and<br/>masked card choices"| app
     autotype["Auto-Type helper"] <-->|"answers only its own<br/>signed Triwarden"| app
 ```
 
@@ -110,6 +110,10 @@ flowchart TB
   and asks for Touch ID or your master password once it locks. To be asked every time, turn off
   **Settings › General › Don't ask again while Triwarden is unlocked**. The browser extension only fills a login on
   its own site. SSH signing names the requesting app and waits for your approval.
+- **Payment cards** require a fresh approval showing the checkout site. The browser extension offers them
+  on recognized forms in the main HTTPS page. Check the site before filling. The site can read the fields
+  immediately. You choose separately whether to fill or copy the security code. That action can use the
+  same approval once within 60 seconds on the same checkout. Triwarden leaves submitting the order to you.
 - **API keys for local tools** are passed to the one program you approved, at launch, without writing a `.env` file.
   That program can still keep or send what it receives. See [Local API credentials](local-secrets.md) for the limits.
 
