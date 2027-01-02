@@ -22,6 +22,14 @@ final class AccountSession {
     private(set) var lastSyncError: String?
 
     private let userKey: SymmetricKeyPair
+    @ObservationIgnored private var cardPreferences: BrowserCardPreferences?
+    var browserCardPreferences: BrowserCardPreferences {
+        if let cardPreferences { return cardPreferences }
+        let preferences = BrowserCardPreferences(account: id, key: userKey, file: AccountStore.browserCardPreferencesURL(id))
+        cardPreferences = preferences
+        return preferences
+    }
+
     private(set) var client: VaultClient?
     /// Fingerprints of the currently decrypted items, so a full sync skips re-decrypting unchanged ones.
     private var cipherFingerprints: [String: VaultDecoder.CipherFingerprint] = [:]
@@ -279,6 +287,7 @@ final class AccountSession {
 
     /// Stops background work; the session object is then discarded.
     func close() {
+        cardPreferences = nil
         debounce?.cancel()
         resumeTask?.cancel()
         fullSync.cancel()

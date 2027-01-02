@@ -4,6 +4,7 @@ import { browser, type Browser } from 'wxt/browser';
 import { replyErrorMessage } from '../lib/bridge-status';
 import { t } from '../lib/i18n';
 import { cardActions, cardLabel, cardRequest, type CardMenu, type CardPick } from '../lib/card-requests';
+import { relayFrame } from '../lib/card-frame-bridge';
 import { CARD_COMMANDS, COMMANDS, type CardAction, type Reply } from '../lib/protocol';
 import { vaultFillInOverlay } from '../lib/runtime';
 import { arrive, idpSite, isProvider, providerFromUrl, stage, take, visit, type Attempt } from '../lib/sign-in-with';
@@ -130,6 +131,10 @@ export default defineBackground(() => {
 
   browser.runtime.onMessage.addListener((message, sender, sendResponse) => {
     const tab = sender.tab?.id;
+    if (message?.cardReport || message?.cardProbe || message?.cardDelivery) {
+      void relayFrame(message, sender).then(sendResponse, () => sendResponse(false));
+      return true;
+    }
     if (message?.cardsChanged && sender.frameId === 0 && sender.tab?.active) {
       refreshMenu?.();
       return false;
@@ -145,7 +150,7 @@ export default defineBackground(() => {
     }
     if (!message || !COMMANDS.has(message.command) || !sender.tab || tab == null) return false;
     if (CARD_COMMANDS.some((c) => c === message.command)) {
-      const request = cardRequest(message, tab, sender.frameId, sender.url);
+      const request = cardRequest(message, tab, sender.frameId, sender.url, sender.tab.incognito);
       if (!request) {
         sendResponse({ ok: false, code: 'card_changed' });
         return false;
@@ -228,7 +233,8 @@ function setUpContextMenu() {
       browser.contextMenus.create({ id: 'cards', parentId: 'root', title: t('cards.title'), contexts: ['all'] });
       for (const card of checkout.cards) {
         const parentId = `cards:${card.id}`;
-        const title = cardLabel(card) + (card.expired ? ` · ${t('cards.expired')}` : '');
+        const title = cardLabel(card) + (card.expired ? ` · ${t('cards.expired')}` : '') +
+          (card.lastUsed ? ` · ${t('cards.lastUsed')}` : '');
         browser.contextMenus.create({ id: parentId, title, parentId: 'cards', contexts: ['all'] });
         for (const [action, key] of Object.entries(cardActions)) {
           if ((action === 'expiry' && !card.hasExpiry) || (action === 'cvv' && !card.hasCode)) continue;
@@ -275,8 +281,8 @@ function setUpContextMenu() {
     const [actionId, ...rest] = String(info.menuItemId).split(':');
     if (actionId === 'card') {
       const [page, action, ...parts] = rest;
-      if (tab?.id == null || !page || !action || !Object.hasOwn(cardActions, action) || info.frameId) return;
-      const pick: CardPick = { trigger: 'card', page, action: action as CardAction, id: parts.join(':') };
+      if (tab?.id == null || !page || !action || !Object.hasOwn(cardActions, action)) return;
+      const pick: CardPick = { trigger: 'card', page, action: action as CardAction, id: parts.join(':'), frame: info.frameId };
       void browser.tabs.sendMessage(tab.id, pick, { frameId: 0 }).catch(() => {});
       return;
     }

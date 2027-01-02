@@ -123,6 +123,11 @@ const CARD_NUMBER = /\b(?:credit ?|debit ?)?(?:card|cc) ?(?:num(?:ber)?|no)(?:in
 const CARD_NAME = /\b(?:card ?holder(?: ?name)?|(?:card|cc) ?name|name on (?:the )?card)\b|持卡人|カード名義|karteninhaber/i;
 const EXPIRY = /\b(?:(?:cc|card) ?)?exp(?:iration|iry|ires?)?(?: ?date)?\b|\bmm ?yy(?:yy)?\b/i;
 const EXPIRY_PART = /\b(?:(?:(?:cc|card) ?)?exp(?:iration|iry|ires?)?|cc|card) ?(month|mm|year|yy(?:yy)?)\b/i;
+// Hosted payment controls can occupy their own frame. A generic date mask by itself
+// could be a date of birth. Look for a card/expiry cue or a hosted field name like exp-date.
+const standaloneExpiry = (hint: string) =>
+  /\b(?:cc|card) ?exp|\bexp ?date\b/i.test(hint) || EXPIRY_PART.test(hint) ||
+  (/\bexp(?:iration|iry|ires?)?\b/i.test(hint) && /\bmm ?yy(?:yy)?\b/i.test(hint));
 const hasCardHint = (input: HTMLInputElement, hint = paymentHint(input)) =>
   /(?:^|\s)cc-\S+/i.test(input.getAttribute('autocomplete') ?? '') || CARD_FIELD.test(hint) || CARD_CODE.test(hint) ||
   CARD_NUMBER.test(hint) || CARD_NAME.test(hint);
@@ -133,18 +138,20 @@ const CARD_TOKENS = new Map<string, CardRole>([
   ['cc-exp', 'expiry'], ['cc-exp-month', 'month'], ['cc-exp-year', 'year'],
 ]);
 
-/** Stricter than the login exclusion below. Only used to fill alongside a card number in the same group. */
-export function cardFieldRole(field: HTMLInputElement | HTMLSelectElement): CardRole | undefined {
+/** Without a local number, only explicit card hints qualify. A short "Security code" could be an OTP. */
+export function cardFieldRole(field: HTMLInputElement | HTMLSelectElement, standalone = false): CardRole | undefined {
   const tokens = (field.getAttribute('autocomplete') ?? '').toLowerCase().split(/\s+/);
   const kind = tokens.find((t) => t && !/^(?:section-.*|billing|shipping|on|off)$/.test(t));
+  if (standalone && tokens.includes('one-time-code')) return;
   if (kind) return CARD_TOKENS.get(kind); // Never guess over an explicit OTP, password, address, etc.
   const hint = paymentHint(field);
   if (/\b(?:gift|loyalty|member(?:ship)?|reward|identity|library|insurance) ?card|\blast (?:four|4)\b/i.test(hint)) return;
   if (/\b(?:otp|totp|2fa|mfa|one ?time ?code)\b/i.test(hint)) return;
   if (CARD_CODE.test(hint) || /\b(?:card|cc) ?(?:(?:security|verification) ?)?code\b/i.test(hint)) return 'code';
-  if (field instanceof HTMLInputElement && /\bsecurity ?code\b/i.test(hint) && [3, 4].includes(field.maxLength)) return 'code';
+  if (!standalone && field instanceof HTMLInputElement && /\bsecurity ?code\b/i.test(hint) && [3, 4].includes(field.maxLength)) return 'code';
   if (CARD_NUMBER.test(hint)) return 'number';
   if (CARD_NAME.test(hint)) return 'name';
+  if (standalone && !standaloneExpiry(hint)) return;
   const part = EXPIRY_PART.exec(hint)?.[1];
   if (part) return /^m/i.test(part) ? 'month' : 'year';
   if (EXPIRY.test(hint)) return 'expiry';
@@ -161,6 +168,7 @@ export function isPaymentField(input: HTMLInputElement): boolean {
   // "Security code" also describes a genuine second factor. Keep explicit OTP fields
   // on mixed forms and look for supporting evidence before treating a code as a CVV.
   if (/\bone-time-code\b/i.test(input.autocomplete)) return false;
+  if (standaloneExpiry(hint)) return true;
   const shortPassword = input.type === 'password' && (input.maxLength === 3 || input.maxLength === 4);
   if (shortPassword && /security ?code/i.test(hint)) return true;
   if (!shortPassword && !/(?:security|verification) ?code/i.test(hint) && !EXPIRY.test(hint) && !EXPIRY_PART.test(hint)) return false;

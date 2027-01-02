@@ -36,6 +36,22 @@ describe('payment bridge', () => {
     expect(cardRequest({ ...request, checkout: '9:' + checkout }, 10, 0, page)).toBeNull();
   });
 
+  it('binds fill, receipt and CVV to the same validated extra origins', () => {
+    const cardOrigins = ['https://pay.example:9443', 'https://pay.example:9443'];
+    for (const command of ['fillCard', 'cardUsed', 'fillCardCode', 'copyCard'] as const) {
+      const scoped = { ...request, command, field: 'cvv', cardOrigins };
+      expect(cardRequest(scoped, 9, 0, page)).toMatchObject({ cardOrigins: [cardOrigins[0]] });
+      for (const invalid of ['http://pay.example', 'https://shop.example:8443', 'https://pay.example/x', 'https://user@pay.example', '']) {
+        expect(cardRequest({ ...scoped, cardOrigins: [invalid] }, 9, 0, page)).toBeNull();
+      }
+    }
+  });
+
+  it('does not report the last used card from a private window', () => {
+    expect(cardRequest({ ...request, command: 'cardUsed' }, 9, 0, page, true)).toBeNull();
+    expect(cardRequest(request, 9, 0, page, true)).toMatchObject({ command: 'fillCard' });
+  });
+
   it('keeps context menus silent and explains old app versions', () => {
     expect(cardRequest({ command: 'cards', checkout, silent: true }, 9, 0, page)).toMatchObject({
       silent: true, foreground: false,

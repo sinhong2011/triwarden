@@ -70,7 +70,11 @@
     "card": "Karta",
     "codeFor": "Kod zabezpieczający karty $1",
     "denied": "Anulowano żądanie.",
-    "reprompt": "Otwórz tę kartę w Triwarden, aby potwierdzić hasło główne."
+    "reprompt": "Otwórz tę kartę w Triwarden, aby potwierdzić hasło główne.",
+    "lastUsed": "Ostatnio używana tutaj",
+    "sharedWith": "Pola płatności udostępnia $1",
+    "frameChanged": "Pola płatności się zmieniły. Wybierz kartę ponownie.",
+    "frameUnavailable": "Tych pól płatności nie można wypełnić jednocześnie. Skopiuj poszczególne dane z Triwarden."
   },
 
   "ctx": {

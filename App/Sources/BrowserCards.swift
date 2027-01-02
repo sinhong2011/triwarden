@@ -1,4 +1,5 @@
 import Foundation
+import Network
 import SSHAgent
 
 /// Per-unlock picker IDs and a single, short-lived approval. Neither stores decrypted card fields.
@@ -24,18 +25,42 @@ final class BrowserCards {
         let origin: String
         let tab: Int
         let nonce: UUID
+        let destinations: [String]
+
+        /// Accept serialized HTTPS origins only, never a URL with a path or user information.
+        private static func isOrigin(_ raw: String) -> Bool {
+            guard raw.utf8.count <= 270, let url = URL(string: raw, encodingInvalidCharacters: false),
+                  url.scheme == "https", let host = url.host(), !host.isEmpty, !host.contains("%"),
+                  (1...65535).contains(url.port ?? 443), url.port != 443 else { return false }
+            let canonical: String
+            if let ipv6 = IPv6Address(host) {
+                canonical = "[" + ipv6.debugDescription + "]"
+            } else if let ipv4 = IPv4Address(host) {
+                canonical = ipv4.debugDescription
+            } else {
+                guard host.wholeMatch(of: /[a-z0-9_-]+(?:\.[a-z0-9_-]+)*\.?/) != nil else { return false }
+                canonical = host
+            }
+            return raw == "https://" + canonical + (url.port.map { ":\($0)" } ?? "")
+        }
 
         init?(_ request: CLIRequest, browser: String) {
-            guard let raw = request.url, let url = URL(string: raw, encodingInvalidCharacters: false),
-                  url.scheme == "https", let host = url.host(), !host.isEmpty,
-                  (1...65535).contains(url.port ?? 443),
-                  raw == "https://" + host + (url.port.map { ":\($0)" } ?? ""),
+            let frames = request.cardOrigins ?? []
+            guard let raw = request.url, Self.isOrigin(raw), frames.count <= 4,
+                  frames.allSatisfy({ $0 != raw && Self.isOrigin($0) }),
                   let parts = request.checkout?.split(separator: ":", maxSplits: 1),
                   parts.count == 2, let tab = Int(parts[0]), let nonce = UUID(uuidString: String(parts[1])) else { return nil }
             self.browser = browser
             origin = raw
             self.tab = tab
             self.nonce = nonce
+            destinations = Set(frames).sorted()
+        }
+
+        var display: String {
+            guard !destinations.isEmpty else { return origin }
+            let frames = destinations.joined(separator: ", ")
+            return String(localized: "\(origin) (payment fields on \(frames))")
         }
     }
 
@@ -43,7 +68,9 @@ final class BrowserCards {
     private final class Selection {
         let page: Checkout
         let id: String
-        var codeUntil: ContinuousClock.Instant?
+        var deadline: ContinuousClock.Instant?
+        var mayConfirm = false
+        var mayUseCode = false
 
         init(page: Checkout, id: String) {
             self.page = page
@@ -70,31 +97,52 @@ final class BrowserCards {
     private static let unavailable = CLIResponse.failure("Choose a card again.", code: "card_unavailable")
     private static let changed = CLIResponse.failure("The checkout changed.", code: "card_changed")
 
+    private func list(at origin: String, items: [VaultItem], preferences: (String) -> BrowserCardPreferences?) -> CLIResponse {
+        var current: [Reference: String] = [:]
+        var rows: [CLIResponse.CardSummary] = []
+        var preferred: (index: Int, used: Date)?
+        for item in items {
+            guard let card = PaymentCard(item) else { continue }
+            let ref = Reference(item)
+            let id = ids[ref] ?? UUID().uuidString
+            current[ref] = id
+            if !item.reprompt, !card.expired,
+               let used = preferences(item.accountId)?.lastUse(of: item, at: origin),
+               used > (preferred?.used ?? .distantPast) {
+                preferred = (rows.count, used)
+            }
+            rows.append(card.summary(id))
+        }
+        ids = current
+        if let preferred {
+            var row = rows.remove(at: preferred.index)
+            row.lastUsed = true
+            rows.insert(row, at: 0)
+        }
+        var reply = CLIResponse(ok: true)
+        reply.canFillCardFrames = true
+        reply.cards = rows
+        return reply
+    }
+
     /// The bridge supplies the current unlocked items and performs the actual one-off owner authentication.
     func handle(_ request: CLIRequest, browser: String, items: () -> [VaultItem],
+                preferences: (String) -> BrowserCardPreferences? = { _ in nil },
                 approve: (String) async -> Bool, copy: (String, String) -> Void) async -> CLIResponse {
         guard let page = Checkout(request, browser: browser) else {
             return .failure("Cards require an HTTPS checkout.", code: "card_https")
         }
-        if let old = selection?.page, old.browser == browser, old.tab == page.tab, old != page {
-            selection = nil
-        }
         if request.command == .cards {
-            var current: [Reference: String] = [:]
-            var reply = CLIResponse(ok: true)
-            reply.cards = items().compactMap { item in
-                guard let card = PaymentCard(item) else { return nil }
-                let ref = Reference(item)
-                let id = ids[ref] ?? UUID().uuidString
-                current[ref] = id
-                return card.summary(id)
+            // A menu refresh may describe a different form on the same page. Only navigation cancels a prompt.
+            if let old = selection?.page, old.browser == browser, old.tab == page.tab,
+               old.nonce != page.nonce || old.origin != page.origin {
+                selection = nil
             }
-            ids = current
-            return reply
+            return list(at: page.origin, items: items(), preferences: preferences)
         }
 
         let previous = selection
-        selection = nil
+        if request.command != .cardUsed { selection = nil }
         guard let id = request.query else { return Self.unavailable }
         func selectedItem() -> VaultItem? {
             items().first { $0.kind == .card && !$0.isDeleted && !$0.isArchived && ids[Reference($0)] == id }
@@ -103,6 +151,14 @@ final class BrowserCards {
         guard !selected.reprompt else {
             return .failure("Verify your master password in Triwarden to use this card.", code: "card_reprompt")
         }
+        let covered = previous?.page == page && previous?.id == id && previous?.deadline.map { now() < $0 } == true
+        if request.command == .cardUsed {
+            guard covered, let previous, previous.mayConfirm else { return Self.changed }
+            previous.mayConfirm = false
+            if !previous.mayUseCode { selection = nil }
+            if !summary.expired { preferences(selected.accountId)?.remember(selected, at: page.origin) }
+            return CLIResponse(ok: true)
+        }
         let name = (summary.brand.nilIfEmpty ?? String(localized: "Card")) + " •••• " + summary.last4
         let action: String
         let label: String
@@ -110,11 +166,11 @@ final class BrowserCards {
         case .fillCard:
             label = ""
             action = summary.hasCode
-                ? String(localized: "fill \(name) on \(page.origin) and let you fill or copy its security code once in the next 60 seconds")
-                : String(localized: "fill “\(name)” on \(page.origin)")
+                ? String(localized: "fill \(name) on \(page.display) and let you fill or copy its security code once in the next 60 seconds")
+                : String(localized: "fill “\(name)” on \(page.display)")
         case .fillCardCode where summary.hasCode:
             label = ""
-            action = String(localized: "fill the security code for \(name) on \(page.origin)")
+            action = String(localized: "fill the security code for \(name) on \(page.display)")
         case .copyCard:
             switch request.field {
             case "number": label = String(localized: "Card number")
@@ -122,25 +178,34 @@ final class BrowserCards {
             case "cvv" where summary.hasCode: label = String(localized: "Security code")
             default: return Self.unavailable
             }
-            let source = name + " · " + page.origin
+            let source = name + " · " + page.display
             action = String(localized: "copy \(label) of “\(source)”")
         default: return Self.unavailable
         }
 
-        let choice = Selection(page: page, id: id)
-        selection = choice
-        defer { if selection === choice, choice.codeUntil == nil { selection = nil } }
+        // Confirmation and use of the code are independent, one-shot actions on the same approval.
         let wantsCode = request.command == .fillCardCode || (request.command == .copyCard && request.field == "cvv")
-        let covered = wantsCode && previous?.page == page && previous?.id == id
-            && previous?.codeUntil.map { now() < $0 } == true
-        if !covered {
-            guard await approve(action) else { return .failure("Not approved.", code: "card_denied") }
+        let choice: Selection
+        if wantsCode, covered, let previous, previous.mayUseCode {
+            choice = previous
+            choice.mayUseCode = false
+            selection = choice
+        } else {
+            choice = Selection(page: page, id: id)
+            selection = choice
+            guard await approve(action) else {
+                if selection === choice { selection = nil }
+                return .failure("Not approved.", code: "card_denied")
+            }
         }
+        defer { if selection === choice, !choice.mayConfirm, !choice.mayUseCode { selection = nil } }
         // An account may lock, sync, or disappear while the system sheet is up.
         guard selection === choice else { return Self.changed }
         guard let fresh = selectedItem(), !fresh.reprompt, let card = PaymentCard(fresh) else { return Self.unavailable }
         if request.command == .fillCard {
-            if summary.hasCode { choice.codeUntil = now().advanced(by: .seconds(60)) }
+            choice.deadline = now().advanced(by: .seconds(60))
+            choice.mayConfirm = true
+            choice.mayUseCode = summary.hasCode
             var reply = CLIResponse(ok: true)
             reply.card = card.data
             return reply

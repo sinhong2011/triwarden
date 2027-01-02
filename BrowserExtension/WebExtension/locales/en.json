@@ -70,7 +70,11 @@
     "card": "Card",
     "codeFor": "Security code for $1",
     "denied": "Request canceled.",
-    "reprompt": "Open this card in Triwarden to verify your master password."
+    "reprompt": "Open this card in Triwarden to verify your master password.",
+    "lastUsed": "Last used here",
+    "sharedWith": "Payment fields hosted by $1",
+    "frameChanged": "The payment fields changed. Choose your card again.",
+    "frameUnavailable": "These payment fields can’t be filled together. Copy individual fields from Triwarden instead."
   },
 
   "ctx": {

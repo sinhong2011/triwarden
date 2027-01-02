@@ -333,11 +333,13 @@ final class CLIBridge {
                                            : "Turn on “Answer the tw command” in Triwarden › Settings › Developer.")
         }
         switch request.command {
-        case .cards, .fillCard, .fillCardCode, .copyCard:
+        case .cards, .fillCard, .fillCardCode, .copyCard, .cardUsed:
             guard Self.isOwnBinary(peer) else { return .failure("Unknown client.") }
             let autoShow = UserDefaults.standard.bool(forKey: Pref.browserAutoShow)
             guard model.isUnlocked else {
-                if request.command != .cards || (request.silent != true && request.foreground == true) { offerUnlock() }
+                if request.command != .cardUsed && (request.command != .cards || (request.silent != true && request.foreground == true)) {
+                    offerUnlock()
+                }
                 var locked = CLIResponse.failure(Self.locked, code: Self.lockedCode)
                 locked.autoShow = autoShow
                 return locked
@@ -346,6 +348,8 @@ final class CLIBridge {
             var reply = await browserCards.handle(request, browser: browser.grantKey, items: {
                 guard model.isUnlocked, UserDefaults.standard.bool(forKey: Pref.browser) || self.approveOverride != nil else { return [] }
                 return model.items
+            }, preferences: { account in
+                model.session(for: account)?.browserCardPreferences
             }, approve: { action in
                 await self.approve(action, peer: peer, browser: true, browserBundleID: request.browser, once: true)
             }, copy: { value, label in

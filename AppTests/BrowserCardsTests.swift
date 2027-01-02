@@ -1,4 +1,5 @@
 import SSHAgent
+import TriCrypto
 import XCTest
 
 @MainActor
@@ -22,12 +23,25 @@ final class BrowserCardsTests: XCTestCase {
     private var browser = "browser:Safari"
     private var origin = "https://shop.test"
     private var checkout = "9:" + UUID().uuidString
+    private var destinations: [String]?
+    private var stores: [String: BrowserCardPreferences] = [:]
+
+    private func temporaryFile() throws -> URL {
+        let file = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+        addTeardownBlock { try? FileManager.default.removeItem(at: file) }
+        return file
+    }
+
+    private func store(_ account: String, _ file: URL, byte: UInt8 = 1) throws -> BrowserCardPreferences {
+        let key = try SymmetricKeyPair(combined: Data(repeating: byte, count: 64))
+        return BrowserCardPreferences(account: account, key: key, file: file)
+    }
 
     @discardableResult
     private func send(_ command: CLIRequest.Command, _ id: String? = nil, field: String? = nil,
                       duringApproval: () async -> Void = {}) async -> CLIResponse {
-        let request = CLIRequest(command: command, query: id, field: field, url: origin, checkout: checkout)
-        return await cards.handle(request, browser: browser, items: { items }, approve: { action in
+        let request = CLIRequest(command: command, query: id, field: field, url: origin, checkout: checkout, cardOrigins: destinations)
+        return await cards.handle(request, browser: browser, items: { items }, preferences: { stores[$0] }, approve: { action in
             prompts.append(action)
             await duringApproval()
             return allowed
@@ -158,6 +172,144 @@ final class BrowserCardsTests: XCTestCase {
         let stale = await send(.fillCardCode, updated)
         XCTAssertFalse(stale.ok)
         XCTAssertNil(stale.value)
+    }
+
+    func testConfirmedCardWithoutCodeSurvivesRestartOnlyForTheExactMerchant() async throws {
+        let file = try temporaryFile()
+        stores["work"] = try store("work", file)
+        items[1].properties["expYear"] = "2099"
+        items[1].properties.removeValue(forKey: "code")
+        items[1].revised = Date(timeIntervalSince1970: 1234)
+        let rows = try await list()
+        await send(.fillCard, rows[1].id)
+        let pending = try await list()
+        XCTAssertNil(pending.first { $0.lastUsed == true })
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        let ack = await send(.cardUsed, rows[1].id)
+        let duplicate = await send(.cardUsed, rows[1].id)
+        XCTAssertTrue(ack.ok)
+        XCTAssertFalse(duplicate.ok)
+        XCTAssertEqual(prompts.count, 1)
+
+        cards.reset()
+        checkout = "10:" + UUID().uuidString
+        stores["work"] = try store("work", file)
+        let reopened = try await list()
+        XCTAssertEqual(reopened.map(\.lastUsed), [true, nil])
+        XCTAssertEqual(reopened.first?.last4, "0005")
+        XCTAssertNotEqual(reopened.first?.id, rows[1].id)
+        for other in ["https://other.shop.test", "https://shop.test:9443"] {
+            origin = other
+            let different = try await list()
+            XCTAssertNil(different.first { $0.lastUsed == true })
+        }
+        origin = "https://shop.test"
+        items[1].revised = .now
+        let edited = try await list()
+        XCTAssertNil(edited.first { $0.lastUsed == true })
+    }
+
+    func testOnlyTheMostRecentEligibleCardAcrossUnlockedAccountsIsPreferred() async throws {
+        stores["home"] = try store("home", temporaryFile())
+        stores["work"] = try store("work", temporaryFile(), byte: 2)
+        for index in items.indices {
+            items[index].properties["expYear"] = "2099"
+            stores[items[index].accountId]?.remember(items[index], at: origin, now: Date(timeIntervalSince1970: Double(index)))
+        }
+        let both = try await list()
+        XCTAssertEqual(both.filter { $0.lastUsed == true }.map(\.last4), ["0005"])
+        items[1].properties["expYear"] = "2010"
+        let expired = try await list()
+        XCTAssertEqual(expired.filter { $0.lastUsed == true }.map(\.last4), ["6411"])
+        items[0].reprompt = true
+        let protected = try await list()
+        XCTAssertNil(protected.first { $0.lastUsed == true })
+    }
+
+    func testFrameOriginsAppearInPromptsAndBindConfirmationAndCode() async throws {
+        let frames = ["https://pay.test", "https://bank.test:8443"]
+        destinations = frames
+        let picker = await send(.cards)
+        XCTAssertEqual(picker.canFillCardFrames, true)
+        let id = try XCTUnwrap(picker.cards?.first?.id)
+        let fill = await send(.fillCard, id) {
+            self.destinations = nil // A menu refresh while the system sheet is open.
+            await self.send(.cards)
+        }
+        XCTAssertTrue(fill.ok)
+        let wrongPlan = await send(.cardUsed, id)
+        XCTAssertFalse(wrongPlan.ok)
+        destinations = frames.reversed()
+        let ack = await send(.cardUsed, id)
+        let replay = await send(.cardUsed, id)
+        XCTAssertTrue(ack.ok)
+        XCTAssertFalse(replay.ok)
+        let code = await send(.fillCardCode, id)
+        XCTAssertEqual(code.value, "012")
+        XCTAssertEqual(prompts.count, 1)
+        await send(.fillCardCode, id)
+        await send(.copyCard, id, field: "cvv")
+        XCTAssertEqual(prompts.count, 3)
+        for text in prompts {
+            XCTAssertTrue(text.contains(origin) && frames.allSatisfy(text.contains))
+        }
+
+        await send(.fillCard, id)
+        destinations = ["https://pay.test"]
+        allowed = false
+        let changed = await send(.fillCardCode, id)
+        XCTAssertEqual(changed.code, "card_denied")
+        XCTAssertNil(changed.value)
+    }
+
+    func testConfirmationCanFollowCodeButNeverARefusalCopyOrExpiredGrant() async throws {
+        let rows = try await list()
+        let id = rows[0].id
+        for attempt in ["denied", "copy", "expired", "switched"] {
+            allowed = attempt != "denied"
+            if attempt == "copy" { await send(.copyCard, id, field: "number") }
+            else { await send(.fillCard, id) }
+            if attempt == "expired" { now = now.advanced(by: .seconds(60)) }
+            if attempt == "switched" { await send(.fillCard, rows[1].id) }
+            let ack = await send(.cardUsed, id)
+            XCTAssertFalse(ack.ok, attempt)
+        }
+        await send(.fillCard, id)
+        await send(.fillCardCode, id)
+        let late = await send(.cardUsed, id)
+        XCTAssertTrue(late.ok)
+    }
+
+    func testDestinationValidationRejectsUntrustedOrNoncanonicalListsBeforeApproval() async throws {
+        let id = try await list()[0].id
+        for invalid in ["http://pay.test", "https://PAY.test", "https://pay.test:443", "https://pay.test/",
+                        "https://pay.test?q", "https://user@pay.test", origin] {
+            destinations = [invalid]
+            let response = await send(.fillCard, id)
+            XCTAssertFalse(response.ok, invalid)
+        }
+        destinations = (0..<5).map { "https://pay\($0).test" }
+        let excessive = await send(.fillCard, id)
+        XCTAssertFalse(excessive.ok)
+        XCTAssertTrue(prompts.isEmpty)
+    }
+
+    func testEncryptedPreferencesAreBoundedAndScopedToTheAccount() throws {
+        let file = try temporaryFile()
+        let preferences = try store("home", file)
+        for index in 0...BrowserCardPreferences.limit {
+            preferences.remember(items[0], at: "https://shop\(index).test", now: Date(timeIntervalSince1970: Double(index)))
+        }
+        let raw = try String(contentsOf: file, encoding: .utf8)
+        XCTAssertFalse(raw.contains("https://") || raw.contains("shop1.test") || raw.contains(#""id":"same""#))
+        let fresh = try store("home", file)
+        XCTAssertNil(fresh.lastUse(of: items[0], at: "https://shop0.test"))
+        XCTAssertNotNil(fresh.lastUse(of: items[0], at: "https://shop1.test"))
+        XCTAssertNil(fresh.lastUse(of: items[1], at: "https://shop1.test"))
+        let wrongAccount = try store("work", file)
+        XCTAssertNil(wrongAccount.lastUse(of: items[1], at: "https://shop1.test"))
+        let wrongKey = try store("home", file, byte: 2)
+        XCTAssertNil(wrongKey.lastUse(of: items[0], at: "https://shop1.test"))
     }
 
     func testRefusesRepromptInsecureOriginsAndMissingFieldsBeforeApproval() async throws {

@@ -183,6 +183,11 @@ enum AccountStore {
         try? data.write(to: dir(id).appending(path: "vault.json"), options: writeOptions)
     }
 
+    /// Local encrypted checkout choices. Removed with the account on logout, never included in a sync.
+    static func browserCardPreferencesURL(_ id: String) -> URL {
+        dir(id).appending(path: "browser-card-preferences.enc")
+    }
+
     // MARK: Refresh token (Keychain)
 
     private static func refreshService(_ id: String) -> String {

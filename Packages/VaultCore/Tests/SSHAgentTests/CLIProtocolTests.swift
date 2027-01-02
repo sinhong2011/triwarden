@@ -15,7 +15,7 @@ struct CLIProtocolTests {
         let source = try String(contentsOf: file, encoding: .utf8)
         let lists = source.matches(of: /export const (?:CARD_)?COMMANDS[^\[]*\[([^\]]*)\]/)
         let commands = lists.flatMap { $0.1.matches(of: /'([a-zA-Z]+)'/).map { String($0.1) } }
-        #expect(Set(["cards", "fillCard", "fillCardCode", "copyCard"]).isSubset(of: commands))
+        #expect(Set(["cards", "fillCard", "fillCardCode", "copyCard", "cardUsed"]).isSubset(of: commands))
         #expect(commands.contains("search") && commands.contains("remember"))
         for command in commands {
             #expect(CLIRequest.Command(rawValue: command)?.isForBrowser == true, "\(command)")
@@ -40,6 +40,28 @@ struct CLIProtocolTests {
         let card = try #require(filled["card"] as? [String: Any])
         #expect(Set(card.keys) == ["number", "cardholderName", "expMonth", "expYear"])
         #expect(try JSONDecoder().decode(CLIResponse.self, from: JSONEncoder().encode(fill)) == fill)
+    }
+
+    @Test func frameDestinationsAndConfirmedCardUseRoundTrip() throws {
+        let json = Data(#"""
+        {"command":"cardUsed","url":"https://store.test","query":"opaque","checkout":"7:ada7f7f9-fa81-415c-90f2-d3d23c1ad041",
+         "cardOrigins":["https://pay.test","https://bank.test:8443"]}
+        """#.utf8)
+        let confirmation = try JSONDecoder().decode(CLIRequest.self, from: json)
+        #expect(confirmation.command == .cardUsed)
+        #expect(confirmation.cardOrigins == ["https://pay.test", "https://bank.test:8443"])
+        #expect(try JSONDecoder().decode(CLIRequest.self, from: JSONEncoder().encode(confirmation)) == confirmation)
+
+        let old = Data(#"""
+        {"ok":true,"cards":[{"id":"token","brand":"Visa","last4":"1111","expired":false,"hasCode":true,"hasExpiry":true}]}
+        """#.utf8)
+        var reply = try JSONDecoder().decode(CLIResponse.self, from: old)
+        #expect(reply.canFillCardFrames == nil && reply.cards?.first?.lastUsed == nil)
+        reply.canFillCardFrames = true
+        reply.cards?[0].lastUsed = true
+        let sent = try object(reply)
+        #expect(sent["canFillCardFrames"] as? Bool == true)
+        #expect((sent["cards"] as? [[String: Any]])?.first?["lastUsed"] as? Bool == true)
     }
 
     @Test func fillCarriesTheCodeAndItsCountdown() throws {
